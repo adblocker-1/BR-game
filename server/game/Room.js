@@ -1,0 +1,739 @@
+// Ein Raum = eine Partie. Der Raum simuliert serverseitig maßgeblich:
+// Bewegung, Treffer, Lebenspunkte, Beute, Zone, Ausscheiden und Sieg.
+import {
+  TICK_DT, SNAPSHOT_EVERY_TICKS, KEY, FLAG, MAX_HP, MAX_ARMOR, PLAYER_HEIGHT,
+  PICKUP_RANGE, DROP_HEIGHT, HEADSHOT_HEIGHT, MEDKIT_HEAL, ARMOR_PICKUP,
+} from '../../shared/constants.js';
+import { CHARACTER_IDS, BOT_NAMES } from '../../shared/characters.js';
+import { WEAPONS, WEAPON_IDS, weaponIndex } from '../../shared/weapons.js';
+import { mulberry32, pick, pickWeighted, randRange } from '../../shared/rng.js';
+import {
+  createWorld, stepPlayer, aimPivot, aimDirection, raycastWorld, rayCylinder,
+  hasLineOfSight, findOpenPoint,
+} from '../../shared/world.js';
+import { Zone } from './Zone.js';
+import { BotBrain } from './Bot.js';
+
+const MAX_QUEUE = 12;
+const MAX_TOKENS = 5;
+const IDLE_AFTER = 0.3; // Sekunden ohne Eingabe -> Server simuliert Leerlauf (Schwerkraft/Gleiten)
+const END_SCREEN_SECONDS = 12;
+const HIT_RADIUS = 0.55;
+
+const r2 = (v) => Math.round(v * 100) / 100;
+const r3 = (v) => Math.round(v * 1000) / 1000;
+
+export class Room {
+  /**
+   * @param {object} opts
+   * @param {string} opts.id
+   * @param {'single'|'multi'} opts.mode
+   * @param {string|null} opts.code  Raumcode für private Lobbys (nur Mehrspieler)
+   * @param {number} opts.maxPlayers
+   * @param {number} opts.lobbyWait Sekunden Wartezeit in öffentlichen Lobbys
+   * @param {object} opts.transport { toRoom(id, ev, ...args), toSocket(sid, ev, ...args), leaveRoom(sid, id) }
+   * @param {object} opts.db
+   * @param {object} opts.log
+   * @param {number} [opts.seed]
+   * @param {boolean} [opts.fillBots]
+   */
+  constructor(opts) {
+    this.id = opts.id;
+    this.mode = opts.mode;
+    this.code = opts.code || null;
+    this.maxPlayers = opts.maxPlayers;
+    this.lobbyWait = opts.lobbyWait;
+    this.transport = opts.transport;
+    this.db = opts.db;
+    this.log = opts.log || console;
+    this.fillBots = opts.fillBots !== false;
+    this.seed = (opts.seed ?? Math.floor(Math.random() * 2 ** 31)) >>> 0;
+    this.rand = mulberry32(this.seed ^ 0x5bd1e995);
+
+    this.state = 'lobby';
+    this.players = new Map();
+    this.bySocket = new Map();
+    this.nextId = 1;
+    this.hostId = null;
+    this.lobbyTimer = this.lobbyWait;
+    this.countdown = 0;
+    this.endTimer = 0;
+    this.time = 0;
+    this.tickCount = 0;
+    this.world = null;
+    this.zone = null;
+    this.loot = new Map();
+    this.nextLootId = 1;
+    this.fx = [];
+    this.lootAdded = [];
+    this.lootRemoved = [];
+    this.diedThisTick = [];
+    this.lobbyDirty = true;
+    this.createdAt = Date.now();
+    this.startedAt = null;
+    this.winner = null;
+  }
+
+  // ---------- Verwaltung ----------
+
+  get humans() {
+    return [...this.players.values()].filter((p) => !p.isBot);
+  }
+
+  get connectedHumans() {
+    return [...this.players.values()].filter((p) => !p.isBot && p.connected);
+  }
+
+  canJoin() {
+    return (this.state === 'lobby' || this.state === 'countdown') && this.humans.length < this.maxPlayers;
+  }
+
+  createPlayer({ name, character, isBot, socketId }) {
+    const id = this.nextId++;
+    const p = {
+      id, name, character, isBot, socketId: socketId || null, connected: !isBot,
+      x: 0, y: 0, z: 0, vy: 0, onGround: false, gliding: false, moving: false, sprinting: false,
+      yaw: 0, pitch: 0, hp: MAX_HP, armor: 0, alive: true,
+      slots: [{ w: 'blade', ammo: 0 }, null, null], active: 0, cooldown: 0,
+      queue: [], tokens: 3, lastSeq: -1, lastQueuedSeq: -1, lastInputAt: 0, prevKeys: 0,
+      kills: 0, damage: 0, place: 0, killedBy: null, zoneAcc: 0, brain: null,
+    };
+    this.players.set(id, p);
+    return p;
+  }
+
+  uniqueName(name) {
+    const names = new Set([...this.players.values()].map((p) => p.name.toLowerCase()));
+    if (!names.has(name.toLowerCase())) return name;
+    for (let i = 2; i < 100; i++) {
+      const candidate = `${name.slice(0, 13)}(${i})`;
+      if (!names.has(candidate.toLowerCase())) return candidate;
+    }
+    return `${name.slice(0, 10)}${Math.floor(Math.random() * 999)}`;
+  }
+
+  addHuman(socketId, name, character) {
+    const p = this.createPlayer({ name: this.uniqueName(name), character, isBot: false, socketId });
+    this.bySocket.set(socketId, p);
+    if (this.hostId === null) this.hostId = p.id;
+    this.lobbyDirty = true;
+    if (this.mode === 'single') {
+      this.beginCountdown(3);
+    } else if (this.humans.length >= this.maxPlayers && this.state === 'lobby') {
+      this.beginCountdown(5);
+    }
+    return p;
+  }
+
+  removeHuman(socketId, reason = 'leave') {
+    const p = this.bySocket.get(socketId);
+    if (!p) return;
+    this.bySocket.delete(socketId);
+    p.connected = false;
+    p.socketId = null;
+    if (this.state === 'lobby' || this.state === 'countdown') {
+      this.players.delete(p.id);
+      if (this.hostId === p.id) {
+        const next = this.humans[0];
+        this.hostId = next ? next.id : null;
+      }
+      this.lobbyDirty = true;
+    } else if (this.state === 'playing' && p.alive) {
+      this.eliminate(p, null, reason === 'disconnect' ? 'disconnect' : 'leave');
+    }
+    if (this.connectedHumans.length === 0 && this.state !== 'closed') {
+      this.close(`keine verbundenen Spieler mehr (${reason})`);
+    }
+  }
+
+  startNow(socketId) {
+    const p = this.bySocket.get(socketId);
+    if (!p || p.id !== this.hostId) return false;
+    if (this.state !== 'lobby') return false;
+    this.beginCountdown(3);
+    return true;
+  }
+
+  beginCountdown(seconds) {
+    if (this.state !== 'lobby') return;
+    this.state = 'countdown';
+    this.countdown = seconds;
+    this.lobbyDirty = true;
+  }
+
+  close(reason) {
+    if (this.state === 'closed') return;
+    this.state = 'closed';
+    this.log.info?.(`[Raum ${this.id}] geschlossen: ${reason}`);
+    for (const p of this.players.values()) {
+      if (p.socketId) {
+        this.transport.toSocket(p.socketId, 'roomClosed', { reason });
+        this.transport.leaveRoom(p.socketId, this.id);
+      }
+    }
+    this.bySocket.clear();
+  }
+
+  lobbyInfo() {
+    const humans = this.humans;
+    return {
+      room: this.id,
+      code: this.code,
+      mode: this.mode,
+      state: this.state,
+      countdown: Math.ceil(this.countdown),
+      lobbyTimer: Math.ceil(Math.max(0, this.lobbyTimer)),
+      hostId: this.hostId,
+      max: this.maxPlayers,
+      humans: humans.length,
+      bots: this.fillBots ? Math.max(0, this.maxPlayers - humans.length) : 0,
+      players: humans.map((p) => ({ id: p.id, name: p.name, character: p.character })),
+    };
+  }
+
+  // ---------- Eingaben ----------
+
+  queueInput(socketId, input) {
+    const p = this.bySocket.get(socketId);
+    if (!p) return;
+    if (input.s <= p.lastQueuedSeq) return; // Duplikate/alte Pakete verwerfen
+    p.lastQueuedSeq = input.s;
+    p.lastInputAt = this.time;
+    if (this.state !== 'playing' || !p.alive) {
+      p.lastSeq = input.s;
+      return;
+    }
+    p.queue.push(input);
+    if (p.queue.length > MAX_QUEUE) {
+      const dropped = p.queue.shift();
+      p.lastSeq = dropped.s;
+    }
+  }
+
+  // ---------- Hauptschleife ----------
+
+  tick(dt = TICK_DT) {
+    this.tickCount++;
+    switch (this.state) {
+      case 'lobby':
+        if (this.mode === 'multi' && this.humans.length > 0) {
+          this.lobbyTimer -= dt;
+          if (this.lobbyTimer <= 0) this.beginCountdown(3);
+        }
+        this.broadcastLobby();
+        break;
+      case 'countdown':
+        this.countdown -= dt;
+        if (this.countdown <= 0) this.startMatch();
+        else this.broadcastLobby();
+        break;
+      case 'playing':
+        this.tickPlaying(dt);
+        break;
+      case 'ended':
+        this.endTimer -= dt;
+        if (this.endTimer <= 0) this.close('Partie beendet');
+        break;
+      default:
+        break;
+    }
+  }
+
+  broadcastLobby() {
+    if (this.lobbyDirty || this.tickCount % 15 === 0) {
+      this.lobbyDirty = false;
+      this.transport.toRoom(this.id, 'lobby', this.lobbyInfo());
+    }
+  }
+
+  startMatch() {
+    this.world = createWorld(this.seed);
+    this.zone = new Zone(mulberry32(this.seed ^ 0x2545f491));
+    this.time = 0;
+    this.startedAt = new Date();
+
+    // Mit KI-Gegnern auffüllen
+    if (this.fillBots) {
+      const used = new Set([...this.players.values()].map((p) => p.name));
+      const names = BOT_NAMES.filter((n) => !used.has(n));
+      while (this.players.size < this.maxPlayers) {
+        const name = names.length ? names.splice(Math.floor(this.rand() * names.length), 1)[0] : `Bot${this.nextId}`;
+        const bot = this.createPlayer({ name, character: pick(this.rand, CHARACTER_IDS), isBot: true });
+        bot.brain = new BotBrain(this, bot, mulberry32(this.seed + bot.id * 7919));
+      }
+    }
+
+    // Absprung: alle starten gleitend über der Arena
+    for (const p of this.players.values()) {
+      const pt = findOpenPoint(this.world, this.rand, 100);
+      p.x = pt.x;
+      p.z = pt.z;
+      p.y = DROP_HEIGHT + this.rand() * 10;
+      p.vy = 0;
+      p.gliding = true;
+      p.onGround = false;
+      p.yaw = Math.atan2(p.x, p.z);
+      p.lastInputAt = 0;
+    }
+
+    this.spawnLoot();
+    this.state = 'playing';
+
+    const roster = [...this.players.values()].map((p) => ({ id: p.id, name: p.name, character: p.character, bot: p.isBot }));
+    const loot = [...this.loot.values()].map(serializeLoot);
+    const humanCount = this.humans.length;
+    for (const p of this.players.values()) {
+      if (!p.socketId) continue;
+      this.transport.toSocket(p.socketId, 'matchStart', {
+        seed: this.seed,
+        room: this.id,
+        mode: this.mode,
+        you: p.id,
+        players: roster,
+        loot,
+        zone: this.zone.serialize(),
+        humans: humanCount,
+        max: this.maxPlayers,
+      });
+    }
+    this.log.info?.(`[Raum ${this.id}] Partie gestartet: ${humanCount} Mensch(en), ${this.players.size - humanCount} KI`);
+  }
+
+  spawnLoot() {
+    const chance = { center: 1, house: 0.85, crate: 0.8, open: 0.45 };
+    let weapons = 0;
+    for (const spot of this.world.lootSpots) {
+      if (this.rand() > (chance[spot.kind] ?? 0.5)) continue;
+      const type = pickWeighted(this.rand, [['weapon', 42], ['ammo', 24], ['medkit', 18], ['armor', 16]]);
+      if (type === 'weapon') {
+        weapons++;
+        this.addLoot({ t: 'weapon', w: this.randomWeapon(spot.kind === 'center'), x: spot.x, y: spot.y, z: spot.z }, false);
+      } else {
+        this.addLoot({ t: type, x: spot.x, y: spot.y, z: spot.z }, false);
+      }
+    }
+    // Mindestens zwei Waffen pro Teilnehmer garantieren
+    const spots = this.world.lootSpots;
+    while (weapons < this.players.size * 2 && spots.length) {
+      const s = spots[Math.floor(this.rand() * spots.length)];
+      this.addLoot({ t: 'weapon', w: this.randomWeapon(false), x: s.x + randRange(this.rand, -0.8, 0.8), y: s.y, z: s.z + randRange(this.rand, -0.8, 0.8) }, false);
+      weapons++;
+    }
+  }
+
+  randomWeapon(rich) {
+    return pickWeighted(this.rand, rich
+      ? [['rifle', 30], ['sniper', 20], ['shotgun', 20], ['smg', 20], ['pistol', 10]]
+      : [['pistol', 30], ['smg', 22], ['shotgun', 20], ['rifle', 16], ['sniper', 6]]);
+  }
+
+  addLoot(item, announce = true) {
+    const id = this.nextLootId++;
+    const it = { id, ...item };
+    if (it.t === 'weapon' && typeof it.a !== 'number') it.a = WEAPONS[it.w].ammoPickup;
+    it.y = this.world.heightAt(it.x, it.z);
+    this.loot.set(id, it);
+    if (announce) this.lootAdded.push(serializeLoot(it));
+    return it;
+  }
+
+  removeLoot(id) {
+    if (this.loot.delete(id)) this.lootRemoved.push(id);
+  }
+
+  tickPlaying(dt) {
+    this.time += dt;
+    this.diedThisTick.length = 0;
+
+    for (const p of this.players.values()) {
+      if (!p.alive) continue;
+      if (p.isBot) {
+        let input;
+        try {
+          input = p.brain.think(dt);
+        } catch (err) {
+          this.log.error?.(`[Raum ${this.id}] KI-Fehler: ${err.message}`);
+          input = { k: 0, y: p.yaw, p: 0, w: -1 };
+        }
+        this.applyInput(p, input, dt);
+      } else {
+        this.processHuman(p, dt);
+      }
+    }
+
+    if (this.state !== 'playing') return;
+
+    this.zone.update(dt);
+    const dps = this.zone.dps;
+    for (const p of this.players.values()) {
+      if (!p.alive || p.gliding) continue;
+      if (this.zone.isOutside(p.x, p.z)) {
+        p.zoneAcc += dps * dt;
+        if (p.zoneAcc >= 1) {
+          const dmg = Math.floor(p.zoneAcc);
+          p.zoneAcc -= dmg;
+          p.hp -= dmg;
+          if (p.hp <= 0) this.eliminate(p, null, 'zone');
+        }
+      } else {
+        p.zoneAcc = 0;
+      }
+    }
+
+    this.autoPickups();
+    this.checkEnd();
+
+    if (this.state === 'playing' && this.tickCount % SNAPSHOT_EVERY_TICKS === 0) this.sendSnapshot();
+  }
+
+  processHuman(p, dt) {
+    p.tokens = Math.min(p.tokens + 1, MAX_TOKENS);
+    let processed = 0;
+    while (p.queue.length && p.tokens >= 1 && p.alive) {
+      const inp = p.queue.shift();
+      p.tokens -= 1;
+      this.applyInput(p, inp, TICK_DT);
+      p.lastSeq = inp.s;
+      processed++;
+    }
+    if (!processed && p.alive && this.time - p.lastInputAt > IDLE_AFTER) {
+      // Keine Eingaben (Lag/Tab im Hintergrund): Physik trotzdem weiterlaufen lassen
+      this.applyInput(p, { k: 0, y: p.yaw, p: p.pitch, w: -1 }, dt);
+    }
+  }
+
+  applyInput(p, inp, dt) {
+    p.yaw = inp.y;
+    p.pitch = inp.p;
+    if (inp.w >= 0 && inp.w <= 2 && p.slots[inp.w]) p.active = inp.w;
+    stepPlayer(this.world, p, inp.k, inp.y, dt);
+    p.cooldown = Math.max(0, p.cooldown - dt);
+    const useEdge = (inp.k & KEY.USE) && !(p.prevKeys & KEY.USE);
+    p.prevKeys = inp.k;
+    if (useEdge && !p.gliding) this.tryPickupWeapon(p);
+    if ((inp.k & KEY.FIRE) && !p.gliding && p.cooldown <= 0) this.fire(p);
+  }
+
+  // ---------- Kampf ----------
+
+  fire(p) {
+    const slot = p.slots[p.active];
+    if (!slot) {
+      p.active = 0;
+      return;
+    }
+    const W = WEAPONS[slot.w];
+    if (W.type === 'melee') {
+      p.cooldown = W.cooldown;
+      this.melee(p, W);
+      return;
+    }
+    if (slot.ammo <= 0) {
+      p.cooldown = 0.25;
+      return;
+    }
+    slot.ammo -= 1;
+    p.cooldown = W.cooldown;
+    const piv = aimPivot(p, p.yaw);
+    const base = aimDirection(p.yaw, p.pitch);
+    const sprintPenalty = p.sprinting ? 1.8 : p.onGround ? 1 : 1.5;
+    for (let i = 0; i < W.pellets; i++) {
+      const s = W.spread * sprintPenalty;
+      let dx = base.x + (this.rand() - 0.5) * 2 * s;
+      let dy = base.y + (this.rand() - 0.5) * 2 * s;
+      let dz = base.z + (this.rand() - 0.5) * 2 * s;
+      const len = Math.hypot(dx, dy, dz);
+      dx /= len; dy /= len; dz /= len;
+      this.hitscan(p, piv, dx, dy, dz, W);
+    }
+  }
+
+  hitscan(p, piv, dx, dy, dz, W) {
+    const worldT = raycastWorld(this.world, piv.x, piv.y, piv.z, dx, dy, dz, W.range);
+    let best = worldT === Infinity ? W.range : worldT;
+    let victim = null;
+    for (const q of this.players.values()) {
+      if (q === p || !q.alive || q.gliding) continue; // Absprungschutz: Gleitende sind nicht treffbar
+      const t = rayCylinder(piv.x, piv.y, piv.z, dx, dy, dz, q.x, q.z, HIT_RADIUS, q.y, q.y + PLAYER_HEIGHT);
+      if (t < best) {
+        best = t;
+        victim = q;
+      }
+    }
+    const ex = piv.x + dx * best;
+    const ey = piv.y + dy * best;
+    const ez = piv.z + dz * best;
+    this.fx.push({ k: 't', s: p.id, w: weaponIndex(W.id), b: [r2(ex), r2(ey), r2(ez)], h: victim ? 1 : worldT !== Infinity ? 2 : 0 });
+    if (victim) {
+      const head = ey - victim.y >= HEADSHOT_HEIGHT;
+      this.applyDamage(victim, W.damage * (head ? W.headshot : 1), p, W.id, head);
+    }
+  }
+
+  melee(p, W) {
+    this.fx.push({ k: 'm', s: p.id });
+    const fx = -Math.sin(p.yaw);
+    const fz = -Math.cos(p.yaw);
+    const minDot = Math.cos(W.arc);
+    let best = null;
+    let bestD = Infinity;
+    for (const q of this.players.values()) {
+      if (q === p || !q.alive || q.gliding) continue;
+      const dx = q.x - p.x;
+      const dz = q.z - p.z;
+      if (Math.abs(q.y - p.y) > PLAYER_HEIGHT) continue;
+      const d = Math.hypot(dx, dz);
+      if (d > W.range + 0.5) continue;
+      if (d > 0.6 && (dx * fx + dz * fz) / d < minDot) continue;
+      if (!hasLineOfSight(this.world, p.x, p.y + 1.2, p.z, q.x, q.y + 1.2, q.z)) continue;
+      if (d < bestD) {
+        bestD = d;
+        best = q;
+      }
+    }
+    if (best) this.applyDamage(best, W.damage, p, W.id, false);
+  }
+
+  applyDamage(v, rawAmount, attacker, weaponId, head) {
+    if (!v.alive || this.state !== 'playing') return;
+    const amount = Math.max(1, Math.round(rawAmount));
+    let rest = amount;
+    if (v.armor > 0) {
+      const absorbed = Math.min(v.armor, rest);
+      v.armor -= absorbed;
+      rest -= absorbed;
+    }
+    v.hp -= rest;
+    if (attacker) attacker.damage += amount;
+    this.fx.push({ k: 'h', v: v.id, a: attacker ? attacker.id : 0, d: amount, hs: head ? 1 : 0 });
+    if (v.brain && attacker) v.brain.onDamaged(attacker);
+    if (v.hp <= 0) this.eliminate(v, attacker, weaponId);
+  }
+
+  eliminate(v, killer, cause) {
+    if (!v.alive) return;
+    v.alive = false;
+    v.hp = 0;
+    v.queue.length = 0;
+    let alive = 0;
+    for (const p of this.players.values()) if (p.alive) alive++;
+    v.place = alive + 1;
+    if (killer && killer !== v) killer.kills += 1;
+    v.killedBy = killer ? killer.name : null;
+    this.diedThisTick.push(v);
+
+    // Waffen fallen lassen
+    let i = 0;
+    for (const slot of v.slots) {
+      if (!slot || slot.w === 'blade') continue;
+      const a = (i++ / 2) * Math.PI + this.rand();
+      this.addLoot({ t: 'weapon', w: slot.w, a: Math.max(slot.ammo, Math.ceil(WEAPONS[slot.w].ammoPickup / 3)), x: v.x + Math.cos(a) * 1.2, z: v.z + Math.sin(a) * 1.2 });
+    }
+    if (this.rand() < 0.5) this.addLoot({ t: 'medkit', x: v.x, z: v.z });
+    v.slots = [{ w: 'blade', ammo: 0 }, null, null];
+    v.active = 0;
+
+    const feed = {
+      victim: v.name,
+      victimId: v.id,
+      killer: killer ? killer.name : null,
+      killerId: killer ? killer.id : 0,
+      cause, // Waffen-ID oder zone/disconnect/leave
+      alive,
+    };
+    this.transport.toRoom(this.id, 'feed', feed);
+    if (v.socketId) {
+      this.transport.toSocket(v.socketId, 'eliminated', {
+        place: v.place,
+        by: killer ? killer.name : null,
+        cause,
+        kills: v.kills,
+        damage: v.damage,
+        total: this.players.size,
+      });
+    }
+  }
+
+  autoPickups() {
+    const R2 = PICKUP_RANGE * PICKUP_RANGE;
+    for (const p of this.players.values()) {
+      if (!p.alive || p.gliding) continue;
+      for (const it of this.loot.values()) {
+        const dx = it.x - p.x;
+        const dz = it.z - p.z;
+        if (dx * dx + dz * dz > R2 || Math.abs(it.y - p.y) > 2.2) continue;
+        if (it.t === 'weapon') {
+          const same = p.slots.find((s) => s && s.w === it.w);
+          if (same) {
+            same.ammo += it.a;
+            this.removeLoot(it.id);
+          } else {
+            const empty = p.slots[1] ? (p.slots[2] ? -1 : 2) : 1;
+            if (empty > 0) {
+              p.slots[empty] = { w: it.w, ammo: it.a };
+              if (p.active === 0) p.active = empty;
+              this.removeLoot(it.id);
+            }
+          }
+        } else if (it.t === 'ammo') {
+          let any = false;
+          for (const s of p.slots) {
+            if (s && WEAPONS[s.w].type === 'gun') {
+              s.ammo += Math.ceil(WEAPONS[s.w].ammoPickup * 0.5);
+              any = true;
+            }
+          }
+          if (any) this.removeLoot(it.id);
+        } else if (it.t === 'medkit') {
+          if (p.hp < MAX_HP) {
+            p.hp = Math.min(MAX_HP, p.hp + MEDKIT_HEAL);
+            this.removeLoot(it.id);
+          }
+        } else if (it.t === 'armor') {
+          if (p.armor < MAX_ARMOR) {
+            p.armor = Math.min(MAX_ARMOR, p.armor + ARMOR_PICKUP);
+            this.removeLoot(it.id);
+          }
+        }
+      }
+    }
+  }
+
+  tryPickupWeapon(p) {
+    const R2 = PICKUP_RANGE * PICKUP_RANGE;
+    let best = null;
+    let bestD = Infinity;
+    for (const it of this.loot.values()) {
+      if (it.t !== 'weapon') continue;
+      const dx = it.x - p.x;
+      const dz = it.z - p.z;
+      const d = dx * dx + dz * dz;
+      if (d <= R2 && Math.abs(it.y - p.y) <= 2.2 && d < bestD) {
+        bestD = d;
+        best = it;
+      }
+    }
+    if (!best) return;
+    const same = p.slots.findIndex((s) => s && s.w === best.w);
+    if (same >= 0) {
+      p.slots[same].ammo += best.a;
+      p.active = same;
+      this.removeLoot(best.id);
+      return;
+    }
+    let target = !p.slots[1] ? 1 : !p.slots[2] ? 2 : p.active >= 1 ? p.active : 1;
+    const old = p.slots[target];
+    p.slots[target] = { w: best.w, ammo: best.a };
+    p.active = target;
+    this.removeLoot(best.id);
+    if (old) this.addLoot({ t: 'weapon', w: old.w, a: old.ammo, x: p.x + Math.sin(p.yaw) * 0.8, z: p.z + Math.cos(p.yaw) * 0.8 });
+  }
+
+  // ---------- Matchende ----------
+
+  checkEnd() {
+    if (this.state !== 'playing') return;
+    const alive = [...this.players.values()].filter((p) => p.alive);
+    if (alive.length > 1) return;
+    let winner = alive[0] || null;
+    if (!winner && this.diedThisTick.length) {
+      // Alle gleichzeitig ausgeschieden: der zuletzt ausgeschiedene gewinnt
+      winner = this.diedThisTick[this.diedThisTick.length - 1];
+    }
+    this.endMatch(winner);
+  }
+
+  endMatch(winner) {
+    this.sendSnapshot();
+    this.state = 'ended';
+    this.endTimer = END_SCREEN_SECONDS;
+    this.winner = winner;
+    if (winner) winner.place = 1;
+    const standings = [...this.players.values()]
+      .map((p) => ({
+        id: p.id, name: p.name, character: p.character, bot: p.isBot,
+        place: p.place || 1, kills: p.kills, damage: Math.round(p.damage),
+      }))
+      .sort((a, b) => a.place - b.place || b.kills - a.kills);
+    const duration = Math.round(this.time);
+    this.transport.toRoom(this.id, 'matchEnd', {
+      winner: winner ? { id: winner.id, name: winner.name, character: winner.character, bot: winner.isBot } : null,
+      standings,
+      duration,
+      closesIn: END_SCREEN_SECONDS,
+    });
+    this.log.info?.(`[Raum ${this.id}] Partie beendet. Sieger: ${winner ? winner.name : '–'} (${duration}s)`);
+    try {
+      this.db?.recordMatch({
+        roomId: this.id,
+        mode: this.mode,
+        seed: this.seed,
+        startedAt: this.startedAt ? this.startedAt.toISOString() : new Date().toISOString(),
+        endedAt: new Date().toISOString(),
+        duration,
+        winner: winner ? winner.name : null,
+        winnerIsBot: winner ? winner.isBot : false,
+        participants: standings.map((s) => ({ ...s, isBot: s.bot })),
+      });
+    } catch (err) {
+      this.log.error?.(`[Raum ${this.id}] Speichern der Partie fehlgeschlagen: ${err.message}`);
+    }
+  }
+
+  // ---------- Netzwerk ----------
+
+  sendSnapshot() {
+    const players = [];
+    let alive = 0;
+    for (const p of this.players.values()) {
+      if (p.alive) alive++;
+      let flags = 0;
+      if (p.alive) flags |= FLAG.ALIVE;
+      if (p.gliding) flags |= FLAG.GLIDING;
+      if (p.onGround) flags |= FLAG.GROUND;
+      if (p.sprinting) flags |= FLAG.SPRINT;
+      if (p.isBot) flags |= FLAG.BOT;
+      const slot = p.slots[p.active];
+      players.push([p.id, r2(p.x), r2(p.y), r2(p.z), r3(p.yaw), r3(p.pitch), Math.max(0, Math.ceil(p.hp)), Math.ceil(p.armor), flags, weaponIndex(slot ? slot.w : 'blade'), p.kills]);
+    }
+    const common = {
+      t: r3(this.time),
+      a: alive,
+      z: this.zone.serialize(),
+      p: players,
+      fx: this.fx,
+      la: this.lootAdded,
+      lr: this.lootRemoved,
+    };
+    for (const p of this.players.values()) {
+      if (!p.socketId) continue;
+      const me = {
+        s: p.lastSeq,
+        x: r3(p.x), y: r3(p.y), z: r3(p.z), vy: r3(p.vy),
+        g: p.onGround ? 1 : 0,
+        gl: p.gliding ? 1 : 0,
+        sl: p.slots.map((s) => (s ? [WEAPON_IDS.indexOf(s.w), s.ammo] : null)),
+        ac: p.active,
+        hp: Math.max(0, Math.ceil(p.hp)),
+        ar: Math.ceil(p.armor),
+        k: p.kills,
+        cd: r2(p.cooldown),
+        out: this.zone.isOutside(p.x, p.z) ? 1 : 0,
+      };
+      this.transport.toSocket(p.socketId, 'state', common, me);
+    }
+    this.fx = [];
+    this.lootAdded = [];
+    this.lootRemoved = [];
+  }
+}
+
+export function serializeLoot(it) {
+  const o = { i: it.id, t: it.t, x: r2(it.x), y: r2(it.y), z: r2(it.z) };
+  if (it.t === 'weapon') {
+    o.w = it.w;
+    o.a = it.a;
+  }
+  return o;
+}
+

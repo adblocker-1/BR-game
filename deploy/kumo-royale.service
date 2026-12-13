@@ -1,0 +1,34 @@
+# systemd-Dienst für Kumo Royale
+# Installation: sudo cp deploy/kumo-royale.service /etc/systemd/system/
+#               sudo systemctl daemon-reload && sudo systemctl enable --now kumo-royale
+[Unit]
+Description=Kumo Royale – Anime-Battle-Royale-Spielserver (Node.js)
+Documentation=file:///opt/kumo-royale/README.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=kumo
+Group=kumo
+WorkingDirectory=/opt/kumo-royale
+Environment=NODE_ENV=production
+# Direkter Zugriff aus dem Netz: HOST=0.0.0.0. Nur über Nginx auf demselben Server: HOST=127.0.0.1 und TRUST_PROXY=1.
+Environment=HOST=0.0.0.0
+Environment=PORT=3000
+Environment=TRUST_PROXY=0
+Environment=DB_PATH=/opt/kumo-royale/data/kumo-royale.db
+Environment=MAX_PLAYERS=12
+Environment=LOBBY_WAIT_SECONDS=30
+ExecStart=/usr/bin/node server/index.js
+Restart=on-failure
+RestartSec=3
+# Etwas Härtung: Dateisystem schreibgeschützt bis auf den Datenordner
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/kumo-royale/data
+
+[Install]
+WantedBy=multi-user.target

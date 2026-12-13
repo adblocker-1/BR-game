@@ -1,0 +1,330 @@
+// DOM-Oberfläche: Menüs, Lobby, HUD und Ergebnisanzeige.
+import { CHARACTERS, getCharacter } from '../../shared/characters.js';
+import { WEAPONS, WEAPON_IDS, RARITY_COLORS } from '../../shared/weapons.js';
+import { MAX_HP, MAX_ARMOR } from '../../shared/constants.js';
+
+const $ = (id) => document.getElementById(id);
+
+export function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+function fmtTime(s) {
+  const m = Math.floor(s / 60);
+  const r = Math.floor(s % 60);
+  return `${m}:${String(r).padStart(2, '0')}`;
+}
+
+const CAUSE_TEXT = { zone: 'die Zone', disconnect: 'Verbindungsabbruch', leave: 'Verlassen' };
+
+export class Hud {
+  constructor() {
+    this.root = $('hud');
+    this.cache = {};
+    this.scoreboardVisible = false;
+    this.centerTimer = null;
+    this.toastTimer = null;
+  }
+
+  show() { this.root.classList.remove('hidden'); }
+  hide() { this.root.classList.add('hidden'); }
+
+  set(id, html) {
+    if (this.cache[id] === html) return;
+    this.cache[id] = html;
+    $(id).innerHTML = html;
+  }
+
+  reset() {
+    this.cache = {};
+    $('killfeed').innerHTML = '';
+    $('center-msg').textContent = '';
+    $('sub-msg').textContent = '';
+    $('scoreboard').classList.add('hidden');
+    this.scoreboardVisible = false;
+    $('zone-vignette').classList.remove('on');
+  }
+
+  setHealth(hp, armor) {
+    const key = `${hp}|${armor}`;
+    if (this.cache.health === key) return;
+    this.cache.health = key;
+    $('hp-fill').style.width = `${(Math.max(0, hp) / MAX_HP) * 100}%`;
+    $('armor-fill').style.width = `${(Math.max(0, armor) / MAX_ARMOR) * 100}%`;
+    $('hp-text').textContent = `${hp} LP`;
+    $('armor-text').textContent = armor > 0 ? `Schild ${armor}` : 'kein Schild';
+    $('hp-fill').parentElement.classList.toggle('low', hp <= 30);
+  }
+
+  setSlots(slots, active, predictedAmmo) {
+    const parts = slots.map((s, i) => {
+      if (!s) return `<div class="slot empty"><span class="key">${i + 1}</span><span class="name">leer</span><span class="ammo">–</span></div>`;
+      const W = WEAPONS[WEAPON_IDS[s[0]]];
+      const ammo = W.type === 'melee' ? '∞' : i === active ? predictedAmmo : s[1];
+      return `<div class="slot ${i === active ? 'active' : ''}" style="border-color:${RARITY_COLORS[W.rarity]}"><span class="key">${i + 1}</span> <span class="name">${W.name}</span><span class="ammo">${ammo}</span></div>`;
+    });
+    this.set('slots', parts.join(''));
+  }
+
+  setZone(z) {
+    if (!z) return;
+    let text;
+    if (z.st === 'wait') text = `Zone ${z.ph}/${z.n} · schrumpft in ${fmtTime(z.t)}`;
+    else if (z.st === 'shrink') text = `⚠ Zone ${z.ph}/${z.n} schrumpft! ${fmtTime(z.t)}`;
+    else text = '⚠ Finale Zone – sie verschwindet vollständig';
+    this.set('zone-info', text);
+  }
+
+  setOutside(outside, dps) {
+    $('zone-vignette').classList.toggle('on', outside);
+    this.set('match-info', outside ? `Außerhalb der Zone! −${dps} LP/s – folge dem weißen Kreis auf der Karte` : 'Bleib innerhalb des lila Rings');
+  }
+
+  setAlive(alive, total, kills) {
+    this.set('alive-info', `👤 ${alive}/${total} übrig · ⚔ ${kills}`);
+  }
+
+  setAiNotice(text) {
+    const el = $('ai-notice');
+    el.classList.toggle('hidden', !text);
+    if (text) el.textContent = text;
+  }
+
+  setPrompt(text) {
+    const el = $('prompt');
+    el.classList.toggle('hidden', !text);
+    if (text && this.cache.prompt !== text) {
+      el.textContent = text;
+      this.cache.prompt = text;
+    }
+  }
+
+  setSpectate(text) {
+    $('spectate-bar').classList.toggle('hidden', !text);
+    if (text) $('spectate-text').textContent = text;
+  }
+
+  addFeed(feed, myId) {
+    const cls = (id) => (id === myId ? 'me' : '');
+    const killer = feed.killer ? `<b class="${cls(feed.killerId)}">${escapeHtml(feed.killer)}</b>` : '';
+    const weapon = WEAPONS[feed.cause] ? WEAPONS[feed.cause].name : CAUSE_TEXT[feed.cause] || feed.cause;
+    const victim = `<b class="${cls(feed.victimId)}">${escapeHtml(feed.victim)}</b>`;
+    const html = feed.killer ? `${killer} <i>[${escapeHtml(weapon)}]</i> ${victim}` : `${victim} <i>ausgeschieden durch ${escapeHtml(weapon)}</i>`;
+    const li = document.createElement('li');
+    li.innerHTML = html;
+    const list = $('killfeed');
+    list.prepend(li);
+    while (list.children.length > 5) list.lastChild.remove();
+    setTimeout(() => li.remove(), 8000);
+  }
+
+  center(text, sub = '', ms = 2500) {
+    $('center-msg').textContent = text;
+    $('sub-msg').textContent = sub;
+    clearTimeout(this.centerTimer);
+    if (ms > 0) {
+      this.centerTimer = setTimeout(() => {
+        $('center-msg').textContent = '';
+        $('sub-msg').textContent = '';
+      }, ms);
+    }
+  }
+
+  hitmarker(head) {
+    const el = $('hitmarker');
+    el.classList.remove('show', 'head');
+    void el.offsetWidth;
+    el.classList.add('show');
+    if (head) el.classList.add('head');
+  }
+
+  damageFlash(strength = 1) {
+    const el = $('damage-vignette');
+    el.style.transition = 'none';
+    el.style.opacity = String(strength);
+    void el.offsetWidth;
+    el.style.transition = 'opacity 0.5s';
+    el.style.opacity = '0';
+  }
+
+  damageNumber(x, y, dmg, head) {
+    const el = document.createElement('div');
+    el.className = `dmg${head ? ' head' : ''}`;
+    el.textContent = head ? `${dmg}!` : String(dmg);
+    el.style.left = `${x}px`;
+    el.style.top = `${y}px`;
+    $('dmg-numbers').append(el);
+    setTimeout(() => el.remove(), 800);
+  }
+
+  toggleScoreboard(show) {
+    this.scoreboardVisible = show;
+    $('scoreboard').classList.toggle('hidden', !show);
+  }
+
+  renderScoreboard(rows, myId) {
+    rows.sort((a, b) => (b.alive - a.alive) || b.kills - a.kills);
+    const html = `<h2>Teilnehmer</h2><table><thead><tr><th>Name</th><th>Status</th><th>Elim.</th></tr></thead><tbody>${rows
+      .map((r) => `<tr class="${r.alive ? '' : 'dead'} ${r.id === myId ? 'me' : ''}"><td>${escapeHtml(r.name)}${r.bot ? ' <span class="muted">(KI)</span>' : ''}</td><td>${r.alive ? 'im Spiel' : 'ausgeschieden'}</td><td>${r.kills}</td></tr>`)
+      .join('')}</tbody></table>`;
+    this.set('scoreboard', html);
+  }
+
+  toast(text, ms = 2200) {
+    const el = $('toast');
+    if (el.textContent === text && el.classList.contains('show')) return;
+    el.textContent = text;
+    el.classList.add('show');
+    clearTimeout(this.toastTimer);
+    this.toastTimer = setTimeout(() => el.classList.remove('show'), ms);
+  }
+}
+
+export class Menu {
+  constructor({ onPlay, onCharacterChange, onSensitivity }) {
+    this.onPlay = onPlay;
+    this.onCharacterChange = onCharacterChange;
+    this.selected = localStorage.getItem('kumo.char') || CHARACTERS[0].id;
+    if (!CHARACTERS.some((c) => c.id === this.selected)) this.selected = CHARACTERS[0].id;
+    $('name-input').value = localStorage.getItem('kumo.name') || '';
+    $('code-input').value = localStorage.getItem('kumo.code') || '';
+    const list = $('char-list');
+    for (const c of CHARACTERS) {
+      const b = document.createElement('button');
+      b.className = 'char-card';
+      b.type = 'button';
+      b.dataset.id = c.id;
+      b.innerHTML = `<span class="sw" style="background:linear-gradient(135deg, ${c.colors.hair} 50%, ${c.colors.top} 50%)"></span><span><b>${c.name}</b><small>${c.gender === 'f' ? 'weiblich' : 'männlich'} · ${c.title}</small></span>`;
+      b.addEventListener('click', () => this.select(c.id));
+      list.append(b);
+    }
+    this.select(this.selected);
+
+    const sens = $('sens-input');
+    sens.value = localStorage.getItem('kumo.sens') || '1';
+    $('sens-out').textContent = Number(sens.value).toFixed(1);
+    sens.addEventListener('input', () => {
+      $('sens-out').textContent = Number(sens.value).toFixed(1);
+      onSensitivity(Number(sens.value));
+    });
+
+    $('btn-single').addEventListener('click', () => this.play('single'));
+    $('btn-multi').addEventListener('click', () => this.play('multi'));
+    $('code-input').addEventListener('input', (e) => {
+      e.target.value = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '');
+    });
+    $('name-input').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') this.play('single');
+    });
+  }
+
+  select(id) {
+    this.selected = id;
+    localStorage.setItem('kumo.char', id);
+    for (const el of document.querySelectorAll('.char-card')) el.classList.toggle('active', el.dataset.id === id);
+    const c = getCharacter(id);
+    $('char-desc').innerHTML = `<b>${c.name}</b> – ${c.title}. Rein optische Auswahl; alle Figuren spielen sich gleich.`;
+    this.onCharacterChange?.(id);
+  }
+
+  values() {
+    const name = $('name-input').value.trim();
+    const code = $('code-input').value.trim();
+    localStorage.setItem('kumo.name', name);
+    localStorage.setItem('kumo.code', code);
+    return { name, code, character: this.selected };
+  }
+
+  play(mode) {
+    const v = this.values();
+    if (mode === 'multi' && v.code && (v.code.length < 4 || v.code.length > 8)) {
+      this.error('Der Raumcode muss 4–8 Zeichen lang sein (A–Z, 0–9) – oder leer für öffentliches Matchmaking.');
+      return;
+    }
+    this.error('');
+    this.onPlay(mode, v);
+  }
+
+  setBusy(busy) {
+    $('btn-single').disabled = busy;
+    $('btn-multi').disabled = busy;
+  }
+
+  error(text) {
+    $('menu-error').textContent = text;
+  }
+
+  setConnection(state, text) {
+    const el = $('conn-status');
+    el.textContent = text;
+    el.className = `conn ${state}`;
+  }
+
+  async loadLeaderboard() {
+    try {
+      const res = await fetch('/api/leaderboard', { cache: 'no-store' });
+      const data = await res.json();
+      const list = $('leaderboard');
+      if (!data.db) {
+        list.innerHTML = '<li class="muted">Datenbank nicht verfügbar – Statistiken werden nicht gespeichert.</li>';
+      } else if (!data.leaderboard.length) {
+        list.innerHTML = '<li class="muted">Noch keine Partien gespielt.</li>';
+      } else {
+        list.innerHTML = data.leaderboard
+          .map((r) => `<li><b>${escapeHtml(r.name)}</b> <span>· ${r.wins} Siege · ${r.kills} Elim. · ${r.matches} Partien</span></li>`)
+          .join('');
+      }
+      const name = $('name-input').value.trim();
+      if (name.length >= 2) {
+        const s = await (await fetch(`/api/stats/${encodeURIComponent(name)}`, { cache: 'no-store' })).json();
+        $('my-stats').innerHTML = s.stats
+          ? `<p>Deine Statistik (${escapeHtml(s.stats.name)}): ${s.stats.wins} Siege, ${s.stats.kills} Eliminierungen, beste Platzierung #${s.stats.bestPlace ?? '–'}</p>`
+          : '';
+      }
+    } catch {
+      $('leaderboard').innerHTML = '<li class="muted">Rangliste konnte nicht geladen werden.</li>';
+    }
+  }
+}
+
+export class LobbyView {
+  constructor({ onStartNow, onLeave }) {
+    $('btn-start-now').addEventListener('click', onStartNow);
+    $('btn-lobby-leave').addEventListener('click', onLeave);
+  }
+
+  render(info, myId) {
+    const single = info.mode === 'single';
+    $('lobby-title').textContent = single ? 'Einzelspieler-Partie' : info.code ? `Privater Raum ${info.code}` : 'Öffentliche Mehrspieler-Lobby';
+    let status;
+    if (info.state === 'countdown') status = `Partie startet in ${info.countdown} …`;
+    else if (single) status = 'Partie wird vorbereitet …';
+    else status = `Warte auf Spieler (${info.humans}/${info.max}) – automatischer Start in ${info.lobbyTimer}s`;
+    $('lobby-status').textContent = status;
+    const players = info.players.map((p) => `<li>${escapeHtml(p.name)}${p.id === myId ? ' (du)' : ''}${p.id === info.hostId ? ' ★' : ''}</li>`);
+    for (let i = 0; i < info.bots; i++) players.push('<li class="bot">KI-Gegner</li>');
+    $('lobby-players').innerHTML = players.join('');
+    $('lobby-notice').textContent = info.humans <= 1
+      ? (single
+        ? 'Einzelspieler: Alle 11 Gegner sind KI-gesteuert.'
+        : 'Noch keine anderen menschlichen Spieler verbunden – freie Plätze werden beim Start mit KI-Gegnern aufgefüllt.')
+      : `${info.humans} menschliche Spieler verbunden. ${info.bots} Plätze werden mit KI-Gegnern aufgefüllt.`;
+    $('lobby-share').textContent = single ? '' : `Andere Geräte: ${window.location.origin} öffnen, „Mehrspieler“ wählen${info.code ? ` und Raumcode ${info.code} eingeben` : ' (ohne Raumcode)'}.`;
+    $('btn-start-now').classList.toggle('hidden', single || info.hostId !== myId || info.state !== 'lobby');
+  }
+}
+
+export function showScreen(id) {
+  for (const s of ['menu', 'lobby', 'results']) $(s).classList.toggle('hidden', s !== id);
+}
+
+export function renderResults(data, myId, myPlace) {
+  const won = data.winner && data.winner.id === myId;
+  $('results-title').textContent = won ? '🌸 Sieg! Du bist die letzte Person im Spiel!' : data.winner ? `${data.winner.name}${data.winner.bot ? ' (KI)' : ''} hat gewonnen` : 'Partie beendet';
+  $('results-sub').textContent = `Deine Platzierung: #${myPlace || '–'} von ${data.standings.length} · Dauer ${fmtTime(data.duration)}`;
+  $('results-body').innerHTML = data.standings
+    .map((s) => `<tr class="${s.id === myId ? 'me' : ''}"><td>#${s.place}</td><td>${escapeHtml(s.name)}${s.bot ? ' <span class="muted">(KI)</span>' : ''}</td><td>${s.kills}</td><td>${s.damage}</td></tr>`)
+    .join('');
+}
+
+export { $ };
