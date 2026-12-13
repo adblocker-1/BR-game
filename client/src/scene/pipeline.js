@@ -19,7 +19,7 @@ export function getQuality(name) {
 }
 
 export function setupLights(scene) {
-  scene.fog = new THREE.Fog('#d9ecff', 150, 620);
+  scene.fog = new THREE.Fog('#d2ecfb', 150, 620);
   const hemi = new THREE.HemisphereLight('#bcd3ff', '#f2c4d6', 1.55);
   scene.add(hemi);
   const sun = new THREE.DirectionalLight('#fff0d6', 2.5);

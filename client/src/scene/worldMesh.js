@@ -455,38 +455,92 @@ function addGate(b, d) {
 
 // ---------- Gelände ----------
 
+const ASSET_BASE = import.meta.env.BASE_URL || '/';
+const textureLoader = new THREE.TextureLoader();
+const loadedTextures = new Map();
+
+// Lädt eine Bilddatei aus client/public/textures (einmalig, danach aus dem Zwischenspeicher)
+function loadTexture(name, setup) {
+  if (!loadedTextures.has(name)) {
+    const tex = textureLoader.load(`${ASSET_BASE}textures/${name}`);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 8;
+    setup?.(tex);
+    loadedTextures.set(name, tex);
+  }
+  return loadedTextures.get(name);
+}
+
+const GRASS_TILE = 9; // Kantenlänge einer Texturkachel in Metern
+let terrainMaterial = null;
+
+// Toon-Material für den Boden: gemalte Grastextur (zwei Maßstäbe gemischt, damit die Kachelung nicht auffällt),
+// eingefärbt über Eckenfarben; an Ufern wird auf Sand übergeblendet.
+function getTerrainMaterial() {
+  if (terrainMaterial) return terrainMaterial;
+  const map = loadTexture('grass.jpg', (t) => {
+    t.wrapS = THREE.RepeatWrapping;
+    t.wrapT = THREE.RepeatWrapping;
+  });
+  const base = toon('#ffffff', { soft: true });
+  terrainMaterial = new THREE.MeshToonMaterial({ color: '#ffffff', map, vertexColors: true, gradientMap: base.gradientMap });
+  terrainMaterial.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float aSand;\nvarying float vSand;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSand = aSand;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying float vSand;')
+      .replace('#include <map_fragment>', `
+        #ifdef USE_MAP
+          vec3 grassNear = texture2D(map, vMapUv).rgb;
+          vec3 grassFar = texture2D(map, vMapUv * 0.31 + vec2(0.37, 0.11)).rgb;
+          diffuseColor.rgb = mix(grassNear, grassFar, 0.4);
+        #endif`)
+      .replace('#include <color_fragment>', 'diffuseColor.rgb = mix(diffuseColor.rgb * vColor.rgb, vColor.rgb, vSand);');
+  };
+  terrainMaterial.customProgramCacheKey = () => 'terrain-grass';
+  return terrainMaterial;
+}
+
 function buildTerrain(world) {
   const size = ARENA_HALF * 2 + 24;
   const seg = 176;
   const geo = new THREE.PlaneGeometry(size, size, seg, seg);
   geo.rotateX(-Math.PI / 2);
   const pos = geo.attributes.position;
+  const uv = geo.attributes.uv;
   const colors = new Float32Array(pos.count * 3);
+  const sandAmount = new Float32Array(pos.count);
   const c = new THREE.Color();
-  const palette = ['#7ed660', '#93e06a', '#66c65c', '#a8e872'].map((h) => new THREE.Color(h));
+  // Farbstiche über der Textur: große, gemalte Flecken (heller/gelblicher bzw. dunkler/kühler)
+  const tints = [new THREE.Color(1, 1, 1), new THREE.Color(1.1, 1.08, 0.9), new THREE.Color(0.84, 0.92, 0.9), new THREE.Color(1.14, 1.12, 0.84)];
   const sand = new THREE.Color('#f3e6b3');
   const wet = new THREE.Color('#c9c58f');
-  const outside = new THREE.Color('#6fbf6a');
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i);
     const z = pos.getZ(i);
     const y = world.heightAt(x, z);
     pos.setY(i, y);
-    // große, gemalte Farbflecken
+    uv.setXY(i, x / GRASS_TILE, z / GRASS_TILE);
     const n1 = Math.sin(x * 0.045 + world.ox) * Math.cos(z * 0.052 + world.oz);
     const n2 = Math.sin((x + z) * 0.11 + world.oz * 0.7) * Math.cos((x - z) * 0.09);
-    c.copy(palette[n1 > 0.35 ? 1 : n1 < -0.4 ? 2 : 0]);
-    if (n2 > 0.6) c.lerp(palette[3], 0.7);
-    if (y < WATER_LEVEL + 0.45) c.lerp(sand, Math.min(1, (WATER_LEVEL + 0.45 - y) / 0.35));
-    if (y < WATER_LEVEL - 0.05) c.lerp(wet, 0.7);
-    if (Math.abs(x) > ARENA_HALF || Math.abs(z) > ARENA_HALF) c.lerp(outside, 0.6);
+    c.copy(tints[n1 > 0.35 ? 1 : n1 < -0.4 ? 2 : 0]);
+    if (n2 > 0.6) c.lerp(tints[3], 0.6);
+    if (Math.abs(x) > ARENA_HALF || Math.abs(z) > ARENA_HALF) c.multiplyScalar(0.86);
+    const s = Math.min(1, Math.max(0, (WATER_LEVEL + 0.45 - y) / 0.35));
+    if (s > 0) {
+      c.lerp(sand, s);
+      if (y < WATER_LEVEL - 0.05) c.lerp(wet, 0.7);
+    }
+    sandAmount[i] = s;
     colors[i * 3] = c.r;
     colors[i * 3 + 1] = c.g;
     colors[i * 3 + 2] = c.b;
   }
   geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  geo.setAttribute('aSand', new THREE.BufferAttribute(sandAmount, 1));
   geo.computeVertexNormals();
-  const m = new THREE.Mesh(geo, toon('#ffffff', { vertexColors: true, soft: true }));
+  const m = new THREE.Mesh(geo, getTerrainMaterial());
   m.receiveShadow = true;
   return m;
 }
@@ -637,8 +691,8 @@ function buildGrass(world, count) {
         world.y += pos.y;
         // gemalte Farbflecken wie beim Gelände, Spitzen heller
         float n1 = sin(p.x * 0.045 + uOff.x) * cos(p.y * 0.052 + uOff.y);
-        vec3 base = n1 > 0.35 ? vec3(0.34, 0.66, 0.20) : (n1 < -0.4 ? vec3(0.18, 0.50, 0.18) : vec3(0.26, 0.60, 0.17));
-        vec3 tip = base + vec3(0.10, 0.11, 0.02) + aOffset.z * 0.04;
+        vec3 base = n1 > 0.35 ? vec3(0.25, 0.53, 0.10) : (n1 < -0.4 ? vec3(0.15, 0.40, 0.11) : vec3(0.20, 0.47, 0.10));
+        vec3 tip = base + vec3(0.12, 0.14, 0.03) + aOffset.z * 0.04;
         vColor = mix(base * 0.86, tip, position.y);
         vec4 mvPosition = viewMatrix * vec4(world, 1.0);
         gl_Position = projectionMatrix * mvPosition;
@@ -664,7 +718,7 @@ function buildGrass(world, count) {
 
 function buildOuterLand(world) {
   const g = new THREE.Group();
-  const ground = new THREE.Mesh(new THREE.CircleGeometry(1100, 64), new THREE.MeshBasicMaterial({ color: '#7fcb6e' }));
+  const ground = new THREE.Mesh(new THREE.CircleGeometry(1100, 64), new THREE.MeshBasicMaterial({ color: '#7db857' }));
   ground.rotation.x = -Math.PI / 2;
   ground.position.y = -3.6;
   g.add(ground);
@@ -763,67 +817,36 @@ function buildBoundary() {
   return g;
 }
 
-function cloudTexture(seed) {
-  return canvasTexture(512, 256, (ctx, w, h) => {
-    const rand = mulberry32(seed);
-    ctx.clearRect(0, 0, w, h);
-    const puffs = [];
-    const n = 7 + Math.floor(rand() * 5);
-    for (let i = 0; i < n; i++) {
-      const t = i / (n - 1);
-      const r = 34 + Math.sin(t * Math.PI) * 44 + rand() * 16;
-      puffs.push([60 + t * (w - 120), h * 0.62 - Math.sin(t * Math.PI) * 46 - rand() * 18, r]);
-    }
-    // Schattenseite (Lavendel) unten, darüber versetzt die sonnenbeschienene weiße Fläche
-    ctx.fillStyle = '#b9bdf0';
-    for (const [x, y, r] of puffs) {
-      ctx.beginPath();
-      ctx.arc(x, y + 8, r, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    ctx.fillRect(50, h * 0.62, w - 100, 34);
-    ctx.fillStyle = '#e6e8ff';
-    for (const [x, y, r] of puffs) {
-      ctx.beginPath();
-      ctx.arc(x - 3, y - 2, r * 0.95, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    ctx.fillStyle = '#f8f9ff';
-    for (const [x, y, r] of puffs) {
-      ctx.beginPath();
-      ctx.arc(x - 8, y - 12, r * 0.82, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    // flache Unterkante
-    ctx.globalCompositeOperation = 'destination-out';
-    ctx.fillRect(0, h * 0.62 + 30, w, h);
-    ctx.globalCompositeOperation = 'source-over';
-  });
-}
-
 export function buildSky() {
   const group = new THREE.Group();
+  // Gemaltes Wolkenpanorama. Es wird zweimal (gespiegelt) um den Horizont gelegt: so bleiben die Wolken
+  // unverzerrt und es gibt keine sichtbare Naht. Oberhalb des Bildes läuft der Himmel in sattes Blau aus.
+  const map = loadTexture('sky.jpg', (t) => {
+    t.wrapS = THREE.MirroredRepeatWrapping;
+    t.wrapT = THREE.ClampToEdgeWrapping;
+    t.minFilter = THREE.LinearFilter;
+    t.generateMipmaps = false;
+  });
   const sky = new THREE.Mesh(
-    new THREE.SphereGeometry(1000, 32, 16),
+    new THREE.SphereGeometry(1000, 48, 24),
     new THREE.ShaderMaterial({
       side: THREE.BackSide,
       depthWrite: false,
       fog: false,
       uniforms: {
-        top: { value: new THREE.Color('#2f6ff2') },
-        mid: { value: new THREE.Color('#79c2ff') },
-        horizon: { value: new THREE.Color('#e8f4ff') },
-        glow: { value: new THREE.Color('#ffe9c9') },
-        sunDir: { value: new THREE.Vector3(-0.52, 0.48, -0.7).normalize() },
+        uSky: { value: map },
+        uTop: { value: new THREE.Color('#0a4ec4') },
+        uBottom: { value: new THREE.Color('#d2effd') },
       },
       vertexShader: 'varying vec3 vPos; void main(){ vPos = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
-      fragmentShader: `uniform vec3 top; uniform vec3 mid; uniform vec3 horizon; uniform vec3 glow; uniform vec3 sunDir; varying vec3 vPos;
+      fragmentShader: `uniform sampler2D uSky; uniform vec3 uTop; uniform vec3 uBottom; varying vec3 vPos;
         void main(){
           vec3 d = normalize(vPos);
-          vec3 c = mix(horizon, mid, smoothstep(-0.02, 0.22, d.y));
-          c = mix(c, top, smoothstep(0.2, 0.75, d.y));
-          float s = max(dot(d, sunDir), 0.0);
-          c += glow * (pow(s, 6.0) * 0.16 + pow(s, 80.0) * 0.3);
+          float u = atan(d.z, d.x) / 3.14159265;
+          float v = (asin(clamp(d.y, -1.0, 1.0)) + 0.03) / 1.08;
+          vec3 c = texture2D(uSky, vec2(u, clamp(v, 0.003, 0.997))).rgb;
+          c = mix(c, uTop, smoothstep(0.82, 1.0, v));
+          c = mix(uBottom, c, smoothstep(-0.03, 0.02, v));
           gl_FragColor = vec4(c, 1.0);
           #include <colorspace_fragment>
         }`,
@@ -831,28 +854,5 @@ export function buildSky() {
   );
   sky.renderOrder = -10;
   group.add(sky);
-  const sun = new THREE.Mesh(new THREE.CircleGeometry(26, 40), new THREE.MeshBasicMaterial({ color: '#fffdf0', fog: false }));
-  sun.position.set(-0.52, 0.48, -0.7).normalize().multiplyScalar(900);
-  sun.lookAt(0, 0, 0);
-  group.add(sun);
-
-  // Gezeichnete Wolken als Sprites
-  const rand = mulberry32(77);
-  const clouds = new THREE.Group();
-  const texs = [cloudTexture(11), cloudTexture(23), cloudTexture(37), cloudTexture(58)];
-  for (let i = 0; i < 30; i++) {
-    const a = rand() * Math.PI * 2;
-    const far = i < 18;
-    const r = far ? 620 + rand() * 220 : 330 + rand() * 180;
-    const y = far ? 70 + rand() * 230 : 170 + rand() * 120;
-    const s = far ? 260 + rand() * 260 : 150 + rand() * 120;
-    const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texs[i % texs.length], transparent: true, depthWrite: false, fog: false, opacity: far ? 0.96 : 0.9 }));
-    sprite.position.set(Math.cos(a) * r, y, Math.sin(a) * r);
-    sprite.scale.set(s, s * 0.5, 1);
-    sprite.renderOrder = -5;
-    clouds.add(sprite);
-  }
-  clouds.name = 'clouds';
-  group.add(clouds);
   return group;
 }

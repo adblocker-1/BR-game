@@ -171,6 +171,28 @@ function drawEye(ctx, cx, cy, w, h, color, fem, mirror) {
   ctx.restore();
 }
 
+// Gezeichnete Gesichtstexturen (Bilddateien in client/public/textures). Angaben in Metern auf dem Kopf:
+// Breite/Höhe der Bildfläche und die Lage der Augenlinie im Bild (0 = oben, 1 = unten).
+const FACE_IMAGES = {
+  aiko: { file: 'face-aiko.png', width: 0.235, height: 0.3, eyeLine: 0.46 },
+};
+const EYE_Y = -0.014;
+
+function applyFaceImage(tex, cfg) {
+  const img = new Image();
+  img.onload = () => {
+    const canvas = tex.image;
+    const ctx = canvas.getContext('2d');
+    const dw = (cfg.width / FACE_W) * FW;
+    const dh = (cfg.height / FACE_H) * FH;
+    ctx.clearRect(0, 0, FW, FH);
+    ctx.drawImage(img, (FW - dw) / 2, py(EYE_Y) - cfg.eyeLine * dh, dw, dh);
+    tex.needsUpdate = true;
+  };
+  // Schlägt das Laden fehl, bleibt das prozedural gezeichnete Gesicht erhalten.
+  img.src = `${import.meta.env.BASE_URL || '/'}textures/${cfg.file}`;
+}
+
 function faceTexture(def) {
   if (faceTextureCache.has(def.id)) return faceTextureCache.get(def.id);
   const fem = def.gender === 'f';
@@ -226,6 +248,7 @@ function faceTexture(def) {
     ctx.quadraticCurveTo(px(0), my + (fem ? 12 : 8), px(0) + (fem ? 20 : 24), my - 2);
     ctx.stroke();
   });
+  if (FACE_IMAGES[def.id]) applyFaceImage(tex, FACE_IMAGES[def.id]);
   faceTextureCache.set(def.id, tex);
   return tex;
 }
