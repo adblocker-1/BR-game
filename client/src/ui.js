@@ -84,6 +84,12 @@ export class Hud {
     this.set('alive-info', `👤 ${alive}/${total} übrig · ⚔ ${kills}`);
   }
 
+  setSpeedLines(on) {
+    if (this.cache.speed === on) return;
+    this.cache.speed = on;
+    $('speedlines').classList.toggle('on', on);
+  }
+
   setAiNotice(text) {
     const el = $('ai-notice');
     el.classList.toggle('hidden', !text);
@@ -181,7 +187,7 @@ export class Hud {
 }
 
 export class Menu {
-  constructor({ onPlay, onCharacterChange, onSensitivity }) {
+  constructor({ onPlay, onCharacterChange, onSensitivity, onQuality, quality }) {
     this.onPlay = onPlay;
     this.onCharacterChange = onCharacterChange;
     this.selected = localStorage.getItem('kumo.char') || CHARACTERS[0].id;
@@ -208,6 +214,10 @@ export class Menu {
       onSensitivity(Number(sens.value));
     });
 
+    const qualityInput = $('quality-input');
+    qualityInput.value = quality || 'high';
+    qualityInput.addEventListener('change', () => onQuality?.(qualityInput.value));
+
     $('btn-single').addEventListener('click', () => this.play('single'));
     $('btn-multi').addEventListener('click', () => this.play('multi'));
     $('code-input').addEventListener('input', (e) => {
@@ -223,7 +233,7 @@ export class Menu {
     localStorage.setItem('kumo.char', id);
     for (const el of document.querySelectorAll('.char-card')) el.classList.toggle('active', el.dataset.id === id);
     const c = getCharacter(id);
-    $('char-desc').innerHTML = `<b>${c.name}</b> – ${c.title}. Rein optische Auswahl; alle Figuren spielen sich gleich.`;
+    $('char-desc').innerHTML = `<b>${c.name}</b> – ${c.title}. Die Auswahl ist rein optisch; alle Figuren spielen sich gleich.`;
     this.onCharacterChange?.(id);
   }
 

@@ -5,7 +5,6 @@ import { Input } from './input.js';
 import { Sfx } from './audio.js';
 import { Game } from './game.js';
 import { Minimap } from './minimap.js';
-import { CharacterPreview } from './preview.js';
 import { Hud, Menu, LobbyView, showScreen, renderResults, $ } from './ui.js';
 
 const net = new Net();
@@ -16,13 +15,6 @@ const hud = new Hud();
 const minimap = new Minimap($('minimap'));
 const game = new Game({ canvas, input, net, hud, sfx, minimap });
 
-let preview = null;
-try {
-  preview = new CharacterPreview($('preview'));
-} catch (err) {
-  console.warn('Vorschau nicht verfügbar:', err);
-}
-
 let phase = 'menu'; // menu | joining | lobby | playing | results
 let myId = null;
 let myPlace = null;
@@ -30,8 +22,10 @@ let lastPlay = null;
 
 const menu = new Menu({
   onPlay: (mode, values) => play(mode, values),
-  onCharacterChange: (id) => preview?.setCharacter(id),
+  onCharacterChange: (id) => game.showMenuScene(id),
   onSensitivity: (v) => input.setSensitivity(v),
+  onQuality: (name) => game.setQuality(name),
+  quality: game.qualityName,
 });
 const lobby = new LobbyView({
   onStartNow: () => net.startNow(),
@@ -69,7 +63,7 @@ function backToMenu(message) {
   hud.hide();
   $('lock-overlay').classList.add('hidden');
   showScreen('menu');
-  preview?.setRunning(true);
+  game.showMenuScene(menu.selected);
   menu.error(message || '');
   menu.loadLeaderboard();
 }
@@ -105,7 +99,6 @@ net.on('matchStart', (data) => {
   phase = 'playing';
   myId = data.you;
   showScreen(null);
-  preview?.setRunning(false);
   hud.reset();
   hud.show();
   game.start(data);

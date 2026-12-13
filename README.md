@@ -32,7 +32,8 @@ Interpolation anderer Spieler               • Matchmaking/Lobbys (RoomManager)
 
 ### Funktionen
 
-- Hauptmenü mit Name (leer → automatisch `Spieler1234`), Auswahl aus **6 Figuren** (3 männlich, 3 weiblich) mit 3D-Vorschau, Modus- und Raumcodewahl, Mausempfindlichkeit, Rangliste
+- **Anime-Grafik, vollständig prozedural:** Cel-Shading mit harter Schattenkante, farbigen Schatten, Randlicht und Tuschekonturen; Figuren mit gezeichneten Gesichtern (große Augen mit Glanzlichtern) und Frisuren aus einzelnen Strähnen; gemalte Wolken, dunstige Berge, Kirsch- und Laubbäume, Gras im Wind, Teiche, Häuser mit Satteldach und Shoji-Fenstern; Bloom, Treffersterne und Geschwindigkeitslinien; Menü und HUD im Manga-Stil
+- Hauptmenü mit Name (leer → automatisch `Spieler1234`), Auswahl aus **6 Figuren** (3 männlich, 3 weiblich) vor lebendigem 3D-Hintergrund (die gewählte Figur tritt nach vorn), Modus- und Raumcodewahl, Mausempfindlichkeit, **Grafikqualität (Hoch/Mittel/Niedrig)**, Rangliste
 - Lobby mit Spielerliste, Countdown und Hinweis, wenn keine anderen Menschen verbunden sind (auch im HUD während der Partie)
 - **Absprung:** Alle starten gleitend über der Arena (WASD steuern, Shift = schneller sinken). Gleitende sind geschützt.
 - Third-Person-Kamera mit Pointer Lock, gut sichtbarer Aktivierungshinweis, Kamerakollision mit Wänden
@@ -49,6 +50,7 @@ Interpolation anderer Spieler               • Matchmaking/Lobbys (RoomManager)
 
 - **Keine Lag-Kompensation:** Treffer werden gegen die aktuelle Serverposition geprüft. Bei hoher Latenz muss man leicht vorhalten.
 - **Keine Konten:** Statistiken werden dem *Namen* zugeordnet. Jeder kann jeden Namen benutzen.
+- Teiche sind nur knöcheltief und rein optisch (kein Schwimmen, keine Verlangsamung).
 - Hitscan-Waffen ohne Nachladen (Munition ist ein Vorrat). Spieler kollidieren nicht miteinander. Hindernisse sind achsenparallele Quader oder Zylinder. Häuser sind massiv (nicht begehbar), aber Dächer und Kisten sind erklimmbar.
 - Ein Serverprozess hält alle Räume im Speicher (keine horizontale Skalierung). Für die Prototyp-Größenordnung von höchstens 12 Teilnehmern und einigen Dutzend Räumen reicht das.
 - Steuerung ist für Tastatur und Maus optimiert. Touch-Steuerung gibt es nicht; Menüs und HUD skalieren aber auf kleine Bildschirme.
@@ -72,19 +74,19 @@ Interpolation anderer Spieler               • Matchmaking/Lobbys (RoomManager)
 │   └── src/
 │       ├── main.js               Ablaufsteuerung (Menü ↔ Lobby ↔ Partie ↔ Ergebnis)
 │       ├── net.js                Socket.IO-Client (gleicher Ursprung, keine feste Adresse)
-│       ├── game.js               Szene, Vorhersage/Abgleich, Interpolation, Kamera
+│       ├── game.js               Szene, Vorhersage/Abgleich, Interpolation, Kamera, 3D-Menühintergrund
 │       ├── input.js              Tastatur, Maus, Pointer Lock
 │       ├── ui.js                 HUD, Menü, Lobby, Ergebnis
 │       ├── minimap.js            Minikarte
 │       ├── audio.js              Prozedurale Soundeffekte
-│       ├── preview.js            3D-Figurenvorschau im Menü
-│       ├── styles.css
+│       ├── styles.css            Menü und HUD im Manga-Stil
 │       └── scene/
-│           ├── toon.js           Cel-Shading-Materialien, Umrisslinien
-│           ├── characters.js     Prozedurale Anime-Figuren + Animation
+│           ├── toon.js           Cel-Shading-Material (Randlicht, weiche Hauttöne), Konturen-Shader
+│           ├── pipeline.js       Licht, Bloom, Farbstimmung, Qualitätsstufen
+│           ├── characters.js     Anime-Figuren: Kopf, gezeichnetes Gesicht, Haarsträhnen, Kleidung, Animation
 │           ├── weapons.js        Waffenmodelle
-│           ├── worldMesh.js      Arena-, Himmel- und Wolkendarstellung
-│           └── effects.js        Leuchtspuren, Funken, Blüten, Zonenwand, Beute
+│           ├── worldMesh.js      Gelände, Wasser, Gras, Bäume, Häuser, Himmel, Wolken, Berge
+│           └── effects.js        Leuchtspuren, Treffersterne, Blüten, Zonenbarriere, Beute
 ├── shared/                       Von Server UND Client genutzt
 │   ├── constants.js              Spielkonstanten, Tastenbits, Zonenphasen
 │   ├── world.js                  Arena-Generator, Bewegung, Kollision, Strahltests
@@ -395,6 +397,7 @@ Im Browser:
 | Nginx: `502 Bad Gateway` | Node-Dienst läuft nicht oder auf anderem Port: `systemctl status kumo-royale`, Port in `upstream` prüfen. |
 | Nginx: `[emerg] … [::]:80 failed (97: Address family not supported)` | Server ohne IPv6: Zeile `listen [::]:80;` weglassen (ist in der mitgelieferten Datei bereits auskommentiert). |
 | Maus steuert die Kamera nicht | Ins Spielbild klicken (Pointer Lock). Nach `Esc` verlangen Browser ca. 1 s Pause, bevor erneut gesperrt werden kann. |
+| Niedrige Bildrate, träge Darstellung | Im Hauptmenü unter „Grafik“ auf **Mittel** oder **Niedrig** stellen (weniger Gras, kein Bloom bzw. keine Schatten). Hardwarebeschleunigung im Browser aktivieren. |
 | Ruckeln/Zurücksetzen der eigenen Figur | Hohe Latenz oder Paketverlust. Der Server ist maßgeblich und korrigiert die Vorhersage; eine kabelgebundene Verbindung bzw. ein näher gelegener Server hilft. |
 | `Zu viele Verbindungen von deiner Adresse` | Viele Tabs/Geräte hinter einer IP (z. B. LAN-Party hinter NAT): `MAX_CONNECTIONS_PER_IP` erhöhen. Hinter Nginx `TRUST_PROXY=1` setzen, sonst teilen sich alle die Proxy-IP. |
 | systemd: Dienst startet nicht, `status=226/NAMESPACE` | Ordner aus `ReadWritePaths` fehlt: `sudo mkdir -p /opt/kumo-royale/data && sudo chown kumo:kumo /opt/kumo-royale/data`. |
