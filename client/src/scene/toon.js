@@ -40,7 +40,10 @@ const materialCache = new Map();
  */
 export function toon(color, opts = {}) {
   const { rim = 0, rimColor = '#fff6e8', soft = false, ...rest } = opts;
-  const key = `${color}|${rim}|${rimColor}|${soft}|${JSON.stringify(rest, (k, v) => (v && v.isTexture ? v.uuid : v))}`;
+  // Schlüssel für den Zwischenspeicher. Texturen gehen nur mit ihrer Kennung ein
+  // (JSON.stringify würde sonst über toJSON() das komplette Bild serialisieren – extrem langsam).
+  const { map, ...plain } = rest;
+  const key = `${color}|${rim}|${rimColor}|${soft}|${map ? map.uuid : ''}|${JSON.stringify(plain)}`;
   let m = materialCache.get(key);
   if (m) return m;
   m = new THREE.MeshToonMaterial({ color, gradientMap: soft ? getSoftGradientMap() : getGradientMap(), ...rest });

@@ -91,10 +91,39 @@ function mat(x, y, z, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1) {
 
 // ---------- Gezeichnete Texturen ----------
 
-let textures = null;
-function getTextures() {
-  if (textures) return textures;
-  const shoji = canvasTexture(128, 128, (ctx, w, h) => {
+const ASSET_BASE = import.meta.env.BASE_URL || '/';
+const textureLoader = new THREE.TextureLoader();
+const loadedTextures = new Map();
+
+// Lädt eine Bilddatei aus client/public/textures (einmalig, danach aus dem Zwischenspeicher)
+function loadTexture(name, setup) {
+  if (!loadedTextures.has(name)) {
+    const tex = textureLoader.load(`${ASSET_BASE}textures/${name}`);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 8;
+    setup?.(tex);
+    loadedTextures.set(name, tex);
+  }
+  return loadedTextures.get(name);
+}
+
+// Kachelbare, gemalte Textur
+function tile(name) {
+  return loadTexture(name, (t) => {
+    t.wrapS = THREE.RepeatWrapping;
+    t.wrapT = THREE.RepeatWrapping;
+  });
+}
+
+// Toon-Material mit gemalter Textur; die Farbe tönt die Textur ab
+function painted(name, color = '#ffffff', opts = {}) {
+  return toon(color, { map: tile(name), ...opts });
+}
+
+let shojiTexture = null;
+function getShojiTexture() {
+  if (shojiTexture) return shojiTexture;
+  shojiTexture = canvasTexture(128, 128, (ctx, w, h) => {
     ctx.fillStyle = '#fff7e2';
     ctx.fillRect(0, 0, w, h);
     ctx.strokeStyle = '#6a4636';
@@ -115,97 +144,11 @@ function getTextures() {
       ctx.stroke();
     }
   });
-  const crate = canvasTexture(128, 128, (ctx, w, h) => {
-    ctx.fillStyle = '#e0a964';
-    ctx.fillRect(0, 0, w, h);
-    ctx.strokeStyle = '#c48a48';
-    ctx.lineWidth = 3;
-    for (let i = 1; i < 5; i++) {
-      ctx.beginPath();
-      ctx.moveTo(0, (h / 5) * i);
-      ctx.lineTo(w, (h / 5) * i);
-      ctx.stroke();
-    }
-    ctx.strokeStyle = '#8f5b32';
-    ctx.lineWidth = 16;
-    ctx.strokeRect(4, 4, w - 8, h - 8);
-    ctx.lineWidth = 12;
-    ctx.beginPath();
-    ctx.moveTo(10, 10);
-    ctx.lineTo(w - 10, h - 10);
-    ctx.stroke();
-  });
-  const stone = canvasTexture(256, 128, (ctx, w, h) => {
-    ctx.fillStyle = '#8f89a3';
-    ctx.fillRect(0, 0, w, h);
-    const rand = mulberry32(5);
-    for (let row = 0; row < 3; row++) {
-      let x = row % 2 ? -30 : 0;
-      while (x < w) {
-        const bw = 50 + rand() * 40;
-        ctx.fillStyle = ['#c9c4d8', '#bdb7cf', '#d5d0e2'][Math.floor(rand() * 3)];
-        ctx.beginPath();
-        ctx.roundRect(x + 3, row * (h / 3) + 3, bw - 6, h / 3 - 6, 9);
-        ctx.fill();
-        x += bw;
-      }
-    }
-  });
-  stone.wrapS = THREE.RepeatWrapping;
-  const tiles = canvasTexture(128, 128, (ctx, w, h) => {
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(0, 0, w, h);
-    ctx.fillStyle = '#d9d9e4';
-    for (let i = 0; i < 4; i++) ctx.fillRect(i * 32 + 22, 0, 10, h);
-    ctx.fillStyle = 'rgba(120,120,150,0.35)';
-    for (let j = 0; j < 4; j++) ctx.fillRect(0, j * 32 + 26, w, 6);
-  });
-  tiles.wrapS = THREE.RepeatWrapping;
-  tiles.wrapT = THREE.RepeatWrapping;
-  tiles.repeat.set(6, 2);
-  const paving = canvasTexture(1024, 1024, (ctx, w) => {
-    ctx.clearRect(0, 0, w, w);
-    const cx = w / 2;
-    // Fugenfarbe als Grundfläche, darauf versetzte Steinringe
-    ctx.fillStyle = '#c9b592';
-    ctx.beginPath();
-    ctx.arc(cx, cx, cx - 4, 0, Math.PI * 2);
-    ctx.fill();
-    const rings = 13;
-    const rw = (cx - 10) / rings;
-    for (let ring = rings; ring >= 1; ring--) {
-      const r0 = (ring - 1) * rw + 5;
-      const r1 = ring * rw;
-      const n = ring === 1 ? 1 : 5 + ring * 3;
-      for (let i = 0; i < n; i++) {
-        const gap = 5 / r1;
-        const a0 = (i / n) * Math.PI * 2 + ring * 0.37;
-        const a1 = ((i + 1) / n) * Math.PI * 2 + ring * 0.37 - gap;
-        ctx.fillStyle = ['#f3e8d2', '#eadcc0', '#f9f1df', '#e4d4b6'][(i * 3 + ring) % 4];
-        ctx.beginPath();
-        ctx.arc(cx, cx, r1, a0, a1);
-        ctx.arc(cx, cx, r0, a1, a0, true);
-        ctx.closePath();
-        ctx.fill();
-      }
-    }
-    // Blütenmotiv in der Mitte
-    ctx.fillStyle = '#ffb3d1';
-    for (let i = 0; i < 5; i++) {
-      const a = (i / 5) * Math.PI * 2;
-      ctx.beginPath();
-      ctx.ellipse(cx + Math.cos(a) * rw * 0.48, cx + Math.sin(a) * rw * 0.48, rw * 0.36, rw * 0.22, a, 0, Math.PI * 2);
-      ctx.fill();
-    }
-  });
-  textures = { shoji, crate, stone, tiles, paving };
-  return textures;
+  return shojiTexture;
 }
 
-const roofMaterials = new Map();
 function roofMaterial(color) {
-  if (!roofMaterials.has(color)) roofMaterials.set(color, toon(color, { map: getTextures().tiles }));
-  return roofMaterials.get(color);
+  return painted('roof.jpg', color);
 }
 
 // ---------- Hauptaufbau ----------
@@ -215,10 +158,9 @@ export function buildWorldMesh(world, { grass = 60000 } = {}) {
   const rand = mulberry32(world.seed ^ 0xabcdef);
   const b = new Batcher();
   const fine = new Batcher(); // kleine Details ohne Schattenwurf
-  const tex = getTextures();
-  const shojiMat = toon('#ffffff', { map: tex.shoji });
-  const crateMat = toon('#ffffff', { map: tex.crate });
-  const stoneMat = toon('#ffffff', { map: tex.stone });
+  const shojiMat = toon('#ffffff', { map: getShojiTexture() });
+  const crateMat = toon('#ffffff', { map: loadTexture('crate.jpg') });
+  const stoneMat = painted('stonewall.jpg');
   const animated = [];
 
   group.add(buildTerrain(world));
@@ -236,15 +178,29 @@ export function buildWorldMesh(world, { grass = 60000 } = {}) {
     group.userData.grass = g;
   }
 
-  // Gepflasterter Platz in der Mitte
+  // Gepflasterter Platz in der Mitte (folgt dem Gelände, gemaltes Pflaster)
   {
-    const plaza = new THREE.Mesh(new THREE.CircleGeometry(13.5, 48), new THREE.MeshBasicMaterial({ map: tex.paving, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+    const geo = new THREE.CircleGeometry(13.5, 56, 0, Math.PI * 2);
+    const pos = geo.attributes.position;
+    const uv = geo.attributes.uv;
+    const base = world.heightAt(0, 0);
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i);
+      const y = pos.getY(i);
+      pos.setZ(i, world.heightAt(x, -y) - base);
+      uv.setXY(i, x / 4.2, y / 4.2);
+    }
+    geo.computeVertexNormals();
+    const plaza = new THREE.Mesh(geo, painted('paving.jpg', '#ffffff', { soft: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
     plaza.rotation.x = -Math.PI / 2;
-    plaza.position.y = world.heightAt(0, 0) + 0.06;
-    const pos = plaza.geometry.attributes.position;
-    for (let i = 0; i < pos.count; i++) pos.setZ(i, world.heightAt(pos.getX(i), -pos.getY(i)) - world.heightAt(0, 0));
-    plaza.renderOrder = 1;
+    plaza.position.y = base + 0.05;
+    plaza.receiveShadow = true;
     group.add(plaza);
+    // Randsteine
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(13.5, 0.16, 6, 72), toon('#d9cdb8'));
+    rim.rotation.x = Math.PI / 2;
+    rim.position.y = base + 0.05;
+    group.add(rim);
   }
 
   for (const d of world.decor) {
@@ -259,7 +215,7 @@ export function buildWorldMesh(world, { grass = 60000 } = {}) {
       }
       case 'wall': {
         const g = new THREE.BoxGeometry(d.hx * 2, d.h, d.hz * 2);
-        scaleUv(g, Math.max(d.hx, d.hz) / 1.6, 1);
+        scaleUv(g, Math.max(d.hx, d.hz) / 1.3, 0.55);
         b.add(g, mat(d.x, d.y0 + d.h / 2, d.z), stoneMat, 1.03);
         b.add(new THREE.BoxGeometry(d.hx * 2 + 0.2, 0.16, d.hz * 2 + 0.2), mat(d.x, d.y0 + d.h + 0.02, d.z), '#e4dff0', 1.05);
         break;
@@ -281,18 +237,7 @@ export function buildWorldMesh(world, { grass = 60000 } = {}) {
       case 'gate':
         addGate(b, d);
         break;
-      case 'flower': {
-        if (d.y0 < WATER_LEVEL + 0.1) break;
-        const colors = ['#fff6a5', '#ffffff', '#ffa8d8'];
-        for (let k = 0; k < 3; k++) {
-          const a = d.rot + k * 2.1;
-          const ox = Math.cos(a) * 0.22 * k * 0.6;
-          const oz = Math.sin(a) * 0.22 * k * 0.6;
-          fine.add(new THREE.SphereGeometry(0.1, 6, 4), mat(d.x + ox, d.y0 + 0.42 + k * 0.05, d.z + oz, 0, 0, 0, 1, 0.5, 1), colors[d.color], false);
-          fine.add(new THREE.SphereGeometry(0.04, 5, 4), mat(d.x + ox, d.y0 + 0.46 + k * 0.05, d.z + oz), '#ffcf4d', false);
-        }
-        break;
-      }
+      // 'flower'-Einträge werden nicht mehr als Geometrie gebaut: Blüten sind Teil der gemalten Bodentextur.
       default:
         break;
     }
@@ -306,9 +251,14 @@ export function buildWorldMesh(world, { grass = 60000 } = {}) {
 
 const GLOW = new THREE.MeshBasicMaterial({ color: '#fff0b0' });
 
-function scaleUv(geo, su, sv) {
+function scaleUv(geo, su, sv, swap = false) {
   const uv = geo.attributes.uv;
-  for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * su, uv.getY(i) * sv);
+  for (let i = 0; i < uv.count; i++) {
+    const u = swap ? uv.getY(i) : uv.getX(i);
+    const v = swap ? uv.getX(i) : uv.getY(i);
+    uv.setXY(i, u * su, v * sv);
+  }
+  return geo;
 }
 
 function addHouse(b, fine, d, shojiMat, rand) {
@@ -321,7 +271,8 @@ function addHouse(b, fine, d, shojiMat, rand) {
 
   // Sockel, Wände, Fachwerk
   b.add(new THREE.BoxGeometry(d.hx * 2 + 0.35, 0.5, d.hz * 2 + 0.35), mat(d.x, y0 + 0.25, d.z), '#b9b2c6', 1.03);
-  b.add(new THREE.BoxGeometry(d.hx * 2, wallH, d.hz * 2), mat(d.x, y0 + wallH / 2, d.z), d.wall, 1.012);
+  const wallMat = painted('wall.jpg', d.wall);
+  b.add(scaleUv(new THREE.BoxGeometry(d.hx * 2, wallH, d.hz * 2), Math.max(d.hx, d.hz) / 1.8, wallH / 3.6), mat(d.x, y0 + wallH / 2, d.z), wallMat, 1.012);
   for (const sx of [-1, 1]) {
     for (const sz of [-1, 1]) {
       b.add(new THREE.BoxGeometry(0.26, wallH, 0.26), mat(d.x + sx * d.hx, y0 + wallH / 2, d.z + sz * d.hz), wood, 1.04);
@@ -342,8 +293,9 @@ function addHouse(b, fine, d, shojiMat, rand) {
   for (const s of [-1, 1]) {
     const cy = ridgeY - Math.tan(ang) * (sh + over) * 0.5 + 0.1;
     const off = s * (sh + over) * 0.5;
-    if (alongX) b.add(new THREE.BoxGeometry(len, 0.18, slabW), mat(d.x, cy, d.z + off, s * ang, 0, 0), roofMat, 1.02);
-    else b.add(new THREE.BoxGeometry(slabW, 0.18, len), mat(d.x + off, cy, d.z, 0, 0, -s * ang), roofMat, 1.02);
+    // Ziegelreihen laufen immer vom First zur Traufe
+    if (alongX) b.add(scaleUv(new THREE.BoxGeometry(len, 0.18, slabW), len / 3.4, slabW / 3.4), mat(d.x, cy, d.z + off, s * ang, 0, 0), roofMat, 1.02);
+    else b.add(scaleUv(new THREE.BoxGeometry(slabW, 0.18, len), len / 3.4, slabW / 3.4, true), mat(d.x + off, cy, d.z, 0, 0, -s * ang), roofMat, 1.02);
   }
   // Firstbalken
   if (alongX) b.add(new THREE.BoxGeometry(len + 0.2, 0.24, 0.34), mat(d.x, ridgeY + 0.16, d.z), darken(d.roof, 0.45), 1.04);
@@ -357,8 +309,9 @@ function addHouse(b, fine, d, shojiMat, rand) {
   for (const s of [-1, 1]) {
     const g = new THREE.ExtrudeGeometry(tri, { depth: 0.18, bevelEnabled: false });
     g.translate(0, 0, -0.09);
-    if (alongX) b.add(g, mat(d.x + s * (lh - 0.1), y0 + wallH, d.z, 0, Math.PI / 2, 0), d.wall, false);
-    else b.add(g, mat(d.x, y0 + wallH, d.z + s * (lh - 0.1)), d.wall, false);
+    scaleUv(g, 1 / 3.6, 1 / 3.6);
+    if (alongX) b.add(g, mat(d.x + s * (lh - 0.1), y0 + wallH, d.z, 0, Math.PI / 2, 0), wallMat, false);
+    else b.add(g, mat(d.x, y0 + wallH, d.z + s * (lh - 0.1)), wallMat, false);
   }
 
   // Schiebetür (Shoji) und Fenster
@@ -399,7 +352,8 @@ function addRock(b, d, rand) {
     p.setXYZ(i, p.getX(i) * k, p.getY(i) * k, p.getZ(i) * k);
   }
   g.computeVertexNormals();
-  b.add(g, mat(d.x, d.y0 + d.h * 0.42, d.z, 0, d.rot, 0, d.r * 1.08, d.h * 0.62, d.r * 1.08), '#a9aecb', 1.05);
+  scaleUv(g, Math.max(1, Math.round(d.r * 1.6)), Math.max(1, Math.round(d.h * 0.5)));
+  b.add(g, mat(d.x, d.y0 + d.h * 0.42, d.z, 0, d.rot, 0, d.r * 1.08, d.h * 0.62, d.r * 1.08), painted('rock.jpg', '#f4f1ff'), 1.05);
   // heller "Moos"-Fleck obenauf
   b.add(new THREE.SphereGeometry(1, 8, 6), mat(d.x, d.y0 + d.h * 0.86, d.z, 0, 0, 0, d.r * 0.62, d.h * 0.16, d.r * 0.62), '#8fd46b', false);
 }
@@ -409,22 +363,25 @@ function addTree(b, d, rand) {
   const kindRoll = Math.floor(d.rot * 100) % 3;
   const kind = d.kind === 'cherry' ? 'cherry' : kindRoll === 0 ? 'oak' : 'pine';
   const lean = Math.sin(d.rot * 5) * 0.08;
-  const trunkCol = kind === 'cherry' ? '#6e4a52' : '#7a5542';
+  const bark = painted('bark.jpg', kind === 'cherry' ? '#e6cfd6' : '#ffffff');
   if (kind === 'pine') {
-    b.add(new THREE.CylinderGeometry(0.2 * s, 0.4 * s, 3.2 * s, 9), mat(d.x, d.y0 + 1.6 * s, d.z), trunkCol, 1.07);
-    const cols = ['#2f8f6a', '#3aa173', '#4bb37d', '#62c489'];
+    b.add(scaleUv(new THREE.CylinderGeometry(0.2 * s, 0.4 * s, 3.2 * s, 9), 2, 2), mat(d.x, d.y0 + 1.6 * s, d.z), bark, 1.07);
+    // Nadelbaum: dunkleres, kühleres Laub in vier Etagen (nach oben heller)
+    const tints = ['#6fb596', '#80c4a4', '#93d2b1', '#a9dfc0'];
     for (let i = 0; i < 4; i++) {
       const r = (2.3 - i * 0.48) * s;
-      b.add(new THREE.ConeGeometry(r, 2.3 * s, 11), mat(d.x, d.y0 + (2.9 + i * 1.15) * s, d.z, 0, d.rot + i, 0), cols[i], 1.05);
+      b.add(scaleUv(new THREE.ConeGeometry(r, 2.3 * s, 11), 4, 1.5), mat(d.x, d.y0 + (2.9 + i * 1.15) * s, d.z, 0, d.rot + i, 0), painted('leaves.jpg', tints[i]), 1.05);
     }
     return;
   }
   // geschwungener Stamm mit Ästen
-  b.add(new THREE.CylinderGeometry(0.22 * s, 0.44 * s, 3.4 * s, 9), mat(d.x, d.y0 + 1.7 * s, d.z, lean, 0, lean), trunkCol, 1.07);
+  b.add(scaleUv(new THREE.CylinderGeometry(0.22 * s, 0.44 * s, 3.4 * s, 9), 2, 2), mat(d.x, d.y0 + 1.7 * s, d.z, lean, 0, lean), bark, 1.07);
   for (const a of [d.rot, d.rot + 2.4]) {
-    b.add(new THREE.CylinderGeometry(0.09 * s, 0.16 * s, 1.9 * s, 6), mat(d.x + Math.cos(a) * 0.55 * s, d.y0 + 3.4 * s, d.z + Math.sin(a) * 0.55 * s, Math.sin(a) * 0.75, 0, -Math.cos(a) * 0.75), trunkCol, 1.1);
+    b.add(new THREE.CylinderGeometry(0.09 * s, 0.16 * s, 1.9 * s, 6), mat(d.x + Math.cos(a) * 0.55 * s, d.y0 + 3.4 * s, d.z + Math.sin(a) * 0.55 * s, Math.sin(a) * 0.75, 0, -Math.cos(a) * 0.75), bark, 1.1);
   }
-  const palette = kind === 'cherry' ? ['#ff9fc4', '#ffb7d3', '#ffd0e3'] : ['#48b05c', '#66c866', '#8fdf72'];
+  // Laubkugeln mit gemalter Blüten- bzw. Blatttextur, leicht unterschiedlich getönt
+  const texName = kind === 'cherry' ? 'blossom.jpg' : 'leaves.jpg';
+  const tints = kind === 'cherry' ? ['#f3d3df', '#ffffff', '#fff1f6'] : ['#d2ecc8', '#ffffff', '#f6ffd9'];
   const center = new THREE.Vector3(d.x, d.y0 + 4.4 * s, d.z);
   const puffs = [[0, 0.9, 0, 1.75, 2], [0, 0, 0, 2.0, 1]];
   const n = 5;
@@ -433,7 +390,7 @@ function addTree(b, d, rand) {
     puffs.push([Math.cos(a) * 1.35, -0.35 + rand() * 0.5, Math.sin(a) * 1.35, 1.25 + rand() * 0.35, i % 2 ? 0 : 1]);
   }
   for (const [px, py, pz, r, ci] of puffs) {
-    b.add(new THREE.SphereGeometry(1, 11, 8), mat(d.x + px * s, center.y + py * s, d.z + pz * s, 0, d.rot, 0, r * s, r * 0.86 * s, r * s), palette[ci], 1.045, center);
+    b.add(scaleUv(new THREE.SphereGeometry(1, 11, 8), 3, 1.5), mat(d.x + px * s, center.y + py * s, d.z + pz * s, 0, d.rot, 0, r * s, r * 0.86 * s, r * s), painted(texName, tints[ci]), 1.045, center);
   }
 }
 
@@ -455,22 +412,6 @@ function addGate(b, d) {
 
 // ---------- Gelände ----------
 
-const ASSET_BASE = import.meta.env.BASE_URL || '/';
-const textureLoader = new THREE.TextureLoader();
-const loadedTextures = new Map();
-
-// Lädt eine Bilddatei aus client/public/textures (einmalig, danach aus dem Zwischenspeicher)
-function loadTexture(name, setup) {
-  if (!loadedTextures.has(name)) {
-    const tex = textureLoader.load(`${ASSET_BASE}textures/${name}`);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    tex.anisotropy = 8;
-    setup?.(tex);
-    loadedTextures.set(name, tex);
-  }
-  return loadedTextures.get(name);
-}
-
 const GRASS_TILE = 9; // Kantenlänge einer Texturkachel in Metern
 let terrainMaterial = null;
 
@@ -478,10 +419,7 @@ let terrainMaterial = null;
 // eingefärbt über Eckenfarben; an Ufern wird auf Sand übergeblendet.
 function getTerrainMaterial() {
   if (terrainMaterial) return terrainMaterial;
-  const map = loadTexture('grass.jpg', (t) => {
-    t.wrapS = THREE.RepeatWrapping;
-    t.wrapT = THREE.RepeatWrapping;
-  });
+  const map = tile('grass.jpg');
   const base = toon('#ffffff', { soft: true });
   terrainMaterial = new THREE.MeshToonMaterial({ color: '#ffffff', map, vertexColors: true, gradientMap: base.gradientMap });
   terrainMaterial.onBeforeCompile = (shader) => {
@@ -732,31 +670,20 @@ function buildOuterLand(world) {
     hills.add(new THREE.SphereGeometry(1, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), mat(Math.cos(a) * r, -4, Math.sin(a) * r, 0, rand() * 3, 0, w, 10 + rand() * 16, w * (0.7 + rand() * 0.5)), ['#74c96a', '#66bd66', '#84d571'][i % 3], false);
   }
   hills.build(g, { castShadow: false, receiveShadow: false });
-  const layers = [
-    { r: 380, count: 26, h: [70, 130], w: [60, 110], color: '#8f9fe6' },
-    { r: 520, count: 22, h: [120, 220], w: [90, 150], color: '#b3b9f2' },
-  ];
-  for (const L of layers) {
-    const geos = [];
-    for (let i = 0; i < L.count; i++) {
-      const a = (i / L.count) * Math.PI * 2 + rand() * 0.2;
-      const h = L.h[0] + rand() * (L.h[1] - L.h[0]);
-      const w = L.w[0] + rand() * (L.w[1] - L.w[0]);
-      const cone = new THREE.ConeGeometry(w, h, 5, 1, true);
-      cone.applyMatrix4(mat(Math.cos(a) * L.r, h / 2 - 8, Math.sin(a) * L.r, 0, rand() * 3, 0));
-      geos.push(cone);
-      if (h > L.h[1] * 0.75) {
-        const snow = new THREE.ConeGeometry(w * 0.26, h * 0.26, 5, 1, true);
-        snow.applyMatrix4(mat(Math.cos(a) * L.r, h * 0.87 - 8 + 0.5, Math.sin(a) * L.r, 0, 0, 0));
-        snow.userData.snow = true;
-        geos.push(snow);
-      }
-    }
-    const rock = mergeGeometries(geos.filter((x) => !x.userData.snow), false);
-    g.add(new THREE.Mesh(rock, new THREE.MeshBasicMaterial({ color: L.color })));
-    const snows = geos.filter((x) => x.userData.snow);
-    if (snows.length) g.add(new THREE.Mesh(mergeGeometries(snows, false), new THREE.MeshBasicMaterial({ color: '#ffffff' })));
-  }
+  // Gemaltes Bergpanorama als Ring um die Arena (viermal, abwechselnd gespiegelt => nahtlos)
+  const mtex = loadTexture('mountains.webp', (t) => {
+    t.wrapS = THREE.MirroredRepeatWrapping;
+    t.repeat.set(4, 1);
+  });
+  const R = 760;
+  const H = 400;
+  const ring = new THREE.Mesh(
+    new THREE.CylinderGeometry(R, R, H, 96, 1, true),
+    new THREE.MeshBasicMaterial({ map: mtex, transparent: true, depthWrite: false, fog: false, side: THREE.BackSide, color: '#f4f7ff' }),
+  );
+  ring.position.y = H / 2 - 62;
+  ring.renderOrder = -8;
+  g.add(ring);
   return g;
 }
 

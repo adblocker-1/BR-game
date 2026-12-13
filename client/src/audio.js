@@ -98,6 +98,14 @@ export class Sfx {
     [523, 659, 784, 1047].forEach((f, i) => this.tone(f, 0.3, 0.18, 'triangle', null, i * 0.12));
   }
 
+  land() {
+    this.noise(0.12, 220, 0.8, 0.35, 'lowpass');
+  }
+
+  step(volume = 1) {
+    this.noise(0.05, 700 + Math.random() * 300, 1.2, 0.06 * volume, 'bandpass');
+  }
+
   beep() {
     this.tone(880, 0.12, 0.12, 'square');
   }
