@@ -11,6 +11,7 @@ export const SNAPSHOT_EVERY_TICKS = 2; // => 15 Zustands-Snapshots pro Sekunde
 
 // Arena
 export const ARENA_HALF = 120; // Arena reicht von -120 bis +120 (X und Z)
+export const WATER_LEVEL = -3.0; // flache Teiche in Senken (nur knöcheltief, rein optisch)
 export const DEFAULT_MAX_PLAYERS = 12;
 export const MAX_PLAYERS_LIMIT = 12;
 

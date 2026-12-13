@@ -1,0 +1,93 @@
+// Licht und Nachbearbeitung für den Anime-Look:
+// warmes Sonnenlicht + kühles, leicht violettes Himmelslicht (farbige Schatten), sanfter Bloom,
+// kräftigere Farben und eine leichte Vignette.
+import * as THREE from 'three';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+
+export const QUALITY = {
+  high: { label: 'Hoch', pixelRatio: 2, shadows: 2048, bloom: true, grass: 110000 },
+  medium: { label: 'Mittel', pixelRatio: 1.25, shadows: 1024, bloom: true, grass: 45000 },
+  low: { label: 'Niedrig', pixelRatio: 1, shadows: 0, bloom: false, grass: 0 },
+};
+
+export function getQuality(name) {
+  return QUALITY[name] || QUALITY.high;
+}
+
+export function setupLights(scene) {
+  scene.fog = new THREE.Fog('#d9ecff', 150, 620);
+  const hemi = new THREE.HemisphereLight('#bcd3ff', '#f2c4d6', 1.55);
+  scene.add(hemi);
+  const sun = new THREE.DirectionalLight('#fff0d6', 2.5);
+  sun.castShadow = true;
+  const sc = sun.shadow.camera;
+  sc.left = -48;
+  sc.right = 48;
+  sc.top = 48;
+  sc.bottom = -48;
+  sc.near = 1;
+  sc.far = 280;
+  sun.shadow.bias = -0.0006;
+  sun.shadow.normalBias = 0.04;
+  scene.add(sun);
+  scene.add(sun.target);
+  return { hemi, sun };
+}
+
+const GradeShader = {
+  uniforms: { tDiffuse: { value: null }, uSaturation: { value: 1.08 }, uVignette: { value: 0.22 } },
+  vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: `uniform sampler2D tDiffuse; uniform float uSaturation; uniform float uVignette; varying vec2 vUv;
+    void main(){
+      vec4 c = texture2D(tDiffuse, vUv);
+      float l = dot(c.rgb, vec3(0.299, 0.587, 0.114));
+      c.rgb = mix(vec3(l), c.rgb, uSaturation);
+      // leicht warme Lichter, kühle Tiefen
+      c.rgb += vec3(0.02, 0.01, -0.01) * smoothstep(0.5, 1.0, l) + vec3(-0.01, 0.0, 0.025) * (1.0 - smoothstep(0.0, 0.5, l));
+      vec2 d = vUv - 0.5;
+      c.rgb *= 1.0 - dot(d, d) * uVignette;
+      gl_FragColor = c;
+    }`,
+};
+
+/**
+ * Erstellt die Render-Pipeline. Bei niedriger Qualität wird direkt gerendert.
+ */
+export function createRenderPipeline(renderer, scene, camera, qualityName) {
+  const q = getQuality(qualityName);
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, q.pixelRatio));
+  renderer.shadowMap.enabled = q.shadows > 0;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
+  let composer = null;
+  let bloom = null;
+  if (q.bloom) {
+    composer = new EffectComposer(renderer);
+    composer.addPass(new RenderPass(scene, camera));
+    const size = renderer.getSize(new THREE.Vector2());
+    bloom = new UnrealBloomPass(new THREE.Vector2(size.x / 2, size.y / 2), 0.2, 0.6, 0.93);
+    composer.addPass(bloom);
+    composer.addPass(new ShaderPass(GradeShader));
+    composer.addPass(new OutputPass());
+  }
+  return {
+    quality: q,
+    setSize(w, h) {
+      renderer.setSize(w, h, false);
+      if (composer) {
+        composer.setPixelRatio(renderer.getPixelRatio());
+        composer.setSize(w, h);
+      }
+    },
+    render() {
+      if (composer) composer.render();
+      else renderer.render(scene, camera);
+    },
+    dispose() {
+      composer?.dispose();
+    },
+  };
+}

@@ -1,6 +1,7 @@
 // Einfache Effekte: Leuchtspuren, Mündungsfeuer, Funken, Kirschblüten, Zonenwand, Beute.
 import * as THREE from 'three';
 import { mesh, toon, canvasTexture } from './toon.js';
+import { HEX_GLSL } from './worldMesh.js';
 import { createWeaponMesh } from './weapons.js';
 import { RARITY_COLORS, WEAPONS } from '../../../shared/weapons.js';
 
@@ -12,7 +13,7 @@ export class Effects {
     this.tracers = [];
     this.sparks = [];
     this.flashes = [];
-    this.tracerGeo = new THREE.CylinderGeometry(0.035, 0.035, 1, 6, 1, true);
+    this.tracerGeo = new THREE.CylinderGeometry(0.03, 0.045, 1, 6, 1, true);
     this.tracerGeo.translate(0, 0.5, 0);
     this.sparkGeo = new THREE.OctahedronGeometry(0.08);
     const flashTex = canvasTexture(64, 64, (ctx, w, h) => {
@@ -24,6 +25,25 @@ export class Effects {
       ctx.fillRect(0, 0, w, h);
     });
     this.flashMat = new THREE.SpriteMaterial({ map: flashTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+    // Gezackter Trefferstern (klassischer Anime-Einschlag)
+    this.starTex = canvasTexture(128, 128, (ctx, w, h) => {
+      ctx.translate(w / 2, h / 2);
+      const star = (points, outer, inner, fill) => {
+        ctx.beginPath();
+        for (let i = 0; i < points * 2; i++) {
+          const r = i % 2 ? inner : outer * (0.8 + ((i * 7) % 5) * 0.05);
+          const a = (i / (points * 2)) * Math.PI * 2;
+          ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+        }
+        ctx.closePath();
+        ctx.fillStyle = fill;
+        ctx.fill();
+      };
+      star(10, 62, 26, '#ffffff');
+      star(10, 44, 18, '#fff3a0');
+      star(8, 22, 10, '#ffffff');
+    });
+    this.stars = [];
     this.petals = this.createPetals();
     scene.add(this.petals);
   }
@@ -43,9 +63,19 @@ export class Effects {
   muzzle(pos) {
     const s = new THREE.Sprite(this.flashMat);
     s.position.copy(pos);
-    s.scale.setScalar(0.55);
+    s.scale.setScalar(0.7);
     this.scene.add(s);
     this.flashes.push({ m: s, t: 0.05 });
+    this.star(pos, '#ffe9a0', 0.55);
+  }
+
+  // Trefferstern, der kurz aufploppt
+  star(pos, color = '#ffffff', size = 1.1) {
+    const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.starTex, color, transparent: true, depthWrite: false, depthTest: false, rotation: Math.random() * Math.PI }));
+    m.position.copy(pos);
+    m.renderOrder = 8;
+    this.scene.add(m);
+    this.stars.push({ m, t: 0.2, size });
   }
 
   impact(pos, color = '#ffe08a', count = 6) {
@@ -98,6 +128,18 @@ export class Effects {
         this.flashes.splice(i, 1);
       }
     }
+    for (let i = this.stars.length - 1; i >= 0; i--) {
+      const s = this.stars[i];
+      s.t -= dt;
+      const k = 1 - Math.max(0, s.t) / 0.2;
+      s.m.scale.setScalar(s.size * (0.35 + Math.sin(Math.min(1, k * 1.6) * Math.PI * 0.5) * 0.9));
+      s.m.material.opacity = k < 0.6 ? 1 : Math.max(0, 1 - (k - 0.6) / 0.4);
+      if (s.t <= 0) {
+        s.m.removeFromParent();
+        s.m.material.dispose();
+        this.stars.splice(i, 1);
+      }
+    }
     for (let i = this.sparks.length - 1; i >= 0; i--) {
       const s = this.sparks[i];
       s.t -= dt;
@@ -127,7 +169,7 @@ export class Effects {
   }
 
   clear() {
-    for (const list of [this.tracers, this.sparks, this.flashes]) {
+    for (const list of [this.tracers, this.sparks, this.flashes, this.stars]) {
       for (const t of list) t.m.removeFromParent();
       list.length = 0;
     }
@@ -140,28 +182,25 @@ export function createZoneMesh() {
     transparent: true,
     depthWrite: false,
     side: THREE.DoubleSide,
-    uniforms: { uTime: { value: 0 }, uColor: { value: new THREE.Color('#b05cff') } },
-    vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
-    fragmentShader: `uniform float uTime; uniform vec3 uColor; varying vec2 vUv;
+    uniforms: { uTime: { value: 0 }, uRadius: { value: 100 } },
+    vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
+    fragmentShader: `uniform float uTime; uniform float uRadius; varying vec2 vUv;
+      ${HEX_GLSL}
       void main(){
-        float bands = 0.5 + 0.5 * sin((vUv.y * 40.0 + uTime * 2.0));
-        float diag = step(0.6, fract(vUv.x * 120.0 + vUv.y * 8.0 - uTime * 0.3));
-        float a = 0.16 + bands * 0.12 + diag * 0.1;
-        a *= smoothstep(1.0, 0.75, vUv.y);
-        gl_FragColor = vec4(uColor + vec3(0.2) * diag, a);
+        // Energiebarriere: Wabenmuster, Farbverlauf von Pink (unten) nach Violett (oben)
+        float hex = hexLine(vec2(vUv.x * uRadius * 2.1, vUv.y * 40.0 + uTime * 0.25));
+        vec3 col = mix(vec3(1.0, 0.5, 0.86), vec3(0.58, 0.4, 1.0), smoothstep(0.0, 0.5, vUv.y));
+        float pulse = 0.5 + 0.5 * sin(vUv.y * 24.0 - uTime * 2.2);
+        float a = (0.07 + hex * 0.3 + pulse * 0.04) * smoothstep(0.55, 0.06, vUv.y);
+        a += smoothstep(0.02, 0.0, vUv.y) * 0.7;
+        gl_FragColor = vec4(mix(col, vec3(1.0), hex * 0.55), a);
       }`,
   });
-  const m = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 120, 96, 1, true), mat);
+  const m = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 120, 128, 1, true), mat);
   m.position.y = 40;
-  m.renderOrder = 3;
+  m.renderOrder = 4;
   m.frustumCulled = false;
-  const target = new THREE.Mesh(
-    new THREE.RingGeometry(0.985, 1, 128),
-    new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.6, side: THREE.DoubleSide, depthWrite: false }),
-  );
-  target.rotation.x = -Math.PI / 2;
-  target.frustumCulled = false;
-  return { wall: m, target, material: mat };
+  return { wall: m, material: mat };
 }
 
 // ---------- Beute ----------

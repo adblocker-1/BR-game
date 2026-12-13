@@ -6,7 +6,7 @@ import { RARITY_COLORS, WEAPONS } from '../../../shared/weapons.js';
 const box = (w, h, d) => new THREE.BoxGeometry(w, h, d);
 const cyl = (r, h, s = 10) => new THREE.CylinderGeometry(r, r, h, s);
 
-function part(group, geo, color, x, y, z, rx = 0, outline = 1.12) {
+function part(group, geo, color, x, y, z, rx = 0, outline = 0.005) {
   const m = mesh(geo, color, { outline });
   m.position.set(x, y, z);
   m.rotation.x = rx;
