@@ -6,6 +6,7 @@ import { Sfx } from './audio.js';
 import { Game } from './game.js';
 import { Minimap } from './minimap.js';
 import { Hud, Menu, LobbyView, showScreen, renderResults, $ } from './ui.js';
+import { preloadTextures } from './assets.js';
 
 const net = new Net();
 const canvas = $('game');
@@ -178,6 +179,13 @@ $('btn-again').addEventListener('click', () => {
 
 menu.setConnection('', 'Verbinde mit Server …');
 showScreen('menu');
+
+// Ladeanzeige ausblenden, sobald die Texturen da sind (oder nach Zeitlimit)
+preloadTextures((p) => {
+  $('loading-fill').style.width = `${Math.round(p * 100)}%`;
+}).then(() => {
+  $('loading').classList.add('hidden');
+});
 
 // Für automatisierte Tests im Browser (z. B. Playwright) einsehbar
 window.__kumo = { game, net, input, get phase() { return phase; } };
