@@ -1,1 +1,419 @@
-# BR-game
+# Kumo Royale – Anime-Battle-Royale für den Browser
+
+Ein originales, anime-inspiriertes 3D-Battle-Royale (Third Person) für Desktop-Browser mit Einzel- und Mehrspieler-Modus.
+Bis zu 12 Teilnehmer pro Partie. Fehlende menschliche Spieler werden durch KI-Gegner ersetzt.
+Grafik, Figuren, Effekte und Sounds werden vollständig prozedural erzeugt: keine externen Assets, keine Zugangsdaten, keine kostenpflichtigen Dienste.
+
+- **Backend:** Node.js 22 LTS, Express 5, Socket.IO 4, SQLite (`better-sqlite3`)
+- **Frontend:** Three.js, gebaut mit Vite. In der Produktion liefert der Node-Server die gebauten Dateien selbst aus: Spiel, API und WebSocket laufen über **einen** Port.
+
+---
+
+## 1. Überblick
+
+### Architektur
+
+```
+Browser (Three.js)                          Node.js-Server (maßgeblich)
+──────────────────                          ───────────────────────────────
+Eingaben 30×/s  ── Socket.IO "input" ──▶    Raum-Simulation, 30 Ticks/s
+(Tasten, Blickrichtung, Waffenslot)         • Bewegung/Kollision (shared/world.js)
+                                            • Treffer per Strahltest, Lebenspunkte, Schild
+Vorhersage der eigenen Bewegung             • Beute, Zone, Ausscheiden, Sieger
+mit demselben Code + Abgleich  ◀── "state" (15×/s) ── • KI-Gegner (gleiche Eingaben wie Menschen)
+Interpolation anderer Spieler               • Matchmaking/Lobbys (RoomManager)
+                                            • SQLite: Partien + Statistiken
+```
+
+- **Server-Autorität:** Der Client sendet nur Tastenzustände, Blickrichtung und gewünschten Waffenslot. Positionen, Treffer, Schaden, Munition, Beute, Zone, Ausscheiden und Sieg berechnet ausschließlich der Server. Behauptungen des Clients über Treffer oder Siege gibt es im Protokoll gar nicht.
+- **Gemeinsamer Code (`shared/`):** Arena-Generator (deterministisch per Seed), Bewegung, Kollision und Strahltests werden von Server *und* Client verwendet. Der Client sagt so seine eigene Bewegung exakt vorher und gleicht sie mit dem Server ab (Client-Side Prediction + Reconciliation).
+- **Einzelspieler** ist ein privater Raum auf demselben Server: 1 Mensch + 11 KI. Er funktioniert ohne andere Browser.
+- **Mehrspieler:** automatisches öffentliches Matchmaking oder private Räume über einen frei wählbaren **Raumcode**. Nach Ablauf der Lobby-Wartezeit (Standard 30 s) oder per „Jetzt starten“ (nur Host) füllen KI-Gegner die freien Plätze auf.
+
+### Funktionen
+
+- Hauptmenü mit Name (leer → automatisch `Spieler1234`), Auswahl aus **6 Figuren** (3 männlich, 3 weiblich) mit 3D-Vorschau, Modus- und Raumcodewahl, Mausempfindlichkeit, Rangliste
+- Lobby mit Spielerliste, Countdown und Hinweis, wenn keine anderen Menschen verbunden sind (auch im HUD während der Partie)
+- **Absprung:** Alle starten gleitend über der Arena (WASD steuern, Shift = schneller sinken). Gleitende sind geschützt.
+- Third-Person-Kamera mit Pointer Lock, gut sichtbarer Aktivierungshinweis, Kamerakollision mit Wänden
+- Waffen: Energieklinge (Nahkampf, immer dabei), Pistole, MP, Schrotflinte, Sturmgewehr, Präzisionsgewehr (Seltenheitsfarben, Kopftreffer-Bonus); Munition, Medikits, Schilde
+- Schrumpfende Zone in 5 Phasen mit steigendem Schaden außerhalb; danach verschwindet sie ganz
+- HUD: Lebenspunkte/Schild, Waffenslots/Munition, verbleibende Teilnehmer, Eliminierungen, Zonenstatus und Timer, Minikarte mit aktueller und nächster Zone, Killfeed, Treffermarker, Schadenszahlen, Meldungen für Treffer/Ausscheiden/Sieg, Tab-Übersicht
+- Zuschauermodus nach dem Ausscheiden, Ergebnisbildschirm mit Platzierungen
+- KI-Gegner: landen bei Beute, sammeln Waffen/Munition/Heilung, wählen die Waffe nach Entfernung, greifen an (mit Reaktionszeit und Streuung), weichen der Zone aus und befreien sich, wenn sie festhängen
+- Robustheit: Eingabeprüfung und Wertebegrenzung, Nachrichten-Flutbegrenzung, Verbindungen pro IP begrenzt, Begrenzung der Raumanzahl, volle oder bereits laufende Räume werden abgelehnt, Verbindungsabbrüche scheiden den Spieler sauber aus, verwaiste Räume werden geschlossen. Fehler in einem Raum schließen nur diesen Raum.
+- SQLite: abgeschlossene Partien, Teilnehmer pro Partie und Spielerstatistiken (Siege, Eliminierungen, Schaden, beste Platzierung). Fällt die Datenbank aus, läuft das Spiel weiter (Fehler werden protokolliert).
+- Responsive Menüs und HUD, prozedurale Soundeffekte (Web Audio, `M` = stumm)
+
+### Annahmen und bewusste Vereinfachungen (offen benannt)
+
+- **Keine Lag-Kompensation:** Treffer werden gegen die aktuelle Serverposition geprüft. Bei hoher Latenz muss man leicht vorhalten.
+- **Keine Konten:** Statistiken werden dem *Namen* zugeordnet. Jeder kann jeden Namen benutzen.
+- Hitscan-Waffen ohne Nachladen (Munition ist ein Vorrat). Spieler kollidieren nicht miteinander. Hindernisse sind achsenparallele Quader oder Zylinder. Häuser sind massiv (nicht begehbar), aber Dächer und Kisten sind erklimmbar.
+- Ein Serverprozess hält alle Räume im Speicher (keine horizontale Skalierung). Für die Prototyp-Größenordnung von höchstens 12 Teilnehmern und einigen Dutzend Räumen reicht das.
+- Steuerung ist für Tastatur und Maus optimiert. Touch-Steuerung gibt es nicht; Menüs und HUD skalieren aber auf kleine Bildschirme.
+- Benötigt WebGL (jeder aktuelle Desktop-Browser).
+- Die Figuren tragen alltagstaugliche Kleidung, sind erwachsen proportioniert und unterscheiden sich durch Frisur, Kleidung, Farben und Augen. Die Wahl ist rein optisch.
+
+---
+
+## 2. Projektbaum
+
+```
+.
+├── README.md                     Diese Anleitung
+├── package.json                  Abhängigkeiten und Skripte (dev, build, start, test, smoke)
+├── package-lock.json             Exakte Versionen für "npm ci"
+├── vite.config.js                Vite: Frontend in client/, Ausgabe nach dist/, Dev-Proxy
+├── .gitignore
+├── client/
+│   ├── index.html                Menü, Lobby, HUD, Overlays
+│   ├── public/.gitkeep
+│   └── src/
+│       ├── main.js               Ablaufsteuerung (Menü ↔ Lobby ↔ Partie ↔ Ergebnis)
+│       ├── net.js                Socket.IO-Client (gleicher Ursprung, keine feste Adresse)
+│       ├── game.js               Szene, Vorhersage/Abgleich, Interpolation, Kamera
+│       ├── input.js              Tastatur, Maus, Pointer Lock
+│       ├── ui.js                 HUD, Menü, Lobby, Ergebnis
+│       ├── minimap.js            Minikarte
+│       ├── audio.js              Prozedurale Soundeffekte
+│       ├── preview.js            3D-Figurenvorschau im Menü
+│       ├── styles.css
+│       └── scene/
+│           ├── toon.js           Cel-Shading-Materialien, Umrisslinien
+│           ├── characters.js     Prozedurale Anime-Figuren + Animation
+│           ├── weapons.js        Waffenmodelle
+│           ├── worldMesh.js      Arena-, Himmel- und Wolkendarstellung
+│           └── effects.js        Leuchtspuren, Funken, Blüten, Zonenwand, Beute
+├── shared/                       Von Server UND Client genutzt
+│   ├── constants.js              Spielkonstanten, Tastenbits, Zonenphasen
+│   ├── world.js                  Arena-Generator, Bewegung, Kollision, Strahltests
+│   ├── weapons.js                Waffenwerte
+│   ├── characters.js             Figurendefinitionen, KI-Namen
+│   └── rng.js                    Deterministischer Zufall
+├── server/
+│   ├── index.js                  Express + Socket.IO, Validierung, Flutschutz, Shutdown
+│   ├── config.js                 Umgebungsvariablen und Standardwerte
+│   ├── db.js                     SQLite (better-sqlite3) mit Fallback bei Ausfall
+│   └── game/
+│       ├── RoomManager.js        Matchmaking, Räume, feste Tick-Schleife
+│       ├── Room.js               Maßgebliche Partie-Simulation
+│       ├── Bot.js                KI-Gegner
+│       ├── Zone.js               Schrumpfende Zone
+│       └── validation.js         Prüfung aller Client-Werte
+├── scripts/
+│   └── smoke-test.js             End-to-End-Test gegen einen laufenden Server
+├── test/
+│   └── simulation.test.js        Unit-Tests + komplette KI-Partie ohne Netzwerk
+└── deploy/
+    ├── kumo-royale.service       systemd-Dienst
+    └── nginx-kumo-royale.conf    Nginx-Reverse-Proxy mit WebSocket-Upgrade
+```
+
+Laufzeitdaten (nicht im Repository): `dist/` (Build-Ergebnis), `data/kumo-royale.db` (SQLite), `node_modules/`.
+
+### Konfiguration (Umgebungsvariablen)
+
+| Variable | Standard | Bedeutung |
+|---|---|---|
+| `PORT` | `3000` | HTTP- und WebSocket-Port (beides auf einem Port) |
+| `HOST` | `0.0.0.0` | Netzwerkschnittstelle. `0.0.0.0` = von anderen Geräten erreichbar. Hinter Nginx auf demselben Host: `127.0.0.1` |
+| `DB_PATH` | `data/kumo-royale.db` | Pfad der SQLite-Datei (relativ zum Projektordner oder absolut) |
+| `MAX_PLAYERS` | `12` | Teilnehmer pro Partie (2–12), Rest wird mit KI aufgefüllt |
+| `LOBBY_WAIT_SECONDS` | `30` | Wartezeit öffentlicher/privater Lobbys bis zum automatischen Start |
+| `MAX_ROOMS` | `40` | Maximale gleichzeitige Räume |
+| `MAX_CONNECTIONS_PER_IP` | `8` | Schutz gegen Verbindungsfluten |
+| `TRUST_PROXY` | `0` | Auf `1` setzen hinter Nginx (echte Client-IP aus `X-Forwarded-For`) |
+
+---
+
+## 3. Quellcode
+
+Der vollständige Quellcode aller oben gelisteten Dateien liegt in diesem Repository. Es gibt keine Platzhalter, und alle referenzierten Dateien sind enthalten.
+
+---
+
+## 4. Installation und Start auf einem frischen Ubuntu-/Debian-Server
+
+Getestet mit Node.js 22 LTS (mindestens **22.12**) unter Ubuntu 22.04/24.04 und Debian 12.
+
+```bash
+# 1) Systempakete (curl/gnupg für das Node-Repository; build-essential + python3 nur als Rückfall,
+#    falls better-sqlite3 kompiliert werden muss; rsync/git zum Kopieren)
+sudo apt-get update
+sudo apt-get install -y ca-certificates curl gnupg build-essential python3 git rsync
+
+# 2) Node.js 22 LTS aus dem offiziellen NodeSource-Repository
+curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash -
+sudo apt-get install -y nodejs
+node -v      # muss v22.12.0 oder neuer anzeigen
+npm -v
+
+# 3) Eigener Systembenutzer und Zielordner
+sudo useradd --system --create-home --home-dir /opt/kumo-royale --shell /usr/sbin/nologin kumo
+
+# 4) Projektdateien kopieren – eine der beiden Varianten:
+#    a) vom eigenen Rechner aus (im Projektordner ausführen):
+#       rsync -av --exclude node_modules --exclude dist --exclude data ./ BENUTZER@SERVER:/tmp/kumo-royale/
+#       danach auf dem Server: sudo rsync -a /tmp/kumo-royale/ /opt/kumo-royale/
+#    b) direkt per git auf dem Server:
+#       sudo git clone https://github.com/adblocker-1/BR-game.git /opt/kumo-royale-src
+#       sudo rsync -a /opt/kumo-royale-src/ /opt/kumo-royale/
+sudo mkdir -p /opt/kumo-royale/data
+sudo chown -R kumo:kumo /opt/kumo-royale
+
+# 5) Abhängigkeiten installieren, bauen, testen (als Benutzer kumo)
+cd /opt/kumo-royale
+sudo -u kumo npm ci                # installiert exakt die Versionen aus package-lock.json
+sudo -u kumo npm run build         # erzeugt dist/ (Frontend)
+sudo -u kumo npm test              # Unit-Tests + komplette KI-Testpartie (dauert ~1 s)
+
+# 6) Starten (Vordergrund, Abbruch mit Strg+C)
+sudo -u kumo env PORT=3000 HOST=0.0.0.0 npm start
+```
+
+Danach im Browser öffnen:
+
+- auf dem Server selbst: `http://localhost:3000`
+- von einem anderen Gerät: `http://<IP-des-Servers>:3000` (IP anzeigen: `hostname -I`)
+
+**Schnelltest in einem zweiten Terminal:**
+
+```bash
+curl http://localhost:3000/api/health          # {"ok":true,...,"db":true,...}
+cd /opt/kumo-royale && npm run smoke           # End-to-End-Test (HTTP, Einzel- und Mehrspieler, Abbruch)
+```
+
+Für den dauerhaften Betrieb: siehe Abschnitt 7 (systemd).
+
+### Entwicklung (optional)
+
+```bash
+npm install
+npm run dev     # startet Node-Server (Port 3000, mit --watch) und Vite-Dev-Server (Port 5173)
+# Browser: http://localhost:5173  (Vite leitet /socket.io und /api an Port 3000 weiter)
+```
+
+In der Produktion wird **kein** Vite-Server benötigt. Das gebaute Frontend verbindet sich immer mit dem Server, von dem die Seite geladen wurde.
+
+---
+
+## 5. SQLite
+
+- **Datei:** standardmäßig `data/kumo-royale.db` im Projektordner (bei der systemd-Variante `/opt/kumo-royale/data/kumo-royale.db`), änderbar über `DB_PATH`. Ordner und Tabellen werden beim Start automatisch angelegt. Daneben entstehen `-wal`/`-shm`-Dateien (WAL-Modus).
+- **Kein separater SQL-Server nötig:** SQLite ist eine eingebettete Datenbank in einer Datei. Die Bibliothek `better-sqlite3` bringt SQLite selbst mit.
+- **Systempakete:** Für Linux x64/arm64 (glibc) und Node 22 lädt `npm ci` fertig kompilierte Binärdateien herunter, dafür werden keine weiteren Pakete benötigt. Nur wenn kein passendes Binary verfügbar ist (exotische Architektur, ältere glibc, kein Internetzugang zu GitHub beim Installieren), wird aus dem Quelltext kompiliert. Dafür braucht man `build-essential` (gcc/g++/make) und `python3`:
+  `sudo apt-get install -y build-essential python3 && npm rebuild better-sqlite3`
+- **Tabellen:** `matches` (jede abgeschlossene Partie), `match_players` (Platzierung, Eliminierungen, Schaden je Teilnehmer inkl. KI), `player_stats` (Summen je menschlichem Spielernamen).
+- **Ausfall:** Kann die Bibliothek nicht geladen oder die Datei nicht geöffnet werden, startet der Server trotzdem. Er protokolliert `[DB] … Statistiken werden NICHT gespeichert`, `/api/health` meldet `"db": false`, und das Menü zeigt „Datenbank nicht verfügbar“. Spielen bleibt uneingeschränkt möglich.
+- Optional ansehen: `sudo apt-get install -y sqlite3 && sqlite3 data/kumo-royale.db 'SELECT * FROM player_stats;'`
+- Sicherung: Dienst kurz stoppen und die `.db`-Datei kopieren, oder im laufenden Betrieb `sqlite3 data/kumo-royale.db ".backup backup.db"`.
+
+---
+
+## 6. Zugriff aus dem Internet
+
+### Variante A: direkt (am einfachsten, z. B. im LAN oder zum Testen)
+
+Der Server lauscht mit `HOST=0.0.0.0` auf allen Schnittstellen. Port in der Firewall freigeben:
+
+```bash
+sudo ufw allow OpenSSH          # SSH-Zugang nicht aussperren!
+sudo ufw allow 3000/tcp
+sudo ufw enable
+sudo ufw status
+```
+
+Bei Cloud-Servern zusätzlich in der Sicherheitsgruppe/Firewall des Anbieters TCP 3000 öffnen. Zu Hause muss der Router Port 3000 an den Rechner weiterleiten.
+**Spieler öffnen:** `http://<öffentliche-IP-oder-Domain>:3000`
+
+### Variante B: hinter Nginx (empfohlen, Port 80/443, HTTPS möglich)
+
+```bash
+sudo apt-get install -y nginx
+sudo cp /opt/kumo-royale/deploy/nginx-kumo-royale.conf /etc/nginx/sites-available/kumo-royale
+sudo nano /etc/nginx/sites-available/kumo-royale        # server_name auf eigene Domain/IP setzen
+sudo ln -s /etc/nginx/sites-available/kumo-royale /etc/nginx/sites-enabled/kumo-royale
+sudo rm -f /etc/nginx/sites-enabled/default              # optional: Standardseite deaktivieren
+sudo nginx -t && sudo systemctl reload nginx
+
+sudo ufw allow OpenSSH
+sudo ufw allow 'Nginx Full'      # Ports 80 und 443
+sudo ufw delete allow 3000/tcp   # falls vorher freigegeben – Node ist dann nur noch lokal nötig
+sudo ufw enable
+```
+
+In der systemd-Datei dann `HOST=127.0.0.1` und `TRUST_PROXY=1` setzen (siehe Abschnitt 7), damit Node nur lokal erreichbar ist.
+
+Die mitgelieferte Konfiguration [`deploy/nginx-kumo-royale.conf`](deploy/nginx-kumo-royale.conf) leitet alles an `127.0.0.1:3000` weiter und reicht das **WebSocket-Upgrade** durch. Das ist für Socket.IO entscheidend:
+
+```nginx
+map $http_upgrade $connection_upgrade {
+    default upgrade;
+    ''      close;
+}
+
+upstream kumo_royale {
+    server 127.0.0.1:3000;
+    keepalive 16;
+}
+
+server {
+    listen 80;
+    # Für IPv6 zusätzlich: listen [::]:80;
+    server_name spiel.example.de;
+
+    client_max_body_size 64k;
+
+    location / {
+        proxy_pass http://kumo_royale;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $connection_upgrade;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 120s;
+        proxy_send_timeout 120s;
+        proxy_buffering off;
+    }
+}
+```
+
+HTTPS mit kostenlosem Let's-Encrypt-Zertifikat (Domain muss auf den Server zeigen):
+
+```bash
+sudo apt-get install -y certbot python3-certbot-nginx
+sudo certbot --nginx -d spiel.example.de
+```
+
+**Spieler öffnen:** `http://spiel.example.de` bzw. nach certbot `https://spiel.example.de` (ohne Port).
+
+### Zwei Geräte in dieselbe Partie bringen
+
+1. Alle öffnen **dieselbe Adresse** (z. B. `http://203.0.113.10:3000` oder `https://spiel.example.de`).
+2. **Öffentliches Matchmaking:** Alle wählen „Mehrspieler“ und lassen den Raumcode leer. Sie landen in derselben offenen Lobby, solange diese noch nicht gestartet ist.
+   **Privater Raum:** Alle tragen denselben Raumcode ein (z. B. `SAKURA1`) und wählen „Mehrspieler“.
+3. Die Partie startet automatisch nach `LOBBY_WAIT_SECONDS` oder sofort, wenn die erste Person (Host, ★) „Jetzt starten“ klickt. Freie Plätze füllen KI-Gegner.
+4. Lokal testen: zwei Browserfenster (oder ein normales und ein privates Fenster) auf `http://localhost:3000`, beide „Mehrspieler“ mit gleichem Raumcode.
+
+---
+
+## 7. Dauerbetrieb mit systemd
+
+Die Datei [`deploy/kumo-royale.service`](deploy/kumo-royale.service):
+
+```ini
+[Unit]
+Description=Kumo Royale – Anime-Battle-Royale-Spielserver (Node.js)
+Documentation=file:///opt/kumo-royale/README.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=kumo
+Group=kumo
+WorkingDirectory=/opt/kumo-royale
+Environment=NODE_ENV=production
+# Direkter Zugriff aus dem Netz: HOST=0.0.0.0. Nur über Nginx auf demselben Server: HOST=127.0.0.1 und TRUST_PROXY=1.
+Environment=HOST=0.0.0.0
+Environment=PORT=3000
+Environment=TRUST_PROXY=0
+Environment=DB_PATH=/opt/kumo-royale/data/kumo-royale.db
+Environment=MAX_PLAYERS=12
+Environment=LOBBY_WAIT_SECONDS=30
+ExecStart=/usr/bin/node server/index.js
+Restart=on-failure
+RestartSec=3
+# Etwas Härtung: Dateisystem schreibgeschützt bis auf den Datenordner
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/kumo-royale/data
+
+[Install]
+WantedBy=multi-user.target
+```
+
+Einrichten:
+
+```bash
+# Voraussetzung: Abschnitt 4 (npm ci, npm run build) ist erledigt und /opt/kumo-royale/data existiert
+which node                                      # muss /usr/bin/node sein, sonst ExecStart anpassen
+sudo cp /opt/kumo-royale/deploy/kumo-royale.service /etc/systemd/system/kumo-royale.service
+sudo nano /etc/systemd/system/kumo-royale.service   # bei Nginx: HOST=127.0.0.1, TRUST_PROXY=1
+sudo systemctl daemon-reload
+sudo systemctl enable --now kumo-royale         # beim Booten starten + sofort starten
+
+sudo systemctl status kumo-royale               # Status prüfen
+journalctl -u kumo-royale -f                    # Logs live verfolgen
+curl http://127.0.0.1:3000/api/health           # Erreichbarkeit prüfen
+sudo systemctl restart kumo-royale              # Neustart (z. B. nach Update)
+sudo systemctl stop kumo-royale                 # Stoppen
+```
+
+**Update einspielen:** neue Dateien nach `/opt/kumo-royale` kopieren, dann
+`cd /opt/kumo-royale && sudo -u kumo npm ci && sudo -u kumo npm run build && sudo systemctl restart kumo-royale`.
+
+---
+
+## 8. Verifikation und Fehlerbehebung
+
+### Verifikationsschritte
+
+```bash
+node -v                       # ≥ v22.12.0
+npm ci && npm run build       # Build ohne Fehler → dist/index.html existiert
+npm test                      # 7 Tests grün, u. a. komplette KI-Partie mit genau einem Sieger
+npm start                     # Log: "Kumo Royale läuft auf http://0.0.0.0:3000" und "[DB] SQLite-Datenbank geöffnet"
+curl -s localhost:3000/api/health
+npm run smoke                 # im zweiten Terminal: alle Punkte mit ✔
+SMOKE_URL=https://spiel.example.de npm run smoke   # dasselbe über Nginx/Internet (vom eigenen Rechner aus)
+```
+
+Im Browser:
+
+1. `http://<server>:3000` öffnen. Unten rechts im Menü steht „Mit Server verbunden ✓“.
+2. **Einzelspieler:** Figur wählen, „Einzelspieler“ klicken, ins Bild klicken (Pointer Lock), abspringen, Waffe einsammeln, kämpfen. Nach Partieende erscheint die Ergebnistabelle, und die Rangliste im Menü zeigt den Eintrag.
+3. **Mehrspieler:** zweites Fenster/Gerät, beide „Mehrspieler“ mit gleichem Raumcode. Beide sehen sich in der Lobby, der Host startet, beide landen in derselben Arena und sehen sich gegenseitig (Namensschild ohne „· KI“).
+4. `sqlite3 data/kumo-royale.db 'SELECT id, mode, winner_name, humans FROM matches;'` zeigt die gespeicherten Partien.
+
+### Typische Probleme
+
+| Problem | Ursache und Lösung |
+|---|---|
+| `Node.js … ist zu alt` oder Syntaxfehler beim Start, `npm ci` meldet `EBADENGINE` | Node 22 LTS (≥ 22.12) installieren (Abschnitt 4), danach `node -v` prüfen. Alte Version entfernen: `sudo apt-get remove nodejs` und NodeSource-Schritt wiederholen. |
+| `better-sqlite3`: `gyp ERR!`, `prebuild-install warn`, `make: not found` | Kein fertiges Binary verfügbar → wird kompiliert. `sudo apt-get install -y build-essential python3` und `npm rebuild better-sqlite3` (oder `rm -rf node_modules && npm ci`). |
+| Log `[DB] better-sqlite3 konnte nicht geladen werden … NODE_MODULE_VERSION` | Modul mit anderer Node-Version gebaut (z. B. Node nach `npm ci` gewechselt): `npm rebuild better-sqlite3`. Das Spiel läuft bis dahin ohne Statistiken weiter. |
+| `Port 3000 ist bereits belegt` | Anderen Port nutzen (`PORT=3001 npm start`) oder den Prozess finden: `sudo ss -ltnp \| grep :3000`, ggf. läuft schon der systemd-Dienst (`sudo systemctl stop kumo-royale`). |
+| Seite zeigt „Das Frontend wurde noch nicht gebaut“ | `npm run build` im Projektordner ausführen und Server neu starten. |
+| Menü zeigt „Server nicht erreichbar“ / „Verbindung getrennt“, Spiel startet nicht | Socket.IO-Verbindung scheitert. Direkt: Port in Firewall/Cloud-Firewall offen? Hinter Nginx: `Upgrade`/`Connection`-Header gesetzt (Abschnitt 6) und `proxy_http_version 1.1`? Browser-Entwicklertools → Netzwerk → `socket.io/?EIO=4&transport=websocket` muss Status **101** haben. Bei weiteren Proxys/CDNs WebSockets dort aktivieren. Socket.IO weicht notfalls auf HTTP-Polling aus, das ist aber träger. |
+| Andere Geräte erreichen den Server nicht | `HOST=0.0.0.0` gesetzt? (`sudo ss -ltnp \| grep 3000` muss `0.0.0.0:3000` zeigen, nicht `127.0.0.1:3000`, außer bei Nginx-Betrieb.) `sudo ufw status`, Cloud-Firewall, Router-Portweiterleitung prüfen. Mit `curl http://<server-ip>:3000/api/health` von einem anderen Rechner testen. Die richtige Adresse ist die des Servers, nicht `localhost`. |
+| Nginx: `502 Bad Gateway` | Node-Dienst läuft nicht oder auf anderem Port: `systemctl status kumo-royale`, Port in `upstream` prüfen. |
+| Nginx: `[emerg] … [::]:80 failed (97: Address family not supported)` | Server ohne IPv6: Zeile `listen [::]:80;` weglassen (ist in der mitgelieferten Datei bereits auskommentiert). |
+| Maus steuert die Kamera nicht | Ins Spielbild klicken (Pointer Lock). Nach `Esc` verlangen Browser ca. 1 s Pause, bevor erneut gesperrt werden kann. |
+| Ruckeln/Zurücksetzen der eigenen Figur | Hohe Latenz oder Paketverlust. Der Server ist maßgeblich und korrigiert die Vorhersage; eine kabelgebundene Verbindung bzw. ein näher gelegener Server hilft. |
+| `Zu viele Verbindungen von deiner Adresse` | Viele Tabs/Geräte hinter einer IP (z. B. LAN-Party hinter NAT): `MAX_CONNECTIONS_PER_IP` erhöhen. Hinter Nginx `TRUST_PROXY=1` setzen, sonst teilen sich alle die Proxy-IP. |
+| systemd: Dienst startet nicht, `status=226/NAMESPACE` | Ordner aus `ReadWritePaths` fehlt: `sudo mkdir -p /opt/kumo-royale/data && sudo chown kumo:kumo /opt/kumo-royale/data`. |
+
+---
+
+## Spielsteuerung
+
+| Taste | Aktion |
+|---|---|
+| `W` `A` `S` `D` | Bewegen (beim Absprung: gleiten) |
+| Maus | Kamera/Zielen (nach Klick ins Bild, Pointer Lock) |
+| `Shift` | Sprinten (beim Absprung: schneller sinken) |
+| `Leertaste` | Springen (Kisten und Mauern sind überspringbar) |
+| Linksklick | Angreifen/Schießen (gedrückt halten = Dauerfeuer im Takt der Waffe) |
+| `1` `2` `3` / Mausrad | Waffe wählen (1 = Energieklinge) |
+| `E` | Waffe aufnehmen bzw. gegen die aktuelle tauschen (in freie Slots automatisch) |
+| `Tab` | Teilnehmerübersicht |
+| `M` | Ton an/aus |
+| `Esc` | Maus freigeben (Menü zum Verlassen der Partie) |
+
+Munition, Medikits (+40 LP) und Schilde (+50) werden beim Darüberlaufen automatisch aufgenommen. Außerhalb des lila Zonenrings verliert man Lebenspunkte; der gestrichelte weiße Kreis auf der Minikarte zeigt die nächste Zone.

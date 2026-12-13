@@ -1,0 +1,116 @@
+// Minikarte: Arena, Hindernisse, aktuelle und nächste Zone, eigene Position.
+import { ARENA_HALF } from '../../shared/constants.js';
+
+export class Minimap {
+  constructor(canvas) {
+    this.canvas = canvas;
+    this.ctx = canvas.getContext('2d');
+    this.bg = null;
+  }
+
+  setWorld(world) {
+    const size = 360;
+    const bg = document.createElement('canvas');
+    bg.width = size;
+    bg.height = size;
+    const ctx = bg.getContext('2d');
+    const s = size / (ARENA_HALF * 2);
+    const tx = (x) => (x + ARENA_HALF) * s;
+    ctx.fillStyle = '#7cc56a';
+    ctx.fillRect(0, 0, size, size);
+    // Höhenschattierung
+    for (let y = 0; y < size; y += 6) {
+      for (let x = 0; x < size; x += 6) {
+        const h = world.heightAt(x / s - ARENA_HALF, y / s - ARENA_HALF);
+        ctx.fillStyle = h > 0 ? `rgba(255,255,220,${Math.min(0.25, h * 0.05)})` : `rgba(20,60,40,${Math.min(0.25, -h * 0.05)})`;
+        ctx.fillRect(x, y, 6, 6);
+      }
+    }
+    ctx.fillStyle = '#eadcc2';
+    ctx.beginPath();
+    ctx.arc(tx(0), tx(0), 14 * s, 0, Math.PI * 2);
+    ctx.fill();
+    for (const d of world.decor) {
+      if (d.type === 'house') {
+        ctx.fillStyle = d.roof;
+        ctx.fillRect(tx(d.x - d.hx), tx(d.z - d.hz), d.hx * 2 * s, d.hz * 2 * s);
+      } else if (d.type === 'crate') {
+        ctx.fillStyle = '#b07a43';
+        ctx.fillRect(tx(d.x - 0.7), tx(d.z - 0.7), 1.4 * s, 1.4 * s);
+      } else if (d.type === 'wall') {
+        ctx.fillStyle = '#9d97b0';
+        ctx.fillRect(tx(d.x - d.hx), tx(d.z - d.hz), d.hx * 2 * s, d.hz * 2 * s);
+      } else if (d.type === 'tree') {
+        ctx.fillStyle = d.kind === 'cherry' ? '#ff9cc6' : '#3f7f50';
+        ctx.beginPath();
+        ctx.arc(tx(d.x), tx(d.z), 1.8 * s, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (d.type === 'rock') {
+        ctx.fillStyle = '#9ea3bd';
+        ctx.beginPath();
+        ctx.arc(tx(d.x), tx(d.z), d.r * s, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    ctx.strokeStyle = '#6fe7ff';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(2, 2, size - 4, size - 4);
+    this.bg = bg;
+  }
+
+  draw(me, yaw, zone, markers = []) {
+    const { ctx, canvas } = this;
+    const W = canvas.width;
+    const s = W / (ARENA_HALF * 2);
+    const tx = (x) => (x + ARENA_HALF) * s;
+    ctx.clearRect(0, 0, W, W);
+    if (this.bg) ctx.drawImage(this.bg, 0, 0, W, W);
+    if (zone) {
+      // Außenbereich abdunkeln
+      ctx.save();
+      ctx.fillStyle = 'rgba(120,40,200,0.35)';
+      ctx.beginPath();
+      ctx.rect(0, 0, W, W);
+      ctx.arc(tx(zone.cx), tx(zone.cz), Math.max(0, zone.r) * s, 0, Math.PI * 2, true);
+      ctx.fill('evenodd');
+      ctx.restore();
+      ctx.strokeStyle = '#c58bff';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(tx(zone.cx), tx(zone.cz), Math.max(0, zone.r) * s, 0, Math.PI * 2);
+      ctx.stroke();
+      if (zone.st !== 'final') {
+        ctx.setLineDash([5, 4]);
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(tx(zone.tx), tx(zone.tz), Math.max(0.5, zone.tr) * s, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+    }
+    for (const m of markers) {
+      ctx.fillStyle = m.color;
+      ctx.beginPath();
+      ctx.arc(tx(m.x), tx(m.z), 3, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    if (me) {
+      ctx.save();
+      ctx.translate(tx(me.x), tx(me.z));
+      ctx.rotate(-yaw);
+      ctx.fillStyle = '#fff3a8';
+      ctx.strokeStyle = '#1d1530';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(0, -8);
+      ctx.lineTo(5.5, 6);
+      ctx.lineTo(0, 3);
+      ctx.lineTo(-5.5, 6);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+}

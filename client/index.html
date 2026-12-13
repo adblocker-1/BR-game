@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="description" content="Kumo Royale – anime-inspiriertes 3D-Battle-Royale im Browser" />
+    <title>Kumo Royale</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='28' fill='%23ff9cc6'/%3E%3Ccircle cx='32' cy='32' r='10' fill='%23fff3a8'/%3E%3C/svg%3E" />
+  </head>
+  <body>
+    <canvas id="game" tabindex="-1"></canvas>
+
+    <!-- Hauptmenü -->
+    <section id="menu" class="screen">
+      <div class="menu-wrap">
+        <header class="brand">
+          <h1>Kumo <span>Royale</span></h1>
+          <p>Anime-Battle-Royale · bis zu 12 Teilnehmer · Einzel- und Mehrspieler</p>
+        </header>
+        <div class="menu-grid">
+          <div class="panel">
+            <h2>Deine Figur</h2>
+            <label class="field">
+              <span>Spielername</span>
+              <input id="name-input" type="text" maxlength="16" placeholder="z. B. Akira (leer = automatisch)" autocomplete="off" />
+            </label>
+            <div class="char-area">
+              <canvas id="preview" width="260" height="320"></canvas>
+              <div>
+                <div id="char-list" class="char-list"></div>
+                <p id="char-desc" class="char-desc"></p>
+              </div>
+            </div>
+          </div>
+          <div class="panel">
+            <h2>Spielen</h2>
+            <button id="btn-single" class="big-btn primary">Einzelspieler <small>gegen 11 KI-Gegner</small></button>
+            <button id="btn-multi" class="big-btn">Mehrspieler <small>öffentliches Matchmaking oder Raumcode</small></button>
+            <label class="field">
+              <span>Raumcode (optional, nur Mehrspieler)</span>
+              <input id="code-input" type="text" maxlength="8" placeholder="z. B. SAKURA1 – gleicher Code = gleicher Raum" autocomplete="off" />
+            </label>
+            <label class="field inline">
+              <span>Mausempfindlichkeit</span>
+              <input id="sens-input" type="range" min="0.3" max="2.5" step="0.1" />
+              <output id="sens-out"></output>
+            </label>
+            <p id="menu-error" class="error" role="alert"></p>
+            <details class="controls">
+              <summary>Steuerung</summary>
+              <ul>
+                <li><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> bewegen · <kbd>Shift</kbd> sprinten · <kbd>Leertaste</kbd> springen</li>
+                <li><kbd>Maus</kbd> umsehen · <kbd>Linksklick</kbd> angreifen/schießen</li>
+                <li><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> / Mausrad Waffe wechseln · <kbd>E</kbd> Waffe aufnehmen/tauschen</li>
+                <li><kbd>Tab</kbd> Rangliste der Partie · <kbd>M</kbd> Ton an/aus · <kbd>Esc</kbd> Maus freigeben</li>
+                <li>Munition, Medikits und Schilde werden beim Darüberlaufen automatisch aufgenommen.</li>
+              </ul>
+            </details>
+          </div>
+          <div class="panel">
+            <h2>Rangliste</h2>
+            <ol id="leaderboard" class="leaderboard"><li class="muted">wird geladen …</li></ol>
+            <div id="my-stats" class="muted"></div>
+            <p id="conn-status" class="conn">Verbinde mit Server …</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Lobby -->
+    <section id="lobby" class="screen hidden">
+      <div class="panel lobby-panel">
+        <h2 id="lobby-title">Lobby</h2>
+        <p id="lobby-status" class="lobby-status"></p>
+        <ul id="lobby-players" class="lobby-players"></ul>
+        <p id="lobby-notice" class="notice"></p>
+        <p id="lobby-share" class="muted small"></p>
+        <div class="row">
+          <button id="btn-start-now" class="big-btn primary hidden">Jetzt starten <small>freie Plätze mit KI auffüllen</small></button>
+          <button id="btn-lobby-leave" class="big-btn">Verlassen</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- HUD -->
+    <section id="hud" class="hidden">
+      <div class="hud-tl">
+        <div id="zone-info" class="pill"></div>
+        <div id="match-info" class="pill small"></div>
+        <div id="ai-notice" class="pill notice small hidden"></div>
+      </div>
+      <div class="hud-tr">
+        <canvas id="minimap" width="180" height="180"></canvas>
+        <div id="alive-info" class="pill"></div>
+        <ul id="killfeed" class="killfeed"></ul>
+      </div>
+      <div id="crosshair"><i></i><i></i><i></i><i></i></div>
+      <div id="hitmarker"></div>
+      <div id="center-msg"></div>
+      <div id="sub-msg"></div>
+      <div id="prompt" class="pill hidden"></div>
+      <div class="hud-bl">
+        <div class="bar armor"><div id="armor-fill"></div><span id="armor-text"></span></div>
+        <div class="bar hp"><div id="hp-fill"></div><span id="hp-text"></span></div>
+      </div>
+      <div class="hud-br">
+        <div id="slots" class="slots"></div>
+      </div>
+      <div id="damage-vignette"></div>
+      <div id="zone-vignette"></div>
+      <div id="dmg-numbers"></div>
+      <div id="scoreboard" class="panel hidden"></div>
+      <div id="spectate-bar" class="hidden">
+        <span id="spectate-text"></span>
+        <button id="btn-spectate-menu" class="small-btn">Zum Hauptmenü</button>
+      </div>
+    </section>
+
+    <!-- Hinweis zum Aktivieren der Steuerung (Pointer Lock) -->
+    <section id="lock-overlay" class="screen overlay hidden">
+      <div class="panel lock-panel">
+        <h2>Klicke hier, um die Steuerung zu aktivieren</h2>
+        <p>Die Maus wird dann für die Kamera verwendet. Mit <kbd>Esc</kbd> gibst du sie wieder frei.</p>
+        <p class="small muted">WASD bewegen · Shift sprinten · Leertaste springen · Linksklick angreifen · E aufnehmen · 1/2/3 Waffen</p>
+        <button id="btn-leave-match" class="small-btn">Partie verlassen</button>
+      </div>
+    </section>
+
+    <!-- Ergebnis -->
+    <section id="results" class="screen hidden">
+      <div class="panel results-panel">
+        <h2 id="results-title">Ergebnis</h2>
+        <p id="results-sub"></p>
+        <table class="standings">
+          <thead><tr><th>Platz</th><th>Name</th><th>Eliminierungen</th><th>Schaden</th></tr></thead>
+          <tbody id="results-body"></tbody>
+        </table>
+        <div class="row">
+          <button id="btn-again" class="big-btn primary">Nochmal spielen</button>
+          <button id="btn-results-menu" class="big-btn">Hauptmenü</button>
+        </div>
+      </div>
+    </section>
+
+    <div id="toast" role="status"></div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

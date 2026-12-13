@@ -1,0 +1,557 @@
+// Prozedurale Arena, Kollision, Bewegung und Strahltests.
+// Diese Datei wird unverändert von Server (maßgebliche Simulation) und Client
+// (Vorhersage, Kamera, Darstellung) verwendet.
+
+import { mulberry32, randRange, randInt, pick } from './rng.js';
+import {
+  ARENA_HALF, PLAYER_RADIUS, PLAYER_HEIGHT, STEP_HEIGHT, KEY,
+  WALK_SPEED, SPRINT_SPEED, JUMP_SPEED, GRAVITY, GLIDE_FALL_SPEED, GLIDE_SPEED,
+  EYE_HEIGHT, SHOULDER_OFFSET,
+} from './constants.js';
+
+const CELL = 16;
+const GRID_OFFSET = 256;
+const MAX_TERRAIN = 7;
+
+const WALL_COLORS = ['#fff4e0', '#f6e7d8', '#e8f1f2', '#fdebd3'];
+const ROOF_COLORS = ['#d94f5c', '#3a7ca5', '#5c946e', '#8a5cc2', '#e07a3f'];
+
+function smoothstep(a, b, x) {
+  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+}
+
+function clamp(v, a, b) {
+  return v < a ? a : v > b ? b : v;
+}
+
+export function createWorld(seed) {
+  const rand = mulberry32(seed >>> 0);
+  const world = {
+    seed: seed >>> 0,
+    ox: rand() * 1000,
+    oz: rand() * 1000,
+    colliders: [],
+    decor: [],
+    lootSpots: [],
+    grid: new Map(),
+    _stamp: 0,
+    _query: [],
+  };
+  world.heightAt = (x, z) => terrainHeight(world, x, z);
+
+  const occupied = [];
+  const isFree = (x, z, r) => {
+    if (Math.abs(x) > ARENA_HALF - r - 3 || Math.abs(z) > ARENA_HALF - r - 3) return false;
+    for (const o of occupied) {
+      const dx = x - o.x;
+      const dz = z - o.z;
+      const min = r + o.r;
+      if (dx * dx + dz * dz < min * min) return false;
+    }
+    return true;
+  };
+  const occupy = (x, z, r) => occupied.push({ x, z, r });
+
+  const minHeightAround = (x, z, hx, hz) => Math.min(
+    world.heightAt(x, z),
+    world.heightAt(x - hx, z - hz), world.heightAt(x + hx, z - hz),
+    world.heightAt(x - hx, z + hz), world.heightAt(x + hx, z + hz),
+  );
+
+  const addBox = (x, z, hx, hz, h, extra) => {
+    const y0 = minHeightAround(x, z, hx, hz) - 0.35;
+    const c = { t: 'b', x, z, hx, hz, h: h + 0.35, y0 };
+    world.colliders.push(c);
+    if (extra) world.decor.push({ ...extra, x, z, hx, hz, h: c.h, y0 });
+    return c;
+  };
+  const addCyl = (x, z, r, h, extra) => {
+    const y0 = minHeightAround(x, z, r * 0.7, r * 0.7) - 0.3;
+    const c = { t: 'c', x, z, r, h: h + 0.3, y0 };
+    world.colliders.push(c);
+    if (extra) world.decor.push({ ...extra, x, z, r, h: c.h, y0 });
+    return c;
+  };
+
+  // 1) Zentraler Platz mit Tor (Torii-ähnlicher Bogen, frei gestaltet)
+  {
+    const y0 = world.heightAt(0, 0);
+    world.decor.push({ type: 'gate', x: 0, z: 0, y0: y0 - 0.3 });
+    addCyl(-3.4, 0, 0.45, 6.5);
+    addCyl(3.4, 0, 0.45, 6.5);
+    occupy(0, 0, 7);
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
+      const lx = Math.cos(a) * 11;
+      const lz = Math.sin(a) * 11;
+      addCyl(lx, lz, 0.4, 1.6, { type: 'lantern' });
+      occupy(lx, lz, 1.2);
+    }
+    world.lootSpots.push({ x: 0, z: 5, kind: 'center' }, { x: 0, z: -5, kind: 'center' }, { x: 7, z: 7, kind: 'center' });
+  }
+
+  // 2) Dörfer mit Häusern
+  const villageCount = 5;
+  const baseAngle = rand() * Math.PI * 2;
+  for (let v = 0; v < villageCount; v++) {
+    const ang = baseAngle + (v / villageCount) * Math.PI * 2 + randRange(rand, -0.3, 0.3);
+    const dist = randRange(rand, 50, 88);
+    const vx = Math.cos(ang) * dist;
+    const vz = Math.sin(ang) * dist;
+    const houses = randInt(rand, 3, 5);
+    for (let h = 0; h < houses; h++) {
+      for (let attempt = 0; attempt < 25; attempt++) {
+        const hx = randRange(rand, 3, 5);
+        const hz = randRange(rand, 3, 4.5);
+        const x = vx + randRange(rand, -18, 18);
+        const z = vz + randRange(rand, -18, 18);
+        const r = Math.hypot(hx, hz) + 2.5;
+        if (!isFree(x, z, r)) continue;
+        occupy(x, z, r);
+        const height = randRange(rand, 4.5, 6.5);
+        addBox(x, z, hx, hz, height, {
+          type: 'house',
+          wall: pick(rand, WALL_COLORS),
+          roof: pick(rand, ROOF_COLORS),
+          door: randInt(rand, 0, 3),
+        });
+        world.lootSpots.push({ x: x + hx + 1.6, z, kind: 'house' });
+        world.lootSpots.push({ x: x - hx - 1.6, z: z + randRange(rand, -hz, hz) * 0.6, kind: 'house' });
+        if (rand() < 0.6) world.lootSpots.push({ x, z: z + hz + 1.6, kind: 'house' });
+        break;
+      }
+    }
+  }
+
+  // 3) Kistenstapel (überspringbar, Deckung)
+  for (let i = 0; i < 22; i++) {
+    for (let attempt = 0; attempt < 20; attempt++) {
+      const x = randRange(rand, -ARENA_HALF + 10, ARENA_HALF - 10);
+      const z = randRange(rand, -ARENA_HALF + 10, ARENA_HALF - 10);
+      if (!isFree(x, z, 3.5)) continue;
+      occupy(x, z, 3.5);
+      const count = randInt(rand, 1, 4);
+      for (let k = 0; k < count; k++) {
+        const cx = x + (k % 2) * 1.45 - 0.7;
+        const cz = z + Math.floor(k / 2) * 1.45 - 0.7;
+        addBox(cx, cz, 0.65, 0.65, 1.3, { type: 'crate' });
+      }
+      world.lootSpots.push({ x: x + 2.4, z: z + 0.5, kind: 'crate' });
+      break;
+    }
+  }
+
+  // 4) Niedrige Steinmauern
+  for (let i = 0; i < 16; i++) {
+    for (let attempt = 0; attempt < 20; attempt++) {
+      const x = randRange(rand, -ARENA_HALF + 12, ARENA_HALF - 12);
+      const z = randRange(rand, -ARENA_HALF + 12, ARENA_HALF - 12);
+      const len = randRange(rand, 3, 6);
+      if (!isFree(x, z, len + 1)) continue;
+      occupy(x, z, len + 1);
+      const alongX = rand() < 0.5;
+      addBox(x, z, alongX ? len : 0.45, alongX ? 0.45 : len, 1.15, { type: 'wall' });
+      break;
+    }
+  }
+
+  // 5) Felsen
+  for (let i = 0; i < 30; i++) {
+    for (let attempt = 0; attempt < 20; attempt++) {
+      const x = randRange(rand, -ARENA_HALF + 6, ARENA_HALF - 6);
+      const z = randRange(rand, -ARENA_HALF + 6, ARENA_HALF - 6);
+      const r = randRange(rand, 1.0, 2.6);
+      if (!isFree(x, z, r + 1)) continue;
+      occupy(x, z, r + 1);
+      addCyl(x, z, r, randRange(rand, 1.6, 3.4), { type: 'rock', rot: rand() * Math.PI });
+      break;
+    }
+  }
+
+  // 6) Bäume (Kirschblüte und Kiefer)
+  for (let i = 0; i < 110; i++) {
+    for (let attempt = 0; attempt < 15; attempt++) {
+      const x = randRange(rand, -ARENA_HALF + 4, ARENA_HALF - 4);
+      const z = randRange(rand, -ARENA_HALF + 4, ARENA_HALF - 4);
+      if (!isFree(x, z, 2.2)) continue;
+      occupy(x, z, 2.2);
+      addCyl(x, z, 0.45, 7, {
+        type: 'tree',
+        kind: rand() < 0.55 ? 'cherry' : 'pine',
+        scale: randRange(rand, 0.85, 1.25),
+        rot: rand() * Math.PI * 2,
+      });
+      break;
+    }
+  }
+
+  // 7) Zusätzliche Beutepunkte im offenen Gelände
+  for (let i = 0; i < 34; i++) {
+    const x = randRange(rand, -ARENA_HALF + 8, ARENA_HALF - 8);
+    const z = randRange(rand, -ARENA_HALF + 8, ARENA_HALF - 8);
+    world.lootSpots.push({ x, z, kind: 'open' });
+  }
+
+  // Dekoration ohne Kollision: Blumen/Grasbüschel
+  for (let i = 0; i < 260; i++) {
+    const x = randRange(rand, -ARENA_HALF + 2, ARENA_HALF - 2);
+    const z = randRange(rand, -ARENA_HALF + 2, ARENA_HALF - 2);
+    world.decor.push({ type: 'flower', x, z, y0: 0, color: rand() < 0.5 ? 0 : rand() < 0.5 ? 1 : 2, rot: rand() * 6.28 });
+  }
+  for (const d of world.decor) if (d.type === 'flower') d.y0 = world.heightAt(d.x, d.z);
+
+  buildGrid(world);
+
+  // Beutepunkte bereinigen: nicht in Hindernissen, innerhalb der Arena
+  world.lootSpots = world.lootSpots
+    .map((s) => ({ ...s, x: clamp(s.x, -ARENA_HALF + 3, ARENA_HALF - 3), z: clamp(s.z, -ARENA_HALF + 3, ARENA_HALF - 3) }))
+    .filter((s) => !pointInsideCollider(world, s.x, s.z, 0.9));
+  for (const s of world.lootSpots) s.y = world.heightAt(s.x, s.z);
+
+  return world;
+}
+
+export function terrainHeight(world, x, z) {
+  const X = x + world.ox;
+  const Z = z + world.oz;
+  const h = Math.sin(X * 0.031) * 1.7
+    + Math.cos(Z * 0.027) * 1.5
+    + Math.sin((X + Z) * 0.017) * 2.0
+    + Math.cos((X - Z) * 0.047) * 0.6;
+  const d = Math.hypot(x, z);
+  const flat = 0.2 + 0.8 * smoothstep(10, 34, d);
+  return h * flat;
+}
+
+function cellKey(cx, cz) {
+  return cx * 4096 + cz;
+}
+
+function buildGrid(world) {
+  world.grid.clear();
+  for (const c of world.colliders) {
+    const ex = c.t === 'b' ? c.hx : c.r;
+    const ez = c.t === 'b' ? c.hz : c.r;
+    const x0 = Math.floor((c.x - ex + GRID_OFFSET) / CELL);
+    const x1 = Math.floor((c.x + ex + GRID_OFFSET) / CELL);
+    const z0 = Math.floor((c.z - ez + GRID_OFFSET) / CELL);
+    const z1 = Math.floor((c.z + ez + GRID_OFFSET) / CELL);
+    for (let cx = x0; cx <= x1; cx++) {
+      for (let cz = z0; cz <= z1; cz++) {
+        const k = cellKey(cx, cz);
+        let list = world.grid.get(k);
+        if (!list) world.grid.set(k, (list = []));
+        list.push(c);
+      }
+    }
+  }
+}
+
+// Liefert alle Hindernisse in der Nähe (wiederverwendetes Array – nicht verschachtelt nutzen!)
+export function collidersNear(world, x, z, r) {
+  const out = world._query;
+  out.length = 0;
+  const stamp = ++world._stamp;
+  const x0 = Math.floor((x - r + GRID_OFFSET) / CELL);
+  const x1 = Math.floor((x + r + GRID_OFFSET) / CELL);
+  const z0 = Math.floor((z - r + GRID_OFFSET) / CELL);
+  const z1 = Math.floor((z + r + GRID_OFFSET) / CELL);
+  for (let cx = x0; cx <= x1; cx++) {
+    for (let cz = z0; cz <= z1; cz++) {
+      const list = world.grid.get(cellKey(cx, cz));
+      if (!list) continue;
+      for (const c of list) {
+        if (c._s === stamp) continue;
+        c._s = stamp;
+        out.push(c);
+      }
+    }
+  }
+  return out;
+}
+
+export function pointInsideCollider(world, x, z, margin = 0) {
+  for (const c of collidersNear(world, x, z, margin + 1)) {
+    if (c.t === 'b') {
+      if (Math.abs(x - c.x) <= c.hx + margin && Math.abs(z - c.z) <= c.hz + margin) return true;
+    } else {
+      const dx = x - c.x;
+      const dz = z - c.z;
+      if (dx * dx + dz * dz <= (c.r + margin) * (c.r + margin)) return true;
+    }
+  }
+  return false;
+}
+
+export function resolveCollisions(world, s) {
+  const R = PLAYER_RADIUS;
+  for (let iter = 0; iter < 2; iter++) {
+    const list = collidersNear(world, s.x, s.z, R + 0.2);
+    for (const c of list) {
+      const top = c.y0 + c.h;
+      if (s.y >= top - STEP_HEIGHT) continue;
+      if (s.y + PLAYER_HEIGHT <= c.y0) continue;
+      if (c.t === 'b') {
+        const px = clamp(s.x, c.x - c.hx, c.x + c.hx);
+        const pz = clamp(s.z, c.z - c.hz, c.z + c.hz);
+        const dx = s.x - px;
+        const dz = s.z - pz;
+        const d2 = dx * dx + dz * dz;
+        if (d2 >= R * R) continue;
+        if (d2 > 1e-8) {
+          const d = Math.sqrt(d2);
+          const push = R - d;
+          s.x += (dx / d) * push;
+          s.z += (dz / d) * push;
+        } else {
+          const penX = c.hx - Math.abs(s.x - c.x) + R;
+          const penZ = c.hz - Math.abs(s.z - c.z) + R;
+          if (penX < penZ) s.x += (s.x >= c.x ? 1 : -1) * penX;
+          else s.z += (s.z >= c.z ? 1 : -1) * penZ;
+        }
+      } else {
+        const dx = s.x - c.x;
+        const dz = s.z - c.z;
+        const min = c.r + R;
+        const d2 = dx * dx + dz * dz;
+        if (d2 >= min * min) continue;
+        const d = Math.sqrt(d2) || 1e-4;
+        const nx = d2 > 1e-8 ? dx / d : 1;
+        const nz = d2 > 1e-8 ? dz / d : 0;
+        s.x = c.x + nx * min;
+        s.z = c.z + nz * min;
+      }
+    }
+  }
+}
+
+export function groundHeight(world, x, z, y) {
+  let g = world.heightAt(x, z);
+  const m = 0.25;
+  for (const c of collidersNear(world, x, z, 0.5)) {
+    const top = c.y0 + c.h;
+    if (y < top - STEP_HEIGHT || top <= g) continue;
+    let inside;
+    if (c.t === 'b') inside = Math.abs(x - c.x) <= c.hx + m && Math.abs(z - c.z) <= c.hz + m;
+    else {
+      const dx = x - c.x;
+      const dz = z - c.z;
+      inside = dx * dx + dz * dz <= (c.r + m) * (c.r + m);
+    }
+    if (inside) g = top;
+  }
+  return g;
+}
+
+/**
+ * Ein Bewegungsschritt. s = { x, y, z, vy, onGround, gliding }.
+ * Wird identisch auf Server (maßgeblich) und Client (Vorhersage) ausgeführt.
+ */
+export function stepPlayer(world, s, keys, yaw, dt) {
+  let f = 0;
+  let r = 0;
+  if (keys & KEY.FWD) f += 1;
+  if (keys & KEY.BACK) f -= 1;
+  if (keys & KEY.RIGHT) r += 1;
+  if (keys & KEY.LEFT) r -= 1;
+  const sin = Math.sin(yaw);
+  const cos = Math.cos(yaw);
+  let mx = -sin * f + cos * r;
+  let mz = -cos * f - sin * r;
+  const len = Math.hypot(mx, mz);
+  const sprint = !s.gliding && (keys & KEY.SPRINT) !== 0 && f > 0;
+  const speed = s.gliding ? GLIDE_SPEED : sprint ? SPRINT_SPEED : WALK_SPEED;
+  if (len > 0) {
+    mx = (mx / len) * speed;
+    mz = (mz / len) * speed;
+  }
+  s.moving = len > 0;
+  s.sprinting = sprint && len > 0;
+
+  const prevY = s.y;
+  s.x += mx * dt;
+  s.z += mz * dt;
+
+  if (s.gliding) {
+    // Shift beim Gleiten: schneller sinken (Sturzflug)
+    const maxFall = (keys & KEY.SPRINT) ? GLIDE_FALL_SPEED * 2.6 : GLIDE_FALL_SPEED;
+    s.vy = Math.max(s.vy - GRAVITY * 0.5 * dt, -maxFall);
+  } else {
+    if ((keys & KEY.JUMP) && s.onGround) {
+      s.vy = JUMP_SPEED;
+      s.onGround = false;
+    }
+    s.vy = Math.max(s.vy - GRAVITY * dt, -45);
+  }
+  s.y += s.vy * dt;
+
+  resolveCollisions(world, s);
+  const lim = ARENA_HALF - PLAYER_RADIUS;
+  s.x = clamp(s.x, -lim, lim);
+  s.z = clamp(s.z, -lim, lim);
+
+  const g = groundHeight(world, s.x, s.z, Math.max(prevY, s.y));
+  if (s.y <= g) {
+    s.y = g;
+    if (s.vy < 0) s.vy = 0;
+    s.onGround = true;
+    s.gliding = false;
+  } else if (s.onGround && s.vy <= 0 && s.y - g < 0.45) {
+    s.y = g;
+    s.vy = 0;
+  } else {
+    s.onGround = false;
+  }
+  return s;
+}
+
+// ---------- Ziel- und Strahlberechnungen ----------
+
+export function aimDirection(yaw, pitch) {
+  const cp = Math.cos(pitch);
+  return { x: -Math.sin(yaw) * cp, y: Math.sin(pitch), z: -Math.cos(yaw) * cp };
+}
+
+// Drehpunkt der Third-Person-Kamera; der Fadenkreuzstrahl verläuft durch diesen Punkt.
+export function aimPivot(s, yaw) {
+  return {
+    x: s.x + Math.cos(yaw) * SHOULDER_OFFSET,
+    y: s.y + EYE_HEIGHT,
+    z: s.z - Math.sin(yaw) * SHOULDER_OFFSET,
+  };
+}
+
+export function rayBox(ox, oy, oz, dx, dy, dz, minx, miny, minz, maxx, maxy, maxz) {
+  let tmin = 0;
+  let tmax = Infinity;
+  if (Math.abs(dx) < 1e-9) {
+    if (ox < minx || ox > maxx) return Infinity;
+  } else {
+    let t1 = (minx - ox) / dx;
+    let t2 = (maxx - ox) / dx;
+    if (t1 > t2) [t1, t2] = [t2, t1];
+    if (t1 > tmin) tmin = t1;
+    if (t2 < tmax) tmax = t2;
+    if (tmin > tmax) return Infinity;
+  }
+  if (Math.abs(dy) < 1e-9) {
+    if (oy < miny || oy > maxy) return Infinity;
+  } else {
+    let t1 = (miny - oy) / dy;
+    let t2 = (maxy - oy) / dy;
+    if (t1 > t2) [t1, t2] = [t2, t1];
+    if (t1 > tmin) tmin = t1;
+    if (t2 < tmax) tmax = t2;
+    if (tmin > tmax) return Infinity;
+  }
+  if (Math.abs(dz) < 1e-9) {
+    if (oz < minz || oz > maxz) return Infinity;
+  } else {
+    let t1 = (minz - oz) / dz;
+    let t2 = (maxz - oz) / dz;
+    if (t1 > t2) [t1, t2] = [t2, t1];
+    if (t1 > tmin) tmin = t1;
+    if (t2 < tmax) tmax = t2;
+    if (tmin > tmax) return Infinity;
+  }
+  return tmin;
+}
+
+export function rayCylinder(ox, oy, oz, dx, dy, dz, cx, cz, r, y0, y1) {
+  const px = ox - cx;
+  const pz = oz - cz;
+  const a = dx * dx + dz * dz;
+  let tEnter = 0;
+  let tExit = Infinity;
+  if (a < 1e-12) {
+    if (px * px + pz * pz > r * r) return Infinity;
+  } else {
+    const b = 2 * (px * dx + pz * dz);
+    const c = px * px + pz * pz - r * r;
+    const disc = b * b - 4 * a * c;
+    if (disc < 0) return Infinity;
+    const sq = Math.sqrt(disc);
+    const t1 = (-b - sq) / (2 * a);
+    const t2 = (-b + sq) / (2 * a);
+    tEnter = Math.max(0, t1);
+    tExit = t2;
+    if (tExit < tEnter) return Infinity;
+  }
+  if (Math.abs(dy) < 1e-9) {
+    if (oy < y0 || oy > y1) return Infinity;
+  } else {
+    let t1 = (y0 - oy) / dy;
+    let t2 = (y1 - oy) / dy;
+    if (t1 > t2) [t1, t2] = [t2, t1];
+    if (t1 > tEnter) tEnter = t1;
+    if (t2 < tExit) tExit = t2;
+  }
+  return tEnter <= tExit ? tEnter : Infinity;
+}
+
+export function raycastTerrain(world, ox, oy, oz, dx, dy, dz, maxDist) {
+  if (dy >= 0 && oy > MAX_TERRAIN) return Infinity;
+  if (oy < world.heightAt(ox, oz)) return 0;
+  const step = 0.8;
+  let prev = 0;
+  for (let t = step; ; t += step) {
+    const tt = Math.min(t, maxDist);
+    const y = oy + dy * tt;
+    if (y < world.heightAt(ox + dx * tt, oz + dz * tt)) {
+      let lo = prev;
+      let hi = tt;
+      for (let i = 0; i < 6; i++) {
+        const mid = (lo + hi) / 2;
+        if (oy + dy * mid < world.heightAt(ox + dx * mid, oz + dz * mid)) hi = mid;
+        else lo = mid;
+      }
+      return hi;
+    }
+    prev = tt;
+    if (tt >= maxDist) break;
+    if (dy > 0 && y > MAX_TERRAIN) break;
+  }
+  return Infinity;
+}
+
+// Erster Treffer gegen Gelände oder Hindernisse; Infinity, falls nichts innerhalb maxDist
+export function raycastWorld(world, ox, oy, oz, dx, dy, dz, maxDist) {
+  let best = raycastTerrain(world, ox, oy, oz, dx, dy, dz, maxDist);
+  const ex = ox + dx * maxDist;
+  const ez = oz + dz * maxDist;
+  const minX = Math.min(ox, ex);
+  const maxX = Math.max(ox, ex);
+  const minZ = Math.min(oz, ez);
+  const maxZ = Math.max(oz, ez);
+  for (const c of world.colliders) {
+    const ext = c.t === 'b' ? Math.max(c.hx, c.hz) : c.r;
+    if (c.x + ext < minX || c.x - ext > maxX || c.z + ext < minZ || c.z - ext > maxZ) continue;
+    const t = c.t === 'b'
+      ? rayBox(ox, oy, oz, dx, dy, dz, c.x - c.hx, c.y0, c.z - c.hz, c.x + c.hx, c.y0 + c.h, c.z + c.hz)
+      : rayCylinder(ox, oy, oz, dx, dy, dz, c.x, c.z, c.r, c.y0, c.y0 + c.h);
+    if (t < best) best = t;
+  }
+  return best <= maxDist ? best : Infinity;
+}
+
+export function hasLineOfSight(world, ax, ay, az, bx, by, bz) {
+  const dx = bx - ax;
+  const dy = by - ay;
+  const dz = bz - az;
+  const d = Math.hypot(dx, dy, dz);
+  if (d < 1e-6) return true;
+  const t = raycastWorld(world, ax, ay, az, dx / d, dy / d, dz / d, d);
+  return t === Infinity;
+}
+
+export function findOpenPoint(world, rand, maxRadius, margin = 1.2) {
+  for (let i = 0; i < 60; i++) {
+    const a = rand() * Math.PI * 2;
+    const r = Math.sqrt(rand()) * maxRadius;
+    const x = clamp(Math.cos(a) * r, -ARENA_HALF + 4, ARENA_HALF - 4);
+    const z = clamp(Math.sin(a) * r, -ARENA_HALF + 4, ARENA_HALF - 4);
+    if (!pointInsideCollider(world, x, z, margin)) return { x, z };
+  }
+  return { x: 0, z: 6 };
+}

@@ -1,0 +1,53 @@
+// Prüfung und Begrenzung aller vom Client gelieferten Werte.
+import { CHARACTER_IDS } from '../../shared/characters.js';
+import { KEY_MASK, MAX_PITCH } from '../../shared/constants.js';
+
+const NAME_ALLOWED = /[^\p{L}\p{N} _.\-]/gu;
+
+export function sanitizeName(raw) {
+  if (typeof raw !== 'string') return defaultName();
+  const cleaned = raw
+    .normalize('NFC')
+    .replace(/[\u0000-\u001f\u007f-\u009f]/g, '')
+    .replace(NAME_ALLOWED, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 16);
+  return cleaned.length >= 2 ? cleaned : defaultName();
+}
+
+export function defaultName() {
+  return `Spieler${Math.floor(1000 + Math.random() * 9000)}`;
+}
+
+export function sanitizeCharacter(raw) {
+  return typeof raw === 'string' && CHARACTER_IDS.includes(raw) ? raw : CHARACTER_IDS[0];
+}
+
+export function sanitizeMode(raw) {
+  return raw === 'multi' ? 'multi' : 'single';
+}
+
+// Raumcodes: 4–8 Zeichen A–Z/0–9, sonst kein Code (öffentliches Matchmaking)
+export function sanitizeRoomCode(raw) {
+  if (typeof raw !== 'string') return null;
+  const code = raw.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
+  return code.length >= 4 ? code : null;
+}
+
+function finiteOr(v, fallback) {
+  return typeof v === 'number' && Number.isFinite(v) ? v : fallback;
+}
+
+// Eingabepaket { s: seq, k: Tastenbits, y: yaw, p: pitch, w: Waffenslot }
+export function sanitizeInput(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const s = finiteOr(raw.s, NaN);
+  if (!Number.isInteger(s) || s < 0 || s > 2 ** 31) return null;
+  const k = Number.isInteger(raw.k) ? raw.k & KEY_MASK : 0;
+  let y = finiteOr(raw.y, 0);
+  y = ((y % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+  const p = Math.max(-MAX_PITCH, Math.min(MAX_PITCH, finiteOr(raw.p, 0)));
+  const w = Number.isInteger(raw.w) && raw.w >= 0 && raw.w <= 2 ? raw.w : -1;
+  return { s, k, y, p, w };
+}

@@ -1,0 +1,210 @@
+// Einstiegspunkt: Express (HTTP + gebautes Frontend), Socket.IO (Echtzeit) und SQLite.
+import fs from 'node:fs';
+import path from 'node:path';
+import http from 'node:http';
+import express from 'express';
+import { Server } from 'socket.io';
+import { config } from './config.js';
+import { openDatabase } from './db.js';
+import { RoomManager } from './game/RoomManager.js';
+import { sanitizeInput, sanitizeName } from './game/validation.js';
+import { GAME_NAME, PROTOCOL_VERSION } from '../shared/constants.js';
+
+const log = {
+  info: (...a) => console.log(new Date().toISOString(), ...a),
+  warn: (...a) => console.warn(new Date().toISOString(), ...a),
+  error: (...a) => console.error(new Date().toISOString(), ...a),
+};
+
+const [major, minor] = process.versions.node.split('.').map(Number);
+if (major < 22 || (major === 22 && minor < 12)) {
+  log.error(`Node.js ${process.versions.node} ist zu alt. Benötigt wird Node.js 22.12 oder neuer (22 LTS).`);
+  process.exit(1);
+}
+
+const db = await openDatabase(config.dbPath, log);
+
+const app = express();
+app.disable('x-powered-by');
+if (config.trustProxy) app.set('trust proxy', 1);
+
+app.get('/api/health', (req, res) => {
+  res.json({ ok: true, game: GAME_NAME, protocol: PROTOCOL_VERSION, db: db.available, ...manager.stats(), uptime: Math.round(process.uptime()) });
+});
+
+app.get('/api/leaderboard', (req, res) => {
+  res.json({ db: db.available, leaderboard: db.leaderboard(10), recent: db.recentMatches(5) });
+});
+
+app.get('/api/stats/:name', (req, res) => {
+  const name = sanitizeName(String(req.params.name || ''));
+  res.json({ db: db.available, stats: db.playerStats(name) });
+});
+
+const hasDist = fs.existsSync(path.join(config.distDir, 'index.html'));
+if (hasDist) {
+  app.use(express.static(config.distDir, { index: 'index.html', maxAge: '1h' }));
+  app.get(/^\/(?!api\/|socket\.io\/).*/, (req, res) => res.sendFile(path.join(config.distDir, 'index.html')));
+} else {
+  app.get('/', (req, res) => {
+    res.status(503).type('text/plain; charset=utf-8').send(
+      'Das Frontend wurde noch nicht gebaut.\nBitte im Projektordner "npm run build" ausführen und den Server neu starten.\n'
+      + '(Während der Entwicklung: "npm run dev" und http://localhost:5173 öffnen.)',
+    );
+  });
+  log.warn('[HTTP] Ordner dist/ fehlt – bitte "npm run build" ausführen. API und Socket.IO laufen trotzdem.');
+}
+
+app.use((err, req, res, _next) => {
+  log.error(`[HTTP] ${err.message}`);
+  res.status(500).json({ ok: false });
+});
+
+const server = http.createServer(app);
+const io = new Server(server, {
+  maxHttpBufferSize: 8 * 1024, // große Pakete ablehnen
+  pingInterval: 10000,
+  pingTimeout: 8000,
+  serveClient: false,
+});
+
+const manager = new RoomManager({ io, db, log, config });
+manager.start();
+
+const connectionsPerIp = new Map();
+
+function clientIp(socket) {
+  if (config.trustProxy) {
+    const fwd = socket.handshake.headers['x-forwarded-for'];
+    if (typeof fwd === 'string' && fwd.length) return fwd.split(',')[0].trim();
+  }
+  return socket.handshake.address || 'unbekannt';
+}
+
+io.on('connection', (socket) => {
+  const ip = clientIp(socket);
+  const count = (connectionsPerIp.get(ip) || 0) + 1;
+  if (count > config.maxConnectionsPerIp) {
+    socket.emit('serverError', { error: 'Zu viele Verbindungen von deiner Adresse.' });
+    socket.disconnect(true);
+    return;
+  }
+  connectionsPerIp.set(ip, count);
+
+  // Einfache Flutbegrenzung: max. 90 Nachrichten pro Sekunde und Verbindung
+  let windowStart = Date.now();
+  let messages = 0;
+  let strikes = 0;
+  socket.use((packet, next) => {
+    const now = Date.now();
+    if (now - windowStart >= 1000) {
+      windowStart = now;
+      messages = 0;
+    }
+    messages++;
+    if (messages > 90) {
+      if (messages === 91 && ++strikes >= 5) {
+        log.warn(`[Socket] ${socket.id} (${ip}) getrennt: Nachrichtenflut`);
+        socket.disconnect(true);
+      }
+      return; // Paket verwerfen
+    }
+    next();
+  });
+
+  let lastJoin = 0;
+  socket.on('join', (payload, ack) => {
+    const reply = typeof ack === 'function' ? ack : () => {};
+    try {
+      const now = Date.now();
+      if (now - lastJoin < 1000) {
+        reply({ ok: false, error: 'Bitte einen Moment warten.' });
+        return;
+      }
+      lastJoin = now;
+      if (payload && payload.protocol !== undefined && payload.protocol !== PROTOCOL_VERSION) {
+        reply({ ok: false, error: 'Veraltete Spielversion – bitte die Seite neu laden.' });
+        return;
+      }
+      reply(manager.join(socket, payload));
+    } catch (err) {
+      log.error(`[Socket] join-Fehler: ${err.stack || err.message}`);
+      reply({ ok: false, error: 'Interner Fehler beim Beitreten.' });
+    }
+  });
+
+  socket.on('input', (payload) => {
+    try {
+      const input = sanitizeInput(payload);
+      if (input) manager.input(socket, input);
+    } catch (err) {
+      log.error(`[Socket] input-Fehler: ${err.message}`);
+    }
+  });
+
+  socket.on('startNow', (ack) => {
+    try {
+      const ok = manager.startNow(socket);
+      if (typeof ack === 'function') ack({ ok });
+    } catch (err) {
+      log.error(`[Socket] startNow-Fehler: ${err.message}`);
+    }
+  });
+
+  socket.on('leave', () => {
+    try {
+      manager.leave(socket, 'leave');
+    } catch (err) {
+      log.error(`[Socket] leave-Fehler: ${err.message}`);
+    }
+  });
+
+  socket.on('disconnect', () => {
+    try {
+      manager.leave(socket, 'disconnect');
+    } catch (err) {
+      log.error(`[Socket] disconnect-Fehler: ${err.message}`);
+    }
+    const c = (connectionsPerIp.get(ip) || 1) - 1;
+    if (c <= 0) connectionsPerIp.delete(ip);
+    else connectionsPerIp.set(ip, c);
+  });
+});
+
+server.on('error', (err) => {
+  if (err.code === 'EADDRINUSE') {
+    log.error(`Port ${config.port} ist bereits belegt. Anderen Port wählen, z. B. "PORT=3001 npm start", oder den belegenden Prozess beenden (sudo ss -ltnp | grep :${config.port}).`);
+  } else if (err.code === 'EACCES') {
+    log.error(`Keine Berechtigung für Port ${config.port}. Ports unter 1024 benötigen Root-Rechte – nutze z. B. 3000 und einen Reverse-Proxy.`);
+  } else {
+    log.error(`Serverfehler: ${err.message}`);
+  }
+  process.exit(1);
+});
+
+server.listen(config.port, config.host, () => {
+  log.info(`${GAME_NAME} läuft auf http://${config.host}:${config.port} (max. ${config.maxPlayers} Teilnehmer pro Partie, Lobby-Wartezeit ${config.lobbyWaitSeconds}s)`);
+  if (config.host === '0.0.0.0') log.info(`Lokal: http://localhost:${config.port} – andere Geräte: http://<IP-dieses-Servers>:${config.port}`);
+});
+
+process.on('unhandledRejection', (reason) => log.error('[Prozess] Unbehandelte Promise-Ablehnung:', reason));
+process.on('uncaughtException', (err) => log.error('[Prozess] Unbehandelter Fehler:', err.stack || err.message));
+
+let shuttingDown = false;
+function shutdown(signal) {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  log.info(`${signal} empfangen – fahre herunter …`);
+  manager.stop();
+  io.close();
+  server.close(() => {
+    db.close();
+    process.exit(0);
+  });
+  setTimeout(() => {
+    db.close();
+    process.exit(0);
+  }, 3000).unref();
+}
+process.on('SIGINT', () => shutdown('SIGINT'));
+process.on('SIGTERM', () => shutdown('SIGTERM'));

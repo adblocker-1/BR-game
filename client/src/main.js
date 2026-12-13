@@ -1,0 +1,190 @@
+// Einstiegspunkt des Browser-Clients: verbindet Menüs, Netzwerk und Spielansicht.
+import './styles.css';
+import { Net } from './net.js';
+import { Input } from './input.js';
+import { Sfx } from './audio.js';
+import { Game } from './game.js';
+import { Minimap } from './minimap.js';
+import { CharacterPreview } from './preview.js';
+import { Hud, Menu, LobbyView, showScreen, renderResults, $ } from './ui.js';
+
+const net = new Net();
+const canvas = $('game');
+const input = new Input(canvas);
+const sfx = new Sfx();
+const hud = new Hud();
+const minimap = new Minimap($('minimap'));
+const game = new Game({ canvas, input, net, hud, sfx, minimap });
+
+let preview = null;
+try {
+  preview = new CharacterPreview($('preview'));
+} catch (err) {
+  console.warn('Vorschau nicht verfügbar:', err);
+}
+
+let phase = 'menu'; // menu | joining | lobby | playing | results
+let myId = null;
+let myPlace = null;
+let lastPlay = null;
+
+const menu = new Menu({
+  onPlay: (mode, values) => play(mode, values),
+  onCharacterChange: (id) => preview?.setCharacter(id),
+  onSensitivity: (v) => input.setSensitivity(v),
+});
+const lobby = new LobbyView({
+  onStartNow: () => net.startNow(),
+  onLeave: () => backToMenu(),
+});
+
+// ---------- Ablaufsteuerung ----------
+
+async function play(mode, values) {
+  if (phase === 'joining') return;
+  sfx.ensure();
+  lastPlay = { mode, values };
+  phase = 'joining';
+  menu.setBusy(true);
+  const res = await net.join({ mode, name: values.name, character: values.character, code: values.code });
+  menu.setBusy(false);
+  if (!res.ok) {
+    phase = 'menu';
+    showScreen('menu');
+    menu.error(res.error || 'Beitritt fehlgeschlagen.');
+    return;
+  }
+  myId = res.playerId;
+  myPlace = null;
+  if (!values.name) hud.toast(`Kein Name eingegeben – du spielst als „${res.name}“.`, 3500);
+  phase = 'lobby';
+  lobby.render(res.lobby, myId);
+  showScreen('lobby');
+}
+
+function backToMenu(message) {
+  if (phase !== 'menu') net.leave();
+  phase = 'menu';
+  game.stop();
+  hud.hide();
+  $('lock-overlay').classList.add('hidden');
+  showScreen('menu');
+  preview?.setRunning(true);
+  menu.error(message || '');
+  menu.loadLeaderboard();
+}
+
+function updateLockOverlay() {
+  const show = phase === 'playing' && !game.ended && !input.locked;
+  $('lock-overlay').classList.toggle('hidden', !show);
+}
+
+// ---------- Netzwerkereignisse ----------
+
+net.on('connect', () => {
+  menu.setConnection('ok', 'Mit Server verbunden ✓');
+  menu.loadLeaderboard();
+});
+net.on('connect_error', () => {
+  menu.setConnection('bad', 'Server nicht erreichbar – neuer Versuch läuft …');
+});
+net.on('disconnect', () => {
+  menu.setConnection('bad', 'Verbindung getrennt – verbinde neu …');
+  if (phase === 'lobby' || phase === 'playing' || phase === 'joining') {
+    backToMenu('Die Verbindung zum Server wurde unterbrochen. Bitte erneut beitreten.');
+  }
+});
+net.on('serverError', (e) => hud.toast(e?.error || 'Serverfehler'));
+
+net.on('lobby', (info) => {
+  if (phase === 'lobby') lobby.render(info, myId);
+});
+
+net.on('matchStart', (data) => {
+  if (phase !== 'lobby' && phase !== 'joining') return;
+  phase = 'playing';
+  myId = data.you;
+  showScreen(null);
+  preview?.setRunning(false);
+  hud.reset();
+  hud.show();
+  game.start(data);
+  const bots = data.players.filter((p) => p.bot).length;
+  if (data.mode === 'single') hud.setAiNotice(`Einzelspieler: alle ${bots} Gegner sind KI-gesteuert.`);
+  else if (data.humans <= 1) hud.setAiNotice(`Keine menschlichen Gegner verbunden – alle ${bots} Gegner sind KI.`);
+  else hud.setAiNotice(`${data.humans} Menschen · ${bots} KI-Gegner`);
+  hud.center('Absprung!', 'Gleite mit WASD zu einem Landeplatz · Shift = schneller sinken · Waffen leuchten farbig', 4500);
+  updateLockOverlay();
+});
+
+net.on('state', (common, me) => game.onState(common, me));
+
+net.on('feed', (feed) => {
+  if (phase !== 'playing') return;
+  hud.addFeed(feed, myId);
+  game.onFeed(feed);
+  if (feed.killerId === myId && feed.victimId !== myId) hud.center(`${feed.victim} eliminiert!`, `Noch ${feed.alive} übrig`, 1800);
+});
+
+net.on('eliminated', (d) => {
+  if (phase !== 'playing') return;
+  myPlace = d.place;
+  game.onEliminated();
+  const reason = d.by ? `Eliminiert von ${d.by}` : d.cause === 'zone' ? 'Die Zone hat dich erwischt' : 'Du hast die Partie verlassen';
+  hud.center(`Ausgeschieden – Platz ${d.place} von ${d.total}`, `${reason} · ${d.kills} Eliminierungen · du kannst weiter zuschauen`, 6000);
+});
+
+net.on('matchEnd', (data) => {
+  if (phase !== 'playing') return;
+  game.onMatchEnd();
+  const mine = data.standings.find((s) => s.id === myId);
+  if (mine) myPlace = mine.place;
+  const won = data.winner && data.winner.id === myId;
+  if (won) {
+    sfx.victory();
+    hud.center('SIEG!', 'Du hast als letzte Person überlebt 🌸', 3000);
+  } else {
+    hud.center(`${data.winner ? data.winner.name : 'Niemand'} gewinnt!`, '', 3000);
+  }
+  renderResults(data, myId, myPlace);
+  phase = 'results';
+  updateLockOverlay();
+  setTimeout(() => {
+    if (phase === 'results') showScreen('results');
+  }, 1800);
+});
+
+net.on('roomClosed', (d) => {
+  if (phase === 'lobby' || phase === 'playing') backToMenu(`Raum geschlossen: ${d?.reason || 'unbekannt'}`);
+});
+
+// ---------- Eingabe/Overlay ----------
+
+input.on('lockchange', () => updateLockOverlay());
+input.on('tab', (down) => {
+  if (phase === 'playing') hud.toggleScoreboard(down);
+});
+input.on('mute', () => hud.toast(sfx.toggleMute() ? 'Ton aus (M)' : 'Ton an (M)'));
+
+$('lock-overlay').addEventListener('click', async () => {
+  sfx.ensure();
+  const ok = await input.requestLock();
+  if (!ok) hud.toast('Steuerung konnte nicht aktiviert werden – bitte kurz warten und erneut klicken.');
+});
+$('btn-leave-match').addEventListener('click', (e) => {
+  e.stopPropagation();
+  backToMenu();
+});
+$('btn-spectate-menu').addEventListener('click', () => backToMenu());
+$('btn-results-menu').addEventListener('click', () => backToMenu());
+$('btn-again').addEventListener('click', () => {
+  const again = lastPlay;
+  backToMenu();
+  if (again) setTimeout(() => play(again.mode, again.values), 300);
+});
+
+menu.setConnection('', 'Verbinde mit Server …');
+showScreen('menu');
+
+// Für automatisierte Tests im Browser (z. B. Playwright) einsehbar
+window.__kumo = { game, net, input, get phase() { return phase; } };
