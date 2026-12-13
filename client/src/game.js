@@ -6,9 +6,12 @@ import { WEAPONS, WEAPON_IDS } from '../../shared/weapons.js';
 import { buildWorldMesh, buildSky } from './scene/worldMesh.js';
 import { CharacterModel } from './scene/characters.js';
 import { Effects, createZoneMesh, createLootMesh, disposeObject } from './scene/effects.js';
+import { createRenderPipeline, setupLights, QUALITY } from './scene/pipeline.js';
+import { CHARACTERS } from '../../shared/characters.js';
 
+const MENU_SEED = 99;
 const INTERP_DELAY = 0.15; // Sekunden Puffer für die Interpolation fremder Spieler
-const CAM_DIST = 4.2;
+const CAM_DIST = 3.7;
 const TWO_PI = Math.PI * 2;
 
 function lerpAngle(a, b, t) {
@@ -29,32 +32,17 @@ export class Game {
     this.active = false;
 
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.scene = new THREE.Scene();
-    this.scene.fog = new THREE.Fog('#ffd9ea', 140, 520);
-    this.camera = new THREE.PerspectiveCamera(70, 1, 0.1, 2000);
+    this.camera = new THREE.PerspectiveCamera(70, 1, 0.1, 3000);
     this.camera.rotation.order = 'YXZ';
-
-    const hemi = new THREE.HemisphereLight('#dff1ff', '#8a7a6a', 1.6);
-    this.scene.add(hemi);
-    this.sun = new THREE.DirectionalLight('#fff3e0', 2.4);
-    this.sun.castShadow = true;
-    this.sun.shadow.mapSize.set(2048, 2048);
-    const sc = this.sun.shadow.camera;
-    sc.left = -45;
-    sc.right = 45;
-    sc.top = 45;
-    sc.bottom = -45;
-    sc.near = 1;
-    sc.far = 260;
-    this.sun.shadow.bias = -0.0008;
-    this.sun.shadow.normalBias = 0.03;
-    this.scene.add(this.sun);
-    this.scene.add(this.sun.target);
-    this.scene.add(buildSky());
+    const lights = setupLights(this.scene);
+    this.sun = lights.sun;
+    this.sky = buildSky();
+    this.scene.add(this.sky);
     this.effects = new Effects(this.scene);
+    this.menu = null;
+    this.qualityName = QUALITY[localStorage.getItem('kumo.quality')] ? localStorage.getItem('kumo.quality') : 'high';
+    this.applyQuality();
 
     this.tmpV = new THREE.Vector3();
     this.tmpV2 = new THREE.Vector3();
@@ -70,22 +58,126 @@ export class Game {
   resize() {
     const w = window.innerWidth;
     const h = window.innerHeight;
-    this.renderer.setSize(w, h, false);
+    this.pipeline.setSize(w, h);
     this.camera.aspect = w / Math.max(1, h);
     this.camera.updateProjectionMatrix();
+  }
+
+  applyQuality() {
+    this.pipeline?.dispose();
+    this.pipeline = createRenderPipeline(this.renderer, this.scene, this.camera, this.qualityName);
+    this.quality = this.pipeline.quality;
+    const size = this.quality.shadows || 512;
+    this.sun.castShadow = this.quality.shadows > 0;
+    if (this.sun.shadow.mapSize.x !== size) {
+      this.sun.shadow.mapSize.set(size, size);
+      this.sun.shadow.map?.dispose();
+      this.sun.shadow.map = null;
+    }
+    this.pipeline.setSize(window.innerWidth, window.innerHeight);
+  }
+
+  setQuality(name) {
+    if (!QUALITY[name] || name === this.qualityName) return;
+    this.qualityName = name;
+    localStorage.setItem('kumo.quality', name);
+    this.applyQuality();
+    if (this.menu) {
+      const selected = this.menu.selected;
+      this.hideMenuScene();
+      this.showMenuScene(selected);
+    }
+  }
+
+  // ---------- 3D-Hintergrund des Hauptmenüs: Arena mit allen Figuren, die gewählte steht vorn ----------
+
+  showMenuScene(selectedId) {
+    if (this.active) return;
+    if (!this.menu) {
+      const world = createWorld(MENU_SEED);
+      const group = buildWorldMesh(world, { grass: this.quality.grass });
+      this.scene.add(group);
+      const models = CHARACTERS.map((c) => {
+        const model = new CharacterModel(c.id, { nameTag: false });
+        model.root.position.set(0, world.heightAt(0, -3.4), -3.4);
+        this.scene.add(model.root);
+        return { id: c.id, model, x: 0, z: -3.4 };
+      });
+      this.menu = { world, group, models, t: 0, selected: null };
+      this.camera.fov = 42;
+      this.camera.updateProjectionMatrix();
+    }
+    this.menu.selected = selectedId;
+    let k = 0;
+    for (const m of this.menu.models) {
+      if (m.id === selectedId) {
+        m.tx = 0;
+        m.tz = -5.6;
+        m.model.setWeapon(0);
+      } else {
+        const i = k++ - 2;
+        m.tx = i * 1.25 + (i >= 0 ? 0.6 : -0.6);
+        m.tz = -3.2 + Math.abs(i) * 0.35;
+        m.model.setWeapon(0);
+      }
+    }
+  }
+
+  hideMenuScene() {
+    if (!this.menu) return;
+    for (const m of this.menu.models) m.model.dispose();
+    this.disposeWorldGroup(this.menu.group);
+    this.menu = null;
+    this.camera.fov = 70;
+    this.camera.updateProjectionMatrix();
+  }
+
+  disposeWorldGroup(group) {
+    group.userData.grass?.material.uniforms.uMask.value.dispose();
+    disposeObject(group);
+  }
+
+  updateMenuScene(dt) {
+    const menu = this.menu;
+    menu.t += dt;
+    this.time += dt;
+    for (const m of menu.models) {
+      const k = Math.min(1, dt * 5);
+      const moving = Math.hypot(m.tx - m.x, m.tz - m.z);
+      m.x += (m.tx - m.x) * k;
+      m.z += (m.tz - m.z) * k;
+      m.model.root.position.set(m.x, menu.world.heightAt(m.x, m.z), m.z);
+      m.model.root.rotation.y = m.id === menu.selected ? Math.sin(menu.t * 0.5) * 0.25 : m.x * -0.08;
+      m.model.update(dt, { speed: moving > 0.15 ? 5 : 0, grounded: true, gliding: false, alive: true, pitch: 0, sprint: false });
+    }
+    const a = Math.sin(menu.t * 0.13) * 0.42;
+    const focusY = menu.world.heightAt(0, -5.6) + 1.12;
+    const dist = this.camera.aspect < 1 ? 6.4 : 4.9;
+    this.camera.position.set(Math.sin(a) * dist, focusY + 0.42, -5.6 - Math.cos(a) * dist);
+    this.camera.lookAt(0, focusY, -5.6);
+    this.sun.position.set(-60, 110, -55);
+    this.sun.target.position.set(0, 0, 0);
+    this.animateWorld(menu.group);
+    this.effects.update(dt, this.camera.position, this.time);
+    this.pipeline.render();
+  }
+
+  animateWorld(group) {
+    for (const mat of group.userData.animated) mat.uniforms.uTime.value = this.time;
+    if (group.userData.grass) group.userData.grass.material.uniforms.uCam.value.copy(this.camera.position);
   }
 
   // ---------- Partie starten/beenden ----------
 
   start(data) {
     this.cleanup();
+    this.hideMenuScene();
     this.myId = data.you;
     this.mode = data.mode;
     this.roster = data.players;
     this.world = createWorld(data.seed);
-    this.worldGroup = buildWorldMesh(this.world);
+    this.worldGroup = buildWorldMesh(this.world, { grass: this.quality.grass });
     this.scene.add(this.worldGroup);
-    this.boundary = this.worldGroup.getObjectByName('boundary');
     this.zoneMesh = createZoneMesh();
     this.scene.add(this.zoneMesh.wall);
     this.zone = data.zone;
@@ -137,7 +229,7 @@ export class Game {
   cleanup() {
     if (this.players) for (const p of this.players.values()) p.model.dispose();
     if (this.loot) for (const l of this.loot.values()) disposeObject(l.mesh);
-    if (this.worldGroup) disposeObject(this.worldGroup);
+    if (this.worldGroup) this.disposeWorldGroup(this.worldGroup);
     if (this.zoneMesh) this.zoneMesh.wall.removeFromParent();
     this.effects.clear();
     this.players = null;
@@ -230,7 +322,10 @@ export class Game {
     if (f.k === 't') {
       const p = this.players.get(f.s);
       const to = this.tmpV2.set(f.b[0], f.b[1], f.b[2]).clone();
-      if (f.h === 2) this.effects.impact(to, '#fff2b0', 4);
+      if (f.h === 2) {
+        this.effects.impact(to, '#fff2b0', 3);
+        this.effects.star(to, '#fff6c8', 0.5);
+      }
       if (f.s === this.myId || !p) return; // eigene Schüsse wurden bereits lokal dargestellt
       const from = p.model.muzzleWorldPosition(new THREE.Vector3());
       const id = WEAPON_IDS[f.w];
@@ -250,7 +345,9 @@ export class Game {
       const v = this.players.get(f.v);
       if (v) {
         v.model.flashHit();
-        this.effects.impact(this.tmpV.copy(v.pos).add(new THREE.Vector3(0, 1.2, 0)), '#ff5c8a', 5);
+        const hitPos = this.tmpV.copy(v.pos).add(new THREE.Vector3(0, f.hs ? 1.7 : 1.2, 0));
+        this.effects.star(hitPos, f.hs ? '#ffe27a' : '#ffffff', f.hs ? 1.6 : 1.15);
+        this.effects.impact(hitPos, '#ff7aa8', 4);
       }
       if (f.v === this.myId) {
         this.hud.damageFlash();
@@ -360,7 +457,10 @@ export class Game {
     requestAnimationFrame((t) => this.frame(t));
     const dt = Math.min(0.25, (now - this.last) / 1000);
     this.last = now;
-    if (!this.active || !this.world) return;
+    if (!this.active || !this.world) {
+      if (this.menu) this.updateMenuScene(dt);
+      return;
+    }
     this.time += dt;
 
     this.inputAcc = Math.min(this.inputAcc + dt, 0.25);
@@ -374,7 +474,7 @@ export class Game {
     this.updateCamera(dt);
     this.updateWorldFx(dt);
     this.updateHud();
-    this.renderer.render(this.scene, this.camera);
+    this.pipeline.render();
   }
 
   interpolated(id, renderT) {
@@ -499,13 +599,14 @@ export class Game {
 
   updateWorldFx(dt) {
     this.effects.update(dt, this.camera.position, this.time);
-    if (this.boundary?.userData.material) this.boundary.userData.material.uniforms.uTime.value = this.time;
+    this.animateWorld(this.worldGroup);
     if (this.zone && this.zoneMesh) {
       const w = this.zoneMesh.wall;
       w.visible = this.zone.r > 0.3;
       w.position.set(this.zone.cx, 40, this.zone.cz);
       w.scale.set(Math.max(0.3, this.zone.r), 1, Math.max(0.3, this.zone.r));
       this.zoneMesh.material.uniforms.uTime.value = this.time;
+      this.zoneMesh.material.uniforms.uRadius.value = Math.max(1, this.zone.r);
     }
     for (const l of this.loot.values()) {
       const u = l.mesh.userData;
@@ -525,6 +626,7 @@ export class Game {
       this.lastHp = me.hp;
       hud.setOutside(!!me.out && this.myAlive, this.zone?.dps ?? 0);
     }
+    hud.setSpeedLines(this.myAlive && !!this.local && (this.local.sprinting || this.local.gliding));
     hud.setZone(this.zone);
     hud.setAlive(this.aliveCount, this.total, selfP ? selfP.kills : 0);
 

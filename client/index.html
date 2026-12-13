@@ -10,28 +10,24 @@
   <body>
     <canvas id="game" tabindex="-1"></canvas>
 
-    <!-- Hauptmenü -->
+    <!-- Hauptmenü (die 3D-Szene mit den Figuren läuft im Hintergrund) -->
     <section id="menu" class="screen">
-      <div class="menu-wrap">
-        <header class="brand">
-          <h1>Kumo <span>Royale</span></h1>
-          <p>Anime-Battle-Royale · bis zu 12 Teilnehmer · Einzel- und Mehrspieler</p>
-        </header>
-        <div class="menu-grid">
-          <div class="panel">
-            <h2>Deine Figur</h2>
-            <label class="field">
-              <span>Spielername</span>
-              <input id="name-input" type="text" maxlength="16" placeholder="z. B. Akira (leer = automatisch)" autocomplete="off" />
-            </label>
-            <div class="char-area">
-              <canvas id="preview" width="260" height="320"></canvas>
-              <div>
-                <div id="char-list" class="char-list"></div>
-                <p id="char-desc" class="char-desc"></p>
-              </div>
-            </div>
-          </div>
+      <header class="brand">
+        <h1>Kumo <span>Royale</span></h1>
+        <p>Anime-Battle-Royale · bis zu 12 Teilnehmer · Einzel- und Mehrspieler</p>
+      </header>
+      <div class="menu-grid">
+        <div class="panel menu-left">
+          <h2>Deine Figur</h2>
+          <label class="field">
+            <span>Spielername</span>
+            <input id="name-input" type="text" maxlength="16" placeholder="z. B. Akira (leer = automatisch)" autocomplete="off" />
+          </label>
+          <div id="char-list" class="char-list"></div>
+          <p id="char-desc" class="char-desc"></p>
+        </div>
+        <div class="menu-center" aria-hidden="true"></div>
+        <div class="menu-right">
           <div class="panel">
             <h2>Spielen</h2>
             <button id="btn-single" class="big-btn primary">Einzelspieler <small>gegen 11 KI-Gegner</small></button>
@@ -40,19 +36,27 @@
               <span>Raumcode (optional, nur Mehrspieler)</span>
               <input id="code-input" type="text" maxlength="8" placeholder="z. B. SAKURA1 – gleicher Code = gleicher Raum" autocomplete="off" />
             </label>
+            <p id="menu-error" class="error" role="alert"></p>
             <label class="field inline">
-              <span>Mausempfindlichkeit</span>
+              <span>Maus</span>
               <input id="sens-input" type="range" min="0.3" max="2.5" step="0.1" />
               <output id="sens-out"></output>
             </label>
-            <p id="menu-error" class="error" role="alert"></p>
+            <label class="field inline">
+              <span>Grafik</span>
+              <select id="quality-input">
+                <option value="high">Hoch (Gras, Bloom, Schatten)</option>
+                <option value="medium">Mittel</option>
+                <option value="low">Niedrig (für schwache Rechner)</option>
+              </select>
+            </label>
             <details class="controls">
               <summary>Steuerung</summary>
               <ul>
                 <li><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> bewegen · <kbd>Shift</kbd> sprinten · <kbd>Leertaste</kbd> springen</li>
                 <li><kbd>Maus</kbd> umsehen · <kbd>Linksklick</kbd> angreifen/schießen</li>
                 <li><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> / Mausrad Waffe wechseln · <kbd>E</kbd> Waffe aufnehmen/tauschen</li>
-                <li><kbd>Tab</kbd> Rangliste der Partie · <kbd>M</kbd> Ton an/aus · <kbd>Esc</kbd> Maus freigeben</li>
+                <li><kbd>Tab</kbd> Teilnehmerübersicht · <kbd>M</kbd> Ton an/aus · <kbd>Esc</kbd> Maus freigeben</li>
                 <li>Munition, Medikits und Schilde werden beim Darüberlaufen automatisch aufgenommen.</li>
               </ul>
             </details>
@@ -106,6 +110,7 @@
       <div class="hud-br">
         <div id="slots" class="slots"></div>
       </div>
+      <div id="speedlines"></div>
       <div id="damage-vignette"></div>
       <div id="zone-vignette"></div>
       <div id="dmg-numbers"></div>

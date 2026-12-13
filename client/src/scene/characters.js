@@ -1,180 +1,662 @@
-// Prozedurale, anime-inspirierte Spielfiguren (erwachsene Proportionen, nicht sexualisiert).
+// Prozedurale Anime-Figuren: geformter Kopf mit spitzem Kinn, gezeichnetes Gesicht (große Augen, Glanzlichter),
+// Haare aus einzelnen, spitz zulaufenden Strähnen, Kleidung mit Kragen/Mantel/Kapuze und Accessoires.
+// Alle Figuren sind Erwachsene in alltagstauglicher, nicht sexualisierter Kleidung.
 import * as THREE from 'three';
-import { mesh, addOutline, toon, canvasTexture } from './toon.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { mesh, addOutline, toon, canvasTexture, lighten, darken } from './toon.js';
 import { createWeaponMesh } from './weapons.js';
 import { getCharacter } from '../../../shared/characters.js';
 import { WEAPON_IDS } from '../../../shared/weapons.js';
 
-const eyeTextureCache = new Map();
+const HEAD_R = 0.128;
+const RIM = 0.28;
+const LINE = 0.0058; // Umrissstärke der Figuren
+const HEAD_SCALE = 1.17; // etwas größerer Kopf (Anime-Proportionen)
 
-function eyeTexture(irisColor, feminine, mirrored) {
-  const key = `${irisColor}|${feminine}|${mirrored}`;
-  if (eyeTextureCache.has(key)) return eyeTextureCache.get(key);
-  const tex = canvasTexture(128, 128, (ctx, w, h) => {
-    ctx.clearRect(0, 0, w, h);
-    if (mirrored) {
-      ctx.translate(w, 0);
-      ctx.scale(-1, 1);
+// ---------- Kopf ----------
+
+function shapeHead(geo, r) {
+  const p = geo.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    let x = p.getX(i);
+    let y = p.getY(i);
+    let z = p.getZ(i);
+    if (y < 0) {
+      const t = Math.min(1, -y / r);
+      x *= 1 - 0.44 * t * t; // schmaler Kiefer
+      z *= z < 0 ? 1 - 0.16 * t * t : 1 - 0.34 * t * t;
+      y *= 1 + 0.3 * t; // Kinn nach unten ziehen
+    } else {
+      y *= 1.05;
     }
-    // Augenweiß
-    ctx.fillStyle = '#ffffff';
+    if (z < 0) z *= 0.94; // Gesicht leicht abflachen
+    p.setXYZ(i, x, y, z);
+  }
+  geo.computeVertexNormals();
+  return geo;
+}
+
+let headGeoCache = null;
+let faceGeoCache = null;
+
+function headGeometry() {
+  if (!headGeoCache) headGeoCache = shapeHead(new THREE.SphereGeometry(HEAD_R, 36, 28), HEAD_R);
+  return headGeoCache;
+}
+
+// Vorderseite des Kopfes als eigenes Netz mit planar projizierten UVs für das gezeichnete Gesicht
+const FACE_W = 0.28;
+const FACE_H = 0.3;
+const FACE_TOP = 0.12;
+
+function faceGeometry() {
+  if (faceGeoCache) return faceGeoCache;
+  const src = headGeometry().toNonIndexed();
+  const p = src.attributes.position;
+  const n = src.attributes.normal;
+  const pos = [];
+  const uv = [];
+  for (let i = 0; i < p.count; i += 3) {
+    let front = true;
+    for (let k = 0; k < 3; k++) if (p.getZ(i + k) > -0.03) front = false;
+    if (!front) continue;
+    for (let k = 0; k < 3; k++) {
+      const x = p.getX(i + k) + n.getX(i + k) * 0.0012;
+      const y = p.getY(i + k) + n.getY(i + k) * 0.0012;
+      const z = p.getZ(i + k) + n.getZ(i + k) * 0.0012;
+      pos.push(x, y, z);
+      uv.push(0.5 - x / FACE_W, 1 - (FACE_TOP - y) / FACE_H);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  faceGeoCache = g;
+  return g;
+}
+
+const faceTextureCache = new Map();
+const FW = 512;
+const FH = Math.round((512 * FACE_H) / FACE_W);
+const px = (x) => (0.5 + x / FACE_W) * FW; // Kopfkoordinate -> Leinwand (gespiegelt wie beim Betrachten von vorn)
+const py = (y) => ((FACE_TOP - y) / FACE_H) * FH;
+
+function drawEye(ctx, cx, cy, w, h, color, fem, mirror) {
+  ctx.save();
+  ctx.translate(cx, cy);
+  if (mirror) ctx.scale(-1, 1);
+  if (!fem) ctx.rotate(0.07);
+  const dark = darken(color, 0.72);
+  const light = lighten(color, 0.55);
+
+  // Augenweiß mit Lidschatten
+  ctx.save();
+  ctx.beginPath();
+  ctx.ellipse(0, 0, w * 0.5, h * 0.5, 0, 0, Math.PI * 2);
+  ctx.clip();
+  const white = ctx.createLinearGradient(0, -h * 0.5, 0, h * 0.5);
+  white.addColorStop(0, '#b9c3e6');
+  white.addColorStop(0.35, '#ffffff');
+  white.addColorStop(1, '#ffffff');
+  ctx.fillStyle = white;
+  ctx.fillRect(-w, -h, w * 2, h * 2);
+
+  // Iris mit Verlauf (oben dunkel, unten leuchtend)
+  const irx = w * 0.36;
+  const iry = h * 0.5;
+  const g = ctx.createLinearGradient(0, -iry, 0, iry);
+  g.addColorStop(0, dark);
+  g.addColorStop(0.45, color);
+  g.addColorStop(1, light);
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.ellipse(w * 0.02, h * 0.04, irx, iry, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.lineWidth = 5;
+  ctx.strokeStyle = dark;
+  ctx.stroke();
+  // Pupille
+  ctx.fillStyle = darken(color, 0.9);
+  ctx.beginPath();
+  ctx.ellipse(w * 0.02, h * 0.02, irx * 0.42, iry * 0.46, 0, 0, Math.PI * 2);
+  ctx.fill();
+  // Leuchtender Halbmond unten in der Iris
+  ctx.strokeStyle = lighten(color, 0.8);
+  ctx.lineWidth = 6;
+  ctx.beginPath();
+  ctx.ellipse(w * 0.02, h * 0.06, irx * 0.68, iry * 0.72, 0, Math.PI * 0.2, Math.PI * 0.8);
+  ctx.stroke();
+  // Glanzlichter
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  ctx.ellipse(-w * 0.13, -h * 0.2, w * 0.12, h * 0.13, -0.5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.ellipse(w * 0.17, h * 0.24, w * 0.055, h * 0.06, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  // Oberes Lid: kräftige, geschwungene Linie mit Schwung am äußeren Rand (links = außen)
+  ctx.strokeStyle = '#1c1228';
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.lineWidth = fem ? 13 : 11;
+  ctx.beginPath();
+  ctx.moveTo(-w * 0.58, h * 0.02);
+  ctx.bezierCurveTo(-w * 0.5, -h * 0.62, w * 0.3, -h * 0.68, w * 0.52, -h * 0.12);
+  ctx.stroke();
+  if (fem) {
+    ctx.lineWidth = 7;
     ctx.beginPath();
-    ctx.ellipse(64, 70, 42, 50, 0, 0, Math.PI * 2);
-    ctx.fill();
-    // Iris mit Verlauf
-    const grad = ctx.createLinearGradient(0, 30, 0, 120);
-    grad.addColorStop(0, '#1b1530');
-    grad.addColorStop(0.45, irisColor);
-    grad.addColorStop(1, '#ffffff');
-    ctx.fillStyle = grad;
-    ctx.beginPath();
-    ctx.ellipse(66, 76, 30, 42, 0, 0, Math.PI * 2);
-    ctx.fill();
-    // Pupille
-    ctx.fillStyle = '#120c1e';
-    ctx.beginPath();
-    ctx.ellipse(66, 74, 13, 20, 0, 0, Math.PI * 2);
-    ctx.fill();
-    // Glanzlichter
-    ctx.fillStyle = '#ffffff';
-    ctx.beginPath();
-    ctx.ellipse(52, 56, 10, 13, -0.4, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.beginPath();
-    ctx.ellipse(80, 98, 5, 6, 0, 0, Math.PI * 2);
-    ctx.fill();
-    // Oberlid / Wimpernlinie
-    ctx.strokeStyle = '#1b1226';
-    ctx.lineCap = 'round';
-    ctx.lineWidth = feminine ? 13 : 10;
-    ctx.beginPath();
-    ctx.ellipse(64, 72, 46, 52, 0, Math.PI * 1.08, Math.PI * 1.92);
+    ctx.moveTo(-w * 0.56, -h * 0.02);
+    ctx.lineTo(-w * 0.76, -h * 0.3);
+    ctx.moveTo(-w * 0.46, -h * 0.3);
+    ctx.lineTo(-w * 0.62, -h * 0.52);
     ctx.stroke();
-    if (feminine) {
-      ctx.lineWidth = 6;
+  }
+  // Lidfalte
+  ctx.globalAlpha = 0.45;
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.moveTo(-w * 0.42, -h * 0.66);
+  ctx.quadraticCurveTo(0, -h * 0.9, w * 0.42, -h * 0.56);
+  ctx.stroke();
+  // Unteres Lid
+  ctx.globalAlpha = 0.8;
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.moveTo(-w * 0.42, h * 0.44);
+  ctx.quadraticCurveTo(-w * 0.1, h * 0.56, w * 0.22, h * 0.5);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function faceTexture(def) {
+  if (faceTextureCache.has(def.id)) return faceTextureCache.get(def.id);
+  const fem = def.gender === 'f';
+  const c = def.colors;
+  const tex = canvasTexture(FW, FH, (ctx) => {
+    ctx.clearRect(0, 0, FW, FH);
+    const eyeY = py(-0.014);
+    const ex = 0.05;
+    const ew = fem ? 112 : 102;
+    const eh = fem ? 124 : 96;
+    // Wangenröte
+    for (const s of [-1, 1]) {
+      const bx = px(s * 0.066);
+      const by = py(-0.07);
+      const blush = ctx.createRadialGradient(bx, by, 0, bx, by, 46);
+      blush.addColorStop(0, 'rgba(255,120,140,0.36)');
+      blush.addColorStop(1, 'rgba(255,120,140,0)');
+      ctx.fillStyle = blush;
+      ctx.fillRect(bx - 50, by - 50, 100, 100);
+    }
+    drawEye(ctx, px(-ex), eyeY, ew, eh, c.eyes, fem, false);
+    drawEye(ctx, px(ex), eyeY, ew, eh, c.eyes, fem, true);
+    // Augenbrauen
+    ctx.strokeStyle = darken(c.hair, 0.35);
+    ctx.lineCap = 'round';
+    ctx.lineWidth = fem ? 6 : 9;
+    for (const s of [-1, 1]) {
+      const bx = px(s * ex);
+      const by = eyeY - eh * 0.86;
       ctx.beginPath();
-      ctx.moveTo(108, 50);
-      ctx.lineTo(122, 38);
+      if (fem) {
+        ctx.moveTo(bx - s * 44, by + 6);
+        ctx.quadraticCurveTo(bx, by - 14, bx + s * 40, by + 2);
+      } else {
+        ctx.moveTo(bx - s * 46, by - 8);
+        ctx.quadraticCurveTo(bx, by - 6, bx + s * 40, by + 12);
+      }
       ctx.stroke();
     }
+    // Nase (nur angedeutet)
+    ctx.strokeStyle = 'rgba(150,80,70,0.55)';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(px(0) - 3, py(-0.07));
+    ctx.lineTo(px(0) + 4, py(-0.078));
+    ctx.stroke();
+    // Mund (leichtes Lächeln)
+    ctx.strokeStyle = '#8a3344';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    const my = py(-0.108);
+    ctx.moveTo(px(0) - (fem ? 20 : 24), my - 2);
+    ctx.quadraticCurveTo(px(0), my + (fem ? 12 : 8), px(0) + (fem ? 20 : 24), my - 2);
+    ctx.stroke();
   });
-  eyeTextureCache.set(key, tex);
+  faceTextureCache.set(def.id, tex);
   return tex;
 }
 
+// ---------- Haare ----------
+
+const ORIGIN = new THREE.Vector3();
+
+/**
+ * Eine spitz zulaufende, abgeflachte Haarsträhne entlang einer Kurve (typische Anime-Strähne).
+ */
+function lockGeometry(points, r0, { flat = 0.5, radial = 7, seg = 10, pow = 0.75, root = 0.55, center = ORIGIN } = {}) {
+  const curve = new THREE.CatmullRomCurve3(points.map((p) => new THREE.Vector3(p[0], p[1], p[2])), false, 'catmullrom', 0.5);
+  const pos = [];
+  const idx = [];
+  const P = new THREE.Vector3();
+  const T = new THREE.Vector3();
+  const O = new THREE.Vector3();
+  const S = new THREE.Vector3();
+  for (let i = 0; i <= seg; i++) {
+    const t = i / seg;
+    curve.getPointAt(t, P);
+    curve.getTangentAt(t, T);
+    O.copy(P).sub(center);
+    O.addScaledVector(T, -O.dot(T));
+    if (O.lengthSq() < 1e-8) O.set(0, 0, 1).addScaledVector(T, -T.z);
+    O.normalize();
+    S.crossVectors(T, O).normalize();
+    const swell = root + (1 - root) * Math.sin(Math.min(1, t * 3) * Math.PI * 0.5);
+    const r = r0 * swell * (1 - t) ** pow + 0.0004;
+    for (let j = 0; j < radial; j++) {
+      const a = (j / radial) * Math.PI * 2;
+      const cs = Math.cos(a) * r;
+      const sn = Math.sin(a) * r * flat;
+      pos.push(P.x + S.x * cs + O.x * sn, P.y + S.y * cs + O.y * sn, P.z + S.z * cs + O.z * sn);
+    }
+  }
+  for (let i = 0; i < seg; i++) {
+    for (let j = 0; j < radial; j++) {
+      const a = i * radial + j;
+      const b = i * radial + ((j + 1) % radial);
+      idx.push(a, a + radial, b, b, a + radial, b + radial);
+    }
+  }
+  // Wurzel schließen
+  const rootIndex = pos.length / 3;
+  curve.getPointAt(0, P);
+  pos.push(P.x, P.y, P.z);
+  for (let j = 0; j < radial; j++) idx.push(rootIndex, j, (j + 1) % radial);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}
+
+// Haarkappe: etwas größere Kopfform, Gesicht und (je nach Frisur) Nacken ausgespart
+function capGeometry(napeY = -0.07, hairline = 0.074, radius = 0.144) {
+  const src = shapeHead(new THREE.SphereGeometry(radius, 28, 22), radius).toNonIndexed();
+  const p = src.attributes.position;
+  const pos = [];
+  for (let i = 0; i < p.count; i += 3) {
+    let cx = 0;
+    let cy = 0;
+    let cz = 0;
+    for (let k = 0; k < 3; k++) {
+      cx += p.getX(i + k) / 3;
+      cy += p.getY(i + k) / 3;
+      cz += p.getZ(i + k) / 3;
+    }
+    const sideCut = hairline - Math.max(0, Math.abs(cx) - 0.07) * 2.2; // an den Schläfen tiefer
+    if (cz < -0.03 && cy < sideCut) continue;
+    if (cy < napeY) continue;
+    for (let k = 0; k < 3; k++) pos.push(p.getX(i + k), p.getY(i + k), p.getZ(i + k));
+  }
+  let g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.computeVertexNormals();
+  // Für das Zusammenfügen mit den Strähnen indizieren
+  const count = pos.length / 3;
+  g.setIndex([...Array(count).keys()]);
+  // weiche Normalen: Richtung vom Kopfzentrum
+  const n = g.attributes.normal;
+  for (let i = 0; i < count; i++) {
+    const v = new THREE.Vector3(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]).normalize();
+    n.setXYZ(i, v.x, v.y, v.z);
+  }
+  return g;
+}
+
+function frontZ(x, y, R = 0.154) {
+  return -Math.sqrt(Math.max(1e-4, R * R - x * x - y * y * 0.8));
+}
+
+// Ponysträhne: vom Scheitel über die Stirn nach unten bis yEnd
+function bang(x0, xEnd, yEnd, r, opts = {}) {
+  const xm = (x0 + xEnd) / 2;
+  return lockGeometry([
+    [x0 * 0.45, 0.138, 0.0],
+    [x0 * 0.9, 0.124, frontZ(x0 * 0.9, 0.124) + 0.012],
+    [xm, 0.075, frontZ(xm, 0.075)],
+    [xEnd, yEnd, frontZ(xEnd, yEnd) - 0.004],
+  ], r * 1.28, { flat: 0.46, ...opts });
+}
+
+// Seitensträhne vor dem Ohr
+function sideLock(s, yEnd, r, opts = {}) {
+  return lockGeometry([
+    [s * 0.085, 0.112, -0.075],
+    [s * 0.128, 0.03, -0.088],
+    [s * 0.124, -0.07, -0.086],
+    [s * (yEnd < -0.2 ? 0.092 : 0.11), yEnd, -0.082 + (opts.curl || 0)],
+  ], r * 1.25, { flat: 0.5, ...opts });
+}
+
+// Hintere Strähne vom Scheitel den Rücken hinab
+function backLock(x, yEnd, r, opts = {}) {
+  const pts = [
+    [x * 0.3, 0.135, 0.04],
+    [x * 0.9, 0.05, frontZ(x, 0.05) * -1],
+    [x * 1.05, -0.08, 0.136],
+  ];
+  if (yEnd < -0.2) pts.push([x * 1.05, -0.22, 0.15]);
+  if (yEnd < -0.42) pts.push([x * 1.0, -0.4, 0.168]);
+  pts.push([x * (opts.spread ?? 0.95), yEnd, (yEnd < -0.2 ? 0.16 : 0.12) + (opts.out || 0)]);
+  return lockGeometry(pts, r, { flat: 0.5, seg: 14, ...opts });
+}
+
+// Stachel in Richtung d (vom Kopf weg)
+function spike(dx, dy, dz, len, r, sweep = [0, 0, 0]) {
+  const d = new THREE.Vector3(dx, dy, dz).normalize();
+  return lockGeometry([
+    [d.x * 0.095, d.y * 0.1, d.z * 0.095],
+    [d.x * 0.15, d.y * 0.16, d.z * 0.15],
+    [d.x * (0.15 + len * 0.5) + sweep[0] * 0.5, d.y * (0.16 + len * 0.5) + sweep[1] * 0.5, d.z * (0.15 + len * 0.5) + sweep[2] * 0.5],
+    [d.x * (0.15 + len) + sweep[0], d.y * (0.16 + len) + sweep[1], d.z * (0.15 + len) + sweep[2]],
+  ], r, { flat: 0.7, pow: 0.9 });
+}
+
+const HAIR = {
+  spiky() {
+    const g = [capGeometry(-0.085)];
+    // wilde Stacheln nach oben/hinten
+    const dirs = [
+      [0, 1, -0.25, 0.13], [-0.5, 1, -0.1, 0.12], [0.5, 1, -0.1, 0.12], [-0.85, 0.75, 0.15, 0.12], [0.85, 0.75, 0.15, 0.12],
+      [0, 1, 0.55, 0.13], [-0.55, 0.8, 0.7, 0.12], [0.55, 0.8, 0.7, 0.12], [0, 0.45, 1, 0.12], [-0.8, 0.3, 0.75, 0.1], [0.8, 0.3, 0.75, 0.1],
+      [-0.4, 0.05, 1, 0.09], [0.4, 0.05, 1, 0.09], [-1, 0.35, 0.1, 0.08], [1, 0.35, 0.1, 0.08],
+    ];
+    for (const [x, y, z, len] of dirs) g.push(spike(x, y, z, len, 0.05, [0, 0.02, 0.03]));
+    // zackiger Pony
+    g.push(bang(-0.09, -0.105, 0.0, 0.036), bang(-0.05, -0.062, 0.028, 0.038), bang(0.0, -0.012, 0.012, 0.04), bang(0.05, 0.055, 0.03, 0.038), bang(0.09, 0.108, -0.004, 0.036));
+    g.push(sideLock(-1, -0.06, 0.03), sideLock(1, -0.06, 0.03));
+    return { static: g };
+  },
+  swept() {
+    const g = [capGeometry(-0.1)];
+    // nach hinten gekämmte Strähnen
+    for (let i = -3; i <= 3; i++) {
+      const x = i * 0.034;
+      g.push(lockGeometry([
+        [x * 0.9, 0.085, -0.115],
+        [x, 0.15, -0.04],
+        [x * 1.1, 0.135, 0.09],
+        [x * 1.2, 0.05 - Math.abs(i) * 0.012, 0.2],
+      ], 0.036, { flat: 0.6 }));
+    }
+    // langer, schräg fallender Pony über einem Auge
+    g.push(bang(0.03, -0.07, -0.035, 0.042), bang(0.06, -0.02, 0.01, 0.036), bang(0.085, 0.085, 0.015, 0.032), bang(-0.08, -0.108, -0.02, 0.03));
+    g.push(sideLock(-1, -0.13, 0.03), sideLock(1, -0.12, 0.03));
+    for (const x of [-0.08, -0.04, 0, 0.04, 0.08]) g.push(backLock(x, -0.17, 0.034));
+    return { static: g };
+  },
+  short() {
+    const g = [capGeometry(-0.06)];
+    const dirs = [
+      [0, 1, -0.5, 0.05], [-0.45, 1, -0.35, 0.05], [0.45, 1, -0.35, 0.05], [0, 1, 0.2, 0.055], [-0.6, 0.9, 0.1, 0.05], [0.6, 0.9, 0.1, 0.05],
+      [-0.35, 0.8, 0.7, 0.045], [0.35, 0.8, 0.7, 0.045], [0, 0.6, 1, 0.04], [-0.9, 0.5, 0.2, 0.035], [0.9, 0.5, 0.2, 0.035],
+    ];
+    for (const [x, y, z, len] of dirs) g.push(spike(x, y, z, len, 0.045, [0, 0.0, -0.02]));
+    g.push(bang(-0.07, -0.09, 0.05, 0.03), bang(-0.03, -0.04, 0.058, 0.032), bang(0.02, 0.02, 0.052, 0.032), bang(0.065, 0.085, 0.05, 0.03));
+    return { static: g };
+  },
+  ponytail() {
+    const g = [capGeometry(-0.075)];
+    g.push(bang(-0.1, -0.112, -0.005, 0.03), bang(-0.065, -0.07, 0.018, 0.034), bang(-0.025, -0.02, 0.028, 0.036), bang(0.02, 0.03, 0.022, 0.036), bang(0.06, 0.075, 0.014, 0.034), bang(0.098, 0.113, -0.008, 0.03));
+    g.push(sideLock(-1, -0.25, 0.026, { seg: 12 }), sideLock(1, -0.25, 0.026, { seg: 12 }));
+    // Pferdeschwanz als eigene, schwingende Gruppe (Ursprung am Haarband)
+    const tail = [];
+    for (const [ox, len, out] of [[0, 0.56, 0.2], [-0.035, 0.5, 0.17], [0.035, 0.5, 0.17], [-0.018, 0.42, 0.12], [0.018, 0.45, 0.24]]) {
+      tail.push(lockGeometry([
+        [ox * 0.3, 0.0, 0.0],
+        [ox, 0.03, 0.07],
+        [ox * 1.4, -len * 0.4, out * 0.8],
+        [ox * 1.2, -len * 0.8, out],
+        [ox, -len, out * 0.85],
+      ], 0.048, { flat: 0.75, seg: 14, center: new THREE.Vector3(0, -0.2, -0.1) }));
+    }
+    return { static: g, sway: [{ geos: tail, pivot: [0, 0.085, 0.125], amp: 0.5 }], ribbon: [0, 0.085, 0.13] };
+  },
+  bob() {
+    const g = [capGeometry(-0.13, 0.074, 0.146)];
+    // rundum fallende Strähnen bis zur Kinnlinie, Spitzen leicht nach innen
+    for (let i = 0; i < 13; i++) {
+      const a = (i / 12) * Math.PI * 1.36 - Math.PI * 0.68; // hinten herum
+      const x = Math.sin(a) * 0.126;
+      const z = Math.cos(a) * 0.126;
+      g.push(lockGeometry([
+        [x * 0.35, 0.125, z * 0.35],
+        [x * 1.08, 0.04, z * 1.08],
+        [x * 1.2, -0.07, z * 1.16],
+        [x * 1.02, -0.155, z * 0.98],
+      ], 0.056, { flat: 0.55 }));
+    }
+    g.push(sideLock(-1, -0.15, 0.034, { curl: -0.012 }), sideLock(1, -0.15, 0.034, { curl: -0.012 }));
+    // gerader Pony
+    for (let i = -3; i <= 3; i++) g.push(bang(i * 0.03, i * 0.035, 0.022 - Math.abs(i) * 0.004, 0.033));
+    return { static: g, clips: true };
+  },
+  long() {
+    const g = [capGeometry(-0.1)];
+    for (let i = -3; i <= 3; i++) g.push(bang(i * 0.03, i * 0.034, 0.02 - Math.abs(i) * 0.003, 0.033));
+    // lange Seitensträhnen (Hime-Schnitt) bis auf die Brust
+    g.push(sideLock(-1, -0.36, 0.034, { seg: 14 }), sideLock(1, -0.36, 0.034, { seg: 14 }));
+    const back = [];
+    for (const [x, len] of [[-0.105, 0.56], [-0.07, 0.64], [-0.035, 0.7], [0, 0.72], [0.035, 0.7], [0.07, 0.64], [0.105, 0.56]]) {
+      back.push(lockGeometry([
+        [x * 0.5, 0.02, -0.02],
+        [x, -0.06, 0.03],
+        [x * 1.08, -len * 0.5, 0.06],
+        [x * 1.02, -len, 0.045],
+      ], 0.05, { flat: 0.6, seg: 14, center: new THREE.Vector3(0, -0.3, -0.25) }));
+    }
+    for (const x of [-0.08, -0.04, 0, 0.04, 0.08]) g.push(backLock(x, -0.1, 0.04));
+    return { static: g, sway: [{ geos: back, pivot: [0, 0.03, 0.105], amp: 0.28 }], star: true };
+  },
+};
+
+// ---------- Körperteile ----------
+
+function lathe(profile, segments = 20, phiStart = 0, phiLength = Math.PI * 2) {
+  return new THREE.LatheGeometry(profile.map(([r, y]) => new THREE.Vector2(r, y)), segments, phiStart, phiLength);
+}
+
 function capsule(r, len) {
-  return new THREE.CapsuleGeometry(r, len, 4, 10);
+  return new THREE.CapsuleGeometry(r, len, 6, 14);
+}
+
+// Gliedmaße: oben am Ursprung, nach unten (−Y) verjüngt, mit runden Enden – ergibt fließende Übergänge an Gelenken
+function limb(rTop, rBottom, length) {
+  const g = new THREE.CapsuleGeometry(rTop, length - rTop * 2, 8, 16);
+  const p = g.attributes.position;
+  const half = length / 2;
+  for (let i = 0; i < p.count; i++) {
+    const y = p.getY(i);
+    const t = Math.min(1, Math.max(0, (half - y) / length));
+    const k = 1 + (rBottom / rTop - 1) * t;
+    p.setXYZ(i, p.getX(i) * k, y - half, p.getZ(i) * k);
+  }
+  g.computeVertexNormals();
+  return g;
 }
 
 /**
- * Eine Spielfigur mit Gelenken (Hüfte, Knie, Schulter, Ellbogen, Kopf) und einfacher prozeduraler Animation.
+ * Eine Spielfigur mit Gelenken (Hüfte, Knie, Schulter, Ellbogen, Kopf) und prozeduraler Animation.
  */
 export class CharacterModel {
   constructor(characterId, { name = '', isBot = false, nameTag = true } = {}) {
     this.def = getCharacter(characterId);
     const c = this.def.colors;
     const fem = this.def.gender === 'f';
+    const outfit = this.def.outfit;
+    const C = (color, extra = {}) => toon(color, { rim: RIM, ...extra });
+    const part = (geo, color, outline = LINE) => mesh(geo, color && color.isMaterial ? color : C(color), { outline });
+
     this.root = new THREE.Group();
     this.body = new THREE.Group();
     this.root.add(this.body);
-    const scale = fem ? 0.97 : 1.0;
-    this.body.scale.setScalar(scale);
+    this.body.scale.setScalar(fem ? 0.965 : 1.0);
+    this.sway = [];
+
+    const boots = outfit === 'coat';
+    const topDark = darken(c.top, 0.25);
 
     // ---------- Beine ----------
     this.legs = [];
+    const thighR = fem ? 0.064 : 0.068;
     for (const side of [-1, 1]) {
       const hip = new THREE.Group();
-      hip.position.set(side * 0.11, 0.92, 0);
-      const thigh = mesh(capsule(0.085, 0.3), c.pants);
-      thigh.position.y = -0.22;
-      hip.add(thigh);
+      hip.position.set(side * 0.072, 0.97, 0);
+      hip.add(part(limb(thighR, 0.05, 0.5), c.pants));
       const knee = new THREE.Group();
-      knee.position.y = -0.45;
+      knee.position.y = -0.47;
       hip.add(knee);
-      const shin = mesh(capsule(0.075, 0.3), c.pants);
-      shin.position.y = -0.2;
-      knee.add(shin);
-      const shoe = mesh(new THREE.BoxGeometry(0.13, 0.09, 0.26), c.shoes);
-      shoe.position.set(0, -0.42, -0.04);
+      knee.add(part(limb(boots ? 0.056 : 0.05, boots ? 0.046 : 0.037, 0.46), boots ? c.shoes : c.pants));
+      if (boots) {
+        const cuff = part(new THREE.CylinderGeometry(0.062, 0.058, 0.045, 14), c.accent, false);
+        cuff.position.y = -0.03;
+        knee.add(cuff);
+      }
+      const shoe = part(new THREE.SphereGeometry(1, 16, 12), c.shoes);
+      shoe.scale.set(0.058, 0.05, 0.118);
+      shoe.position.set(0, -0.44, -0.04);
       knee.add(shoe);
+      const sole = part(new THREE.CylinderGeometry(0.056, 0.06, 0.026, 14), darken(c.shoes, 0.55), false);
+      sole.scale.set(1, 1, 1.95);
+      sole.position.set(0, -0.477, -0.04);
+      knee.add(sole);
       this.body.add(hip);
       this.legs.push({ hip, knee });
     }
-    const pelvis = mesh(new THREE.CylinderGeometry(0.17, 0.16, 0.2, 14), c.pants);
-    pelvis.position.y = 0.95;
-    pelvis.scale.z = 0.75;
-    this.body.add(pelvis);
+    // Hüfte (Hose) als geschlossene Form, damit Beine fließend ansetzen
+    const hips = part(lathe([[0.001, -0.135], [0.07, -0.125], [0.126, -0.07], [fem ? 0.134 : 0.13, -0.01], [fem ? 0.128 : 0.128, 0.04]], 20), c.pants);
+    hips.scale.z = 0.66;
+    hips.position.y = 0.985;
+    this.body.add(hips);
 
     // ---------- Oberkörper ----------
     this.torso = new THREE.Group();
-    this.torso.position.y = 0.98;
+    this.torso.position.y = 0.99;
     this.body.add(this.torso);
-    const shoulderR = fem ? 0.185 : 0.21;
-    const chest = mesh(new THREE.CylinderGeometry(shoulderR, 0.165, 0.5, 14), c.top);
-    chest.position.y = 0.25;
-    chest.scale.z = 0.72;
+    const baggy = outfit === 'hoodie' ? 1.08 : 1;
+    const profile = fem
+      ? [[0.001, -0.02], [0.126, 0.0], [0.13, 0.05], [0.112, 0.17], [0.128, 0.3], [0.14, 0.4], [0.124, 0.468], [0.064, 0.512], [0.046, 0.54]]
+      : [[0.001, -0.02], [0.13, 0.0], [0.134, 0.06], [0.128, 0.17], [0.15, 0.31], [0.166, 0.41], [0.148, 0.48], [0.074, 0.522], [0.05, 0.55]];
+    const scaled = profile.map(([r, y]) => [r * baggy, y]);
+    const chest = part(lathe(scaled, 24), c.top);
+    chest.scale.z = 0.66;
     this.torso.add(chest);
-    // Kragen und Akzente
-    const collar = mesh(new THREE.TorusGeometry(0.1, 0.03, 8, 16), c.accent, { outline: 1.15 });
-    collar.rotation.x = Math.PI / 2;
-    collar.position.y = 0.5;
-    this.torso.add(collar);
-    const stripe = mesh(new THREE.BoxGeometry(0.05, 0.42, 0.02), c.accent, { outline: false });
-    stripe.position.set(0, 0.24, -0.125);
-    this.torso.add(stripe);
-    const belt = mesh(new THREE.CylinderGeometry(0.168, 0.168, 0.05, 14), '#2a2233', { outline: false });
-    belt.position.y = 0.02;
-    belt.scale.z = 0.76;
-    this.torso.add(belt);
+    const shoulderX = (fem ? 0.134 : 0.158) * baggy;
+    const TZ = 0.66;
 
-    this.coatTail = null;
-    if (this.def.outfit === 'coat') {
-      const tailMat = toon(c.top, { side: THREE.DoubleSide });
-      const tail = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.27, 0.6, 14, 1, true), tailMat);
+    // Saum/Bund
+    const hem = part(lathe([[0.13 * baggy, -0.008], [0.139 * baggy, 0.02], [0.136 * baggy, 0.055]], 24), outfit === 'hoodie' ? topDark : '#2a2233', false);
+    hem.scale.z = TZ * 1.015;
+    this.torso.add(hem);
+
+    if (outfit === 'jacket') {
+      // offene Jacke: Hemd sichtbar, Stehkragen, Reißverschlussleiste
+      const shirt = part(lathe(scaled.map(([r, y]) => [r * 1.012, y]).slice(1, 7), 8, Math.PI - 0.2, 0.4), '#ffffff', false);
+      shirt.scale.z = TZ;
+      this.torso.add(shirt);
+      for (const s of [-1, 1]) {
+        const lapel = part(lathe(scaled.map(([r, y]) => [r * 1.02, y]).slice(3, 7), 4, Math.PI + s * 0.2 - 0.07, 0.14), c.accent, false);
+        lapel.scale.z = TZ;
+        this.torso.add(lapel);
+      }
+      const collar = part(new THREE.CylinderGeometry(0.06, 0.082, 0.075, 18, 1, true), topDark);
+      collar.material = C(topDark, { side: THREE.DoubleSide });
+      collar.position.y = 0.535;
+      collar.scale.z = 0.85;
+      this.torso.add(collar);
+      // Ärmelstreifen als Akzent
+      this.sleeveStripe = true;
+    } else if (outfit === 'coat') {
+      // langer Mantel mit vorne offenem Schoß, Gürtel und hohem Kragen
+      const tailMat = C(c.top, { side: THREE.DoubleSide });
+      const tail = new THREE.Mesh(lathe([[0.132, 0.07], [0.15, -0.1], [0.18, -0.34], [0.215, -0.56]], 22, Math.PI + 0.32, Math.PI * 2 - 0.64), tailMat);
       tail.castShadow = true;
-      addOutline(tail, 1.04);
-      tail.position.y = -0.25;
-      tail.scale.z = 0.8;
+      addOutline(tail, LINE);
+      tail.scale.z = 0.78;
       this.torso.add(tail);
       this.coatTail = tail;
-    } else if (this.def.outfit === 'hoodie') {
-      const hood = mesh(new THREE.SphereGeometry(0.15, 14, 10, 0, Math.PI * 2, 0, Math.PI / 2), c.top);
-      hood.position.set(0, 0.5, 0.11);
-      hood.rotation.x = Math.PI / 2.4;
-      this.torso.add(hood);
-      const pocket = mesh(new THREE.BoxGeometry(0.22, 0.1, 0.03), c.top, { outline: 1.1 });
-      pocket.position.set(0, 0.1, -0.12);
-      this.torso.add(pocket);
+      const belt = part(lathe([[0.132, 0.1], [0.137, 0.125], [0.133, 0.15]], 24), c.accent, false);
+      belt.scale.z = TZ * 1.03;
+      this.torso.add(belt);
+      const buckle = part(new THREE.BoxGeometry(0.05, 0.045, 0.02), '#ffd166', false);
+      buckle.position.set(0, 0.125, -0.092);
+      this.torso.add(buckle);
+      const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.092, 0.076, 0.11, 18, 1, true, Math.PI + 0.45, Math.PI * 2 - 0.9), C(c.top, { side: THREE.DoubleSide }));
+      addOutline(collar, LINE);
+      collar.position.y = 0.55;
+      collar.scale.z = 0.85;
+      this.torso.add(collar);
+      for (const s of [-1, 1]) {
+        const trim = part(lathe(scaled.map(([r, y]) => [r * 1.015, y]).slice(2, 7), 3, Math.PI + s * 0.1 - 0.035, 0.07), c.accent, false);
+        trim.scale.z = TZ;
+        this.torso.add(trim);
+      }
+      if (fem) {
+        // kurzer Schulterumhang
+        const cape = new THREE.Mesh(lathe([[0.07, 0.53], [0.175, 0.47], [0.215, 0.34]], 22, Math.PI + 0.55, Math.PI * 2 - 1.1), C(c.accent, { side: THREE.DoubleSide }));
+        addOutline(cape, LINE);
+        cape.scale.z = 0.8;
+        cape.castShadow = true;
+        this.torso.add(cape);
+      }
     } else {
-      const lapelL = mesh(new THREE.BoxGeometry(0.06, 0.3, 0.02), c.accent, { outline: false });
-      lapelL.position.set(-0.06, 0.32, -0.128);
-      lapelL.rotation.z = 0.2;
-      const lapelR = lapelL.clone();
-      lapelR.position.x = 0.06;
-      lapelR.rotation.z = -0.2;
-      this.torso.add(lapelL, lapelR);
+      // Kapuzenpulli: Kapuze im Nacken, Bauchtasche, Kordeln
+      const hood = part(new THREE.SphereGeometry(0.115, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.62), c.top);
+      hood.position.set(0, 0.5, 0.085);
+      hood.rotation.x = 2.05;
+      hood.scale.set(1.1, 0.8, 1);
+      this.torso.add(hood);
+      const neckRing = part(new THREE.TorusGeometry(0.07, 0.026, 10, 20), c.top);
+      neckRing.rotation.x = Math.PI / 2;
+      neckRing.position.y = 0.52;
+      neckRing.scale.y = 0.85;
+      this.torso.add(neckRing);
+      const pocket = part(lathe([[0.143, 0.08], [0.148, 0.13], [0.142, 0.2]], 8, Math.PI - 0.55, 1.1), topDark, false);
+      pocket.scale.z = TZ * 1.01;
+      this.torso.add(pocket);
+      for (const s of [-1, 1]) {
+        const cord = part(new THREE.CylinderGeometry(0.007, 0.007, 0.13, 6), c.accent, false);
+        cord.position.set(s * 0.03, 0.4, -0.108);
+        this.torso.add(cord);
+      }
+      const stripe = part(lathe([[0.15 * baggy, 0.3], [0.157 * baggy, 0.33], [0.162 * baggy, 0.36]], 24), c.accent, false);
+      stripe.scale.z = TZ * 1.01;
+      this.torso.add(stripe);
     }
 
     // ---------- Arme ----------
     this.arms = [];
     for (const side of [-1, 1]) {
       const shoulder = new THREE.Group();
-      shoulder.position.set(side * (shoulderR + 0.035), 0.45, 0);
-      const pad = mesh(new THREE.SphereGeometry(0.075, 10, 8), c.top);
-      shoulder.add(pad);
-      const upper = mesh(capsule(0.06, 0.2), c.top);
-      upper.position.y = -0.15;
-      shoulder.add(upper);
+      shoulder.position.set(side * shoulderX, 0.435, 0);
+      shoulder.add(part(limb(0.05 * baggy, 0.04 * baggy, 0.31), c.top));
       const elbow = new THREE.Group();
-      elbow.position.y = -0.3;
+      elbow.position.y = -0.275;
       shoulder.add(elbow);
-      const fore = mesh(capsule(0.055, 0.18), c.top);
-      fore.position.y = -0.12;
-      elbow.add(fore);
-      const cuff = mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.04, 10), c.accent, { outline: false });
-      cuff.position.y = -0.23;
+      elbow.add(part(limb(0.041 * baggy, 0.032 * baggy, 0.27), c.top));
+      const cuff = part(new THREE.CylinderGeometry(0.038 * baggy, 0.036 * baggy, 0.04, 12), outfit === 'hoodie' ? topDark : c.accent, false);
+      cuff.position.y = -0.235;
       elbow.add(cuff);
-      const hand = mesh(new THREE.SphereGeometry(0.055, 10, 8), c.skin);
+      if (this.sleeveStripe) {
+        const band = part(new THREE.CylinderGeometry(0.0475, 0.045, 0.03, 12), c.accent, false);
+        band.position.y = -0.17;
+        shoulder.add(band);
+      }
+      const hand = part(new THREE.SphereGeometry(1, 12, 10), toon(c.skin, { rim: RIM, soft: true }));
+      hand.scale.set(0.034, 0.05, 0.026);
       hand.position.y = -0.29;
       elbow.add(hand);
       this.torso.add(shoulder);
@@ -188,60 +670,42 @@ export class CharacterModel {
     this.currentWeapon = -1;
 
     // ---------- Kopf ----------
-    const neck = mesh(new THREE.CylinderGeometry(0.05, 0.055, 0.12, 10), c.skin, { outline: false });
-    neck.position.y = 0.55;
+    const skin = toon(c.skin, { rim: RIM * 0.6, soft: true });
+    const neck = part(new THREE.CylinderGeometry(0.037, 0.043, 0.11, 12), skin, false);
+    neck.position.y = 0.555;
     this.torso.add(neck);
     this.head = new THREE.Group();
-    this.head.position.y = 0.64;
+    this.head.position.y = 0.55 + 0.158 * HEAD_SCALE;
+    this.head.scale.setScalar(HEAD_SCALE);
     this.torso.add(this.head);
-    const skull = mesh(new THREE.SphereGeometry(0.14, 20, 16), c.skin, { outline: 1.06 });
-    skull.scale.set(1, 1.1, 1);
-    skull.position.y = 0.12;
+    const skull = part(headGeometry(), skin, LINE * 0.85);
     this.head.add(skull);
-    // Kinn (leicht spitz, typisch Anime)
-    const chin = mesh(new THREE.ConeGeometry(0.1, 0.12, 12), c.skin, { outline: false });
-    chin.rotation.x = Math.PI;
-    chin.position.set(0, 0.0, -0.02);
-    this.head.add(chin);
+    const face = new THREE.Mesh(faceGeometry(), new THREE.MeshBasicMaterial({
+      map: faceTexture(this.def), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+    }));
+    face.renderOrder = 1;
+    this.head.add(face);
     for (const side of [-1, 1]) {
-      const ear = mesh(new THREE.SphereGeometry(0.03, 8, 6), c.skin, { outline: false });
-      ear.position.set(side * 0.138, 0.1, 0.0);
-      ear.scale.set(0.6, 1, 1);
+      const ear = part(new THREE.SphereGeometry(1, 10, 8), skin, false);
+      ear.scale.set(0.014, 0.03, 0.022);
+      ear.position.set(side * 0.118, -0.02, 0.012);
       this.head.add(ear);
-      const eye = new THREE.Mesh(
-        new THREE.PlaneGeometry(0.075, 0.085),
-        new THREE.MeshBasicMaterial({ map: eyeTexture(c.eyes, fem, side > 0), transparent: true, depthWrite: false }),
-      );
-      eye.position.set(side * 0.052, 0.1, -0.133);
-      eye.rotation.y = Math.PI + side * -0.38;
-      eye.renderOrder = 2;
-      this.head.add(eye);
-      const brow = mesh(new THREE.BoxGeometry(0.055, 0.011, 0.01), c.hair, { outline: false });
-      brow.position.set(side * 0.055, 0.165, -0.13);
-      brow.rotation.z = side * (fem ? -0.12 : 0.12);
-      brow.rotation.y = side * -0.35;
-      this.head.add(brow);
     }
-    const mouth = mesh(new THREE.BoxGeometry(0.03, 0.006, 0.006), '#9c3d4f', { outline: false });
-    mouth.position.set(0, 0.025, -0.128);
-    this.head.add(mouth);
-
-    this.buildHair(c, fem);
+    this.buildHair(c, C);
+    this.buildAccessories(c, C, part);
 
     // ---------- Gleitschirm ----------
     this.glider = new THREE.Group();
-    const canopyMat = toon(c.accent, { side: THREE.DoubleSide });
-    // Bogenförmiger Schirm über dem Kopf (Zylinderausschnitt, Achse entlang der Blickrichtung)
-    const canopy = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.5, 1.4, 24, 1, true, Math.PI - 1.1, 2.2), canopyMat);
+    const canopy = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.5, 1.4, 28, 1, true, Math.PI - 1.1, 2.2), toon(c.accent, { side: THREE.DoubleSide }));
     canopy.rotation.x = Math.PI / 2;
     canopy.position.y = 1.5;
-    addOutline(canopy, 1.02);
     this.glider.add(canopy);
-    const stripeMat = toon(c.top, { side: THREE.DoubleSide });
-    const canopyStripe = new THREE.Mesh(new THREE.CylinderGeometry(1.52, 1.52, 0.4, 24, 1, true, Math.PI - 1.1, 2.2), stripeMat);
-    canopyStripe.rotation.copy(canopy.rotation);
-    canopyStripe.position.copy(canopy.position);
-    this.glider.add(canopyStripe);
+    for (const [z, col] of [[0, c.top], [-0.55, '#ffffff'], [0.55, '#ffffff']]) {
+      const stripe = new THREE.Mesh(new THREE.CylinderGeometry(1.515, 1.515, 0.22, 28, 1, true, Math.PI - 1.1, 2.2), toon(col, { side: THREE.DoubleSide }));
+      stripe.rotation.x = Math.PI / 2;
+      stripe.position.set(0, 1.5, z);
+      this.glider.add(stripe);
+    }
     const lineMat = new THREE.LineBasicMaterial({ color: 0x2a2236 });
     const pts = [];
     for (const sx of [-1, 1]) {
@@ -256,20 +720,22 @@ export class CharacterModel {
     // ---------- Namensschild ----------
     this.nameTag = null;
     if (nameTag && name) {
-      const tex = canvasTexture(256, 64, (ctx, w, h) => {
-        ctx.font = 'bold 30px "Segoe UI", system-ui, sans-serif';
+      const tex = canvasTexture(320, 72, (ctx, w, h) => {
+        const label = isBot ? `${name} · KI` : name;
+        ctx.font = '900 italic 32px "Segoe UI", system-ui, sans-serif';
+        const tw = Math.min(w - 24, ctx.measureText(label).width + 36);
+        ctx.fillStyle = 'rgba(29,21,48,0.72)';
+        ctx.beginPath();
+        ctx.roundRect((w - tw) / 2, 10, tw, h - 20, 18);
+        ctx.fill();
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.lineWidth = 6;
-        ctx.strokeStyle = 'rgba(20,12,36,0.9)';
-        const label = isBot ? `${name} · KI` : name;
-        ctx.strokeText(label, w / 2, h / 2);
-        ctx.fillStyle = isBot ? '#d9d4ff' : '#fff3a8';
-        ctx.fillText(label, w / 2, h / 2);
+        ctx.fillStyle = isBot ? '#d9d4ff' : '#ffe27a';
+        ctx.fillText(label, w / 2, h / 2 + 2, w - 40);
       });
       const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false }));
-      sprite.scale.set(1.8, 0.45, 1);
-      sprite.position.y = 2.25;
+      sprite.scale.set(1.7, 0.38, 1);
+      sprite.position.y = 2.2;
       sprite.renderOrder = 5;
       this.root.add(sprite);
       this.nameTag = sprite;
@@ -282,108 +748,109 @@ export class CharacterModel {
     this.deadT = 0;
     this.hitT = 0;
     this.idleT = Math.random() * 10;
+    this.blinkT = 2 + Math.random() * 3;
     this.root.traverse((o) => {
       if (o.isMesh && !o.userData.isOutline) o.castShadow = true;
     });
+    face.castShadow = false;
     this.setWeapon(0);
   }
 
-  buildHair(c, fem) {
-    const hairMat = c.hair;
-    const h = new THREE.Group();
-    h.position.y = 0.12;
-    this.head.add(h);
-    const cap = mesh(new THREE.SphereGeometry(0.153, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.56), hairMat, { outline: 1.05 });
-    cap.position.set(0, 0.012, 0.008);
-    cap.scale.set(1, 1.12, 1);
-    h.add(cap);
-    const back = mesh(new THREE.SphereGeometry(0.15, 16, 10, 0, Math.PI, 0, Math.PI * 0.8), hairMat, { outline: 1.05 });
-    back.position.set(0, -0.005, 0.012);
-    back.scale.set(1.02, 1.1, 1.02);
-    h.add(back);
-
-    const cone = (r, len, x, y, z, rx, rz, ry = 0) => {
-      const m = mesh(new THREE.ConeGeometry(r, len, 8), hairMat, { outline: 1.1 });
-      m.position.set(x, y, z);
-      m.rotation.set(rx, ry, rz);
-      h.add(m);
+  buildHair(c, C) {
+    const style = (HAIR[this.def.hairStyle] || HAIR.short)();
+    const hairMat = C(c.hair, { rimColor: lighten(c.hair, 0.6) });
+    const build = (geos) => {
+      for (const g of geos) {
+        g.deleteAttribute('uv');
+        if (!g.index) g.setIndex([...Array(g.attributes.position.count).keys()]);
+      }
+      const merged = mergeGeometries(geos, false);
+      geos.forEach((g) => g.dispose());
+      const m = new THREE.Mesh(merged, hairMat);
+      m.castShadow = true;
+      addOutline(m, LINE);
       return m;
     };
-    const bangs = (count, spread, len, tilt = 0) => {
-      for (let i = 0; i < count; i++) {
-        const t = count === 1 ? 0 : i / (count - 1) - 0.5;
-        cone(0.045, len, t * spread, 0.07, -0.13, Math.PI + 0.45, t * 0.6 + tilt);
-      }
-    };
-
-    switch (this.def.hairStyle) {
-      case 'spiky':
-        for (let i = 0; i < 10; i++) {
-          const a = (i / 10) * Math.PI * 2;
-          const up = 0.6 + (i % 3) * 0.25;
-          cone(0.06, 0.22, Math.sin(a) * 0.11, 0.1 + up * 0.04, Math.cos(a) * 0.11 + 0.02, Math.cos(a) * up, -Math.sin(a) * up);
-        }
-        cone(0.07, 0.25, 0, 0.2, 0.02, 0, 0);
-        bangs(4, 0.2, 0.14);
-        break;
-      case 'swept':
-        for (let i = 0; i < 7; i++) {
-          const x = (i / 6 - 0.5) * 0.22;
-          cone(0.05, 0.28, x, 0.12, 0.1, 1.9, x * 1.5);
-        }
-        cone(0.055, 0.2, 0.07, 0.07, -0.12, Math.PI + 0.3, 0.5);
-        cone(0.045, 0.17, -0.02, 0.08, -0.13, Math.PI + 0.4, 0.2);
-        break;
-      case 'short':
-        for (let i = 0; i < 6; i++) {
-          const a = (i / 6) * Math.PI * 2;
-          cone(0.045, 0.1, Math.sin(a) * 0.07, 0.16, Math.cos(a) * 0.07, Math.cos(a) * 0.5, -Math.sin(a) * 0.5);
-        }
-        bangs(3, 0.14, 0.09);
-        break;
-      case 'ponytail': {
-        bangs(5, 0.24, 0.15);
-        const band = mesh(new THREE.TorusGeometry(0.035, 0.014, 6, 12), c.accent, { outline: false });
-        band.position.set(0, 0.06, 0.15);
-        h.add(band);
-        cone(0.075, 0.5, 0, -0.17, 0.2, -0.35, 0, 0).rotation.x = Math.PI - 0.35;
-        cone(0.03, 0.3, -0.13, -0.08, -0.06, Math.PI, 0.05);
-        cone(0.03, 0.3, 0.13, -0.08, -0.06, Math.PI, -0.05);
-        break;
-      }
-      case 'bob': {
-        // Offene Vorderseite (Gesicht frei): Kugelsegment nur über Seiten und Hinterkopf
-        const bob = mesh(new THREE.SphereGeometry(0.168, 18, 12, -0.22 * Math.PI, 1.44 * Math.PI, 0, Math.PI * 0.72), hairMat, { outline: 1.05 });
-        bob.rotation.x = -0.12;
-        bob.position.set(0, -0.01, 0.015);
-        bob.scale.set(1.04, 1.12, 1.04);
-        h.add(bob);
-        bangs(6, 0.24, 0.12);
-        const clip = mesh(new THREE.BoxGeometry(0.05, 0.015, 0.015), c.accent, { outline: false });
-        clip.position.set(0.1, 0.09, -0.11);
-        clip.rotation.z = 0.5;
-        h.add(clip);
-        break;
-      }
-      case 'long': {
-        const panel = mesh(new THREE.CapsuleGeometry(0.13, 0.38, 4, 12), hairMat, { outline: 1.05 });
-        panel.position.set(0, -0.28, 0.1);
-        panel.scale.set(1.05, 1, 0.45);
-        h.add(panel);
-        cone(0.035, 0.42, -0.14, -0.17, -0.05, Math.PI, 0.03);
-        cone(0.035, 0.42, 0.14, -0.17, -0.05, Math.PI, -0.03);
-        bangs(5, 0.22, 0.16, 0.1);
-        const star = mesh(new THREE.OctahedronGeometry(0.03), c.accent, { outline: false });
-        star.position.set(-0.11, 0.11, -0.09);
-        h.add(star);
-        break;
-      }
-      default:
-        bangs(4, 0.2, 0.12);
+    this.hair = new THREE.Group();
+    this.head.add(this.hair);
+    this.hair.add(build(style.static));
+    for (const s of style.sway || []) {
+      const g = new THREE.Group();
+      g.position.set(...s.pivot);
+      g.add(build(s.geos));
+      this.hair.add(g);
+      this.sway.push({ group: g, amp: s.amp, x: 0 });
     }
-    if (fem && this.def.hairStyle !== 'long' && this.def.hairStyle !== 'ponytail') {
-      cone(0.03, 0.2, -0.135, -0.02, -0.06, Math.PI, 0.05);
-      cone(0.03, 0.2, 0.135, -0.02, -0.06, Math.PI, -0.05);
+    if (style.ribbon) {
+      const [x, y, z] = style.ribbon;
+      const mat = C(c.accent);
+      for (const s of [-1, 1]) {
+        const bow = mesh(new THREE.SphereGeometry(1, 10, 8), mat, { outline: LINE });
+        bow.scale.set(0.05, 0.03, 0.018);
+        bow.position.set(x + s * 0.045, y + 0.012, z + 0.012);
+        bow.rotation.z = s * 0.5;
+        this.hair.add(bow);
+      }
+      const knot = mesh(new THREE.SphereGeometry(0.02, 8, 6), mat, { outline: LINE });
+      knot.position.set(x, y + 0.005, z + 0.014);
+      this.hair.add(knot);
+    }
+    if (style.clips) {
+      for (const dy of [0, 0.022]) {
+        const clip = mesh(new THREE.BoxGeometry(0.045, 0.011, 0.012), C(c.accent), { outline: false });
+        clip.position.set(0.098, 0.052 - dy, -0.108);
+        clip.rotation.set(0, -0.72, 0.25);
+        this.hair.add(clip);
+      }
+    }
+    if (style.star) {
+      const star = mesh(new THREE.OctahedronGeometry(0.024), new THREE.MeshBasicMaterial({ color: '#ffe27a' }), { outline: LINE * 0.7 });
+      star.position.set(-0.105, 0.062, -0.095);
+      star.scale.set(1, 1.3, 0.5);
+      this.hair.add(star);
+    }
+  }
+
+  buildAccessories(c, C, part) {
+    const id = this.def.id;
+    if (id === 'kaito') {
+      // Schal mit wehenden Enden
+      const scarf = part(new THREE.TorusGeometry(0.068, 0.032, 10, 22), c.accent);
+      scarf.rotation.x = Math.PI / 2 - 0.12;
+      scarf.position.y = 0.545;
+      scarf.scale.set(1, 0.9, 1);
+      this.torso.add(scarf);
+      const tails = [];
+      for (const [x, len] of [[-0.03, 0.46], [0.035, 0.36]]) {
+        tails.push(lockGeometry([[0, 0, 0], [x, -0.02, 0.07], [x * 1.6, -len * 0.5, 0.15], [x * 2, -len, 0.2]], 0.05, { flat: 0.22, pow: 0.25, root: 0.8, seg: 12, center: new THREE.Vector3(0, 0, -1) }));
+      }
+      for (const g of tails) g.setIndex(g.index);
+      const merged = mergeGeometries(tails, false);
+      const m = mesh(merged, C(c.accent, { side: THREE.DoubleSide }), { outline: LINE });
+      const g = new THREE.Group();
+      g.position.set(0.02, 0.54, 0.075);
+      g.add(m);
+      this.torso.add(g);
+      this.sway.push({ group: g, amp: 0.9, x: 0 });
+    } else if (id === 'takeshi') {
+      // Kopfhörer um den Hals
+      const band = part(new THREE.TorusGeometry(0.085, 0.014, 8, 20, Math.PI * 1.25), '#2b2b33');
+      band.rotation.set(Math.PI / 2 + 0.25, 0, Math.PI * 0.875 + Math.PI / 2);
+      band.position.set(0, 0.535, 0.015);
+      this.torso.add(band);
+      for (const s of [-1, 1]) {
+        const cup = part(new THREE.CylinderGeometry(0.04, 0.04, 0.03, 14), c.accent === '#232323' ? '#ff5a4d' : c.accent);
+        cup.rotation.z = Math.PI / 2;
+        cup.position.set(s * 0.078, 0.5, -0.04);
+        this.torso.add(cup);
+      }
+    } else if (id === 'ren') {
+      // Schulterriemen
+      const strap = part(new THREE.TorusGeometry(0.178, 0.014, 6, 24, Math.PI * 1.02), '#3a2a22', false);
+      strap.rotation.set(0.2, Math.PI / 2, 0.85);
+      strap.position.set(0, 0.28, 0);
+      strap.scale.set(0.68, 1, 1);
+      this.torso.add(strap);
     }
   }
 
@@ -437,7 +904,7 @@ export class CharacterModel {
       this.deadT = Math.min(1, this.deadT + dt * 2.5);
       const k = this.deadT;
       this.body.rotation.x = -k * Math.PI / 2;
-      this.body.position.y = 0.12 * k;
+      this.body.position.y = 0.14 * k;
       if (this.nameTag) this.nameTag.visible = false;
       return;
     }
@@ -460,34 +927,46 @@ export class CharacterModel {
     let kneeL = 0;
     let kneeR = 0;
     if (s.gliding) {
-      hipL = hipR = -0.25;
-      kneeL = kneeR = -0.5;
+      hipL = -0.2;
+      hipR = -0.35;
+      kneeL = -0.6;
+      kneeR = -0.4;
     } else if (!s.grounded) {
-      hipL = 0.7;
-      hipR = -0.2;
-      kneeL = -1.1;
+      hipL = 0.8;
+      hipR = -0.25;
+      kneeL = -1.2;
       kneeR = -0.6;
     } else {
-      hipL = sn * 0.85 * amp;
-      hipR = -sn * 0.85 * amp;
-      kneeL = -Math.max(0, -cs) * 1.2 * amp - 0.05;
-      kneeR = -Math.max(0, cs) * 1.2 * amp - 0.05;
+      hipL = sn * 0.9 * amp;
+      hipR = -sn * 0.9 * amp;
+      kneeL = -Math.max(0, -cs) * 1.3 * amp - 0.04;
+      kneeR = -Math.max(0, cs) * 1.3 * amp - 0.04;
     }
     L[0].hip.rotation.x = lerp(L[0].hip.rotation.x, hipL, dt * 14);
     L[1].hip.rotation.x = lerp(L[1].hip.rotation.x, hipR, dt * 14);
     L[0].knee.rotation.x = lerp(L[0].knee.rotation.x, kneeL, dt * 14);
     L[1].knee.rotation.x = lerp(L[1].knee.rotation.x, kneeR, dt * 14);
 
-    // Oberkörper: leichte Vorlage beim Sprinten, Atmen im Stand
-    const lean = s.sprint ? 0.22 : amp * 0.08;
+    // Oberkörper: Vorlage beim Sprinten (Anime-Lauf), Atmen im Stand
+    const lean = s.sprint ? 0.32 : amp * 0.1;
     this.torso.rotation.x = lerp(this.torso.rotation.x, -lean, dt * 8);
-    this.torso.position.y = 0.98 + (s.grounded ? Math.abs(sn) * 0.03 * amp : 0) + Math.sin(this.idleT * 2) * 0.004;
-    this.head.rotation.x = lerp(this.head.rotation.x, (s.pitch || 0) * 0.5, dt * 10);
-    if (this.coatTail) this.coatTail.rotation.x = lerp(this.coatTail.rotation.x, 0.15 + amp * 0.35, dt * 6);
+    this.torso.rotation.y = lerp(this.torso.rotation.y, s.grounded ? sn * 0.12 * amp : 0, dt * 10);
+    this.torso.position.y = 0.99 + (s.grounded ? Math.abs(sn) * 0.03 * amp : 0) + Math.sin(this.idleT * 2) * 0.004;
+    this.head.rotation.x = lerp(this.head.rotation.x, (s.pitch || 0) * 0.5 + lean * 0.7, dt * 10);
+    this.head.rotation.y = -this.torso.rotation.y * 0.8;
+    if (this.coatTail) this.coatTail.rotation.x = lerp(this.coatTail.rotation.x, amp * 0.3 + (s.grounded ? 0 : 0.35), dt * 6);
 
-    // Arme
-    let shL = { x: 0, z: -0.12 };
-    let shR = { x: 0, z: 0.12 };
+    // Haare, Schal: schwingen bei Bewegung nach hinten
+    for (const w of this.sway) {
+      const target = Math.min(1.1, amp * w.amp + (s.gliding ? w.amp * 0.9 : 0) + (!s.grounded && !s.gliding ? w.amp * 0.5 : 0));
+      w.x = lerp(w.x, target, dt * 5);
+      w.group.rotation.x = w.x + Math.sin(this.idleT * 3.1 + w.amp * 7) * 0.035 * (1 + amp * 2);
+      w.group.rotation.z = Math.sin(this.idleT * 2.3 + w.amp * 3) * 0.03 * (1 + amp * 2);
+    }
+
+    // Arme (Rz wirkt vor Rx; links negativ = nach außen)
+    let shL = { x: 0, z: -0.1 };
+    let shR = { x: 0, z: 0.1 };
     let elL = 0;
     let elR = 0;
     const pitch = s.pitch || 0;
@@ -497,24 +976,31 @@ export class CharacterModel {
     } else if (this.swingT > 0) {
       this.swingT -= dt;
       const k = 1 - this.swingT / 0.32;
-      shR = { x: Math.PI / 2 + 0.9 - k * 1.8, z: -0.6 + k * 1.2 };
+      shR = { x: Math.PI / 2 + 1.0 - k * 2.0, z: -0.7 + k * 1.4 };
       elR = -0.2;
-      shL = { x: sn * 0.5 * amp, z: -0.15 };
+      shL = { x: sn * 0.5 * amp - 0.3, z: -0.25 };
     } else if (this.isGun) {
-      shR = { x: Math.PI / 2 + pitch, z: -0.05 };
-      shL = { x: Math.PI / 2 + pitch - 0.1, z: 0.5 };
-      elR = 0;
-      elL = -0.5;
+      // Waffe im Anschlag: Oberarme leicht gesenkt, Unterarme angewinkelt (Lauf bleibt auf Ziellinie)
+      shR = { x: Math.PI / 2 - 0.42 + pitch + lean, z: -0.12 };
+      shL = { x: Math.PI / 2 - 0.2 + pitch + lean, z: 0.58 };
+      elR = 0.42;
+      elL = 0.1;
       if (this.recoilT > 0) {
         this.recoilT -= dt;
-        shR.x += 0.18;
-        shL.x += 0.15;
+        shR.x += 0.2;
+        shL.x += 0.16;
       }
+    } else if (s.sprint) {
+      // Anime-Sprint: Arme nach hinten gestreckt
+      shL = { x: -1.15, z: -0.28 };
+      shR = { x: -1.05, z: 0.28 };
+      elL = -0.1;
+      elR = -0.1;
     } else {
-      shL = { x: -sn * 0.9 * amp, z: -0.12 };
-      shR = { x: sn * 0.9 * amp + (amp < 0.2 ? 0.35 : 0), z: 0.12 };
-      elL = -0.3 * amp - 0.1;
-      elR = -0.3 * amp - 0.3;
+      shL = { x: -sn * 0.9 * amp, z: -0.1 };
+      shR = { x: sn * 0.9 * amp + (amp < 0.2 ? 0.3 : 0), z: 0.1 };
+      elL = -0.35 * amp - 0.12;
+      elR = -0.35 * amp - 0.3;
     }
     A[0].shoulder.rotation.x = lerp(A[0].shoulder.rotation.x, shL.x, dt * 16);
     A[0].shoulder.rotation.z = lerp(A[0].shoulder.rotation.z, shL.z, dt * 16);
@@ -523,7 +1009,6 @@ export class CharacterModel {
     A[0].elbow.rotation.x = lerp(A[0].elbow.rotation.x, elL, dt * 14);
     A[1].elbow.rotation.x = lerp(A[1].elbow.rotation.x, elR, dt * 14);
 
-    // Trefferblitz
     if (this.hitT > 0) {
       this.hitT -= dt;
       this.body.position.y = Math.sin(this.hitT * 60) * 0.02;
@@ -538,7 +1023,7 @@ export class CharacterModel {
         o.material.map?.dispose();
         o.material.dispose();
       }
-      if (o.isMesh && o.geometry && !o.userData.isOutline) o.geometry.dispose();
+      if (o.isMesh && o.geometry && !o.userData.isOutline && o.geometry !== headGeoCache && o.geometry !== faceGeoCache) o.geometry.dispose();
     });
     this.root.removeFromParent();
   }

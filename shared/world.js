@@ -4,7 +4,7 @@
 
 import { mulberry32, randRange, randInt, pick } from './rng.js';
 import {
-  ARENA_HALF, PLAYER_RADIUS, PLAYER_HEIGHT, STEP_HEIGHT, KEY,
+  ARENA_HALF, PLAYER_RADIUS, PLAYER_HEIGHT, STEP_HEIGHT, KEY, WATER_LEVEL,
   WALK_SPEED, SPRINT_SPEED, JUMP_SPEED, GRAVITY, GLIDE_FALL_SPEED, GLIDE_SPEED,
   EYE_HEIGHT, SHOULDER_OFFSET,
 } from './constants.js';
@@ -52,6 +52,11 @@ export function createWorld(seed) {
     return true;
   };
   const occupy = (x, z, r) => occupied.push({ x, z, r });
+  // Nichts in Teiche bauen
+  const isDry = (x, z, r = 0) => Math.min(
+    world.heightAt(x, z), world.heightAt(x - r, z - r), world.heightAt(x + r, z - r),
+    world.heightAt(x - r, z + r), world.heightAt(x + r, z + r),
+  ) > WATER_LEVEL + 0.25;
 
   const minHeightAround = (x, z, hx, hz) => Math.min(
     world.heightAt(x, z),
@@ -107,7 +112,7 @@ export function createWorld(seed) {
         const x = vx + randRange(rand, -18, 18);
         const z = vz + randRange(rand, -18, 18);
         const r = Math.hypot(hx, hz) + 2.5;
-        if (!isFree(x, z, r)) continue;
+        if (!isFree(x, z, r) || !isDry(x, z, Math.max(hx, hz) + 1)) continue;
         occupy(x, z, r);
         const height = randRange(rand, 4.5, 6.5);
         addBox(x, z, hx, hz, height, {
@@ -129,7 +134,7 @@ export function createWorld(seed) {
     for (let attempt = 0; attempt < 20; attempt++) {
       const x = randRange(rand, -ARENA_HALF + 10, ARENA_HALF - 10);
       const z = randRange(rand, -ARENA_HALF + 10, ARENA_HALF - 10);
-      if (!isFree(x, z, 3.5)) continue;
+      if (!isFree(x, z, 3.5) || !isDry(x, z, 2)) continue;
       occupy(x, z, 3.5);
       const count = randInt(rand, 1, 4);
       for (let k = 0; k < count; k++) {
@@ -148,7 +153,7 @@ export function createWorld(seed) {
       const x = randRange(rand, -ARENA_HALF + 12, ARENA_HALF - 12);
       const z = randRange(rand, -ARENA_HALF + 12, ARENA_HALF - 12);
       const len = randRange(rand, 3, 6);
-      if (!isFree(x, z, len + 1)) continue;
+      if (!isFree(x, z, len + 1) || !isDry(x, z, len)) continue;
       occupy(x, z, len + 1);
       const alongX = rand() < 0.5;
       addBox(x, z, alongX ? len : 0.45, alongX ? 0.45 : len, 1.15, { type: 'wall' });
@@ -174,7 +179,7 @@ export function createWorld(seed) {
     for (let attempt = 0; attempt < 15; attempt++) {
       const x = randRange(rand, -ARENA_HALF + 4, ARENA_HALF - 4);
       const z = randRange(rand, -ARENA_HALF + 4, ARENA_HALF - 4);
-      if (!isFree(x, z, 2.2)) continue;
+      if (!isFree(x, z, 2.2) || !isDry(x, z, 0.5)) continue;
       occupy(x, z, 2.2);
       addCyl(x, z, 0.45, 7, {
         type: 'tree',
@@ -206,7 +211,7 @@ export function createWorld(seed) {
   // Beutepunkte bereinigen: nicht in Hindernissen, innerhalb der Arena
   world.lootSpots = world.lootSpots
     .map((s) => ({ ...s, x: clamp(s.x, -ARENA_HALF + 3, ARENA_HALF - 3), z: clamp(s.z, -ARENA_HALF + 3, ARENA_HALF - 3) }))
-    .filter((s) => !pointInsideCollider(world, s.x, s.z, 0.9));
+    .filter((s) => !pointInsideCollider(world, s.x, s.z, 0.9) && world.heightAt(s.x, s.z) > WATER_LEVEL + 0.1);
   for (const s of world.lootSpots) s.y = world.heightAt(s.x, s.z);
 
   return world;
@@ -221,8 +226,13 @@ export function terrainHeight(world, x, z) {
     + Math.cos((X - Z) * 0.047) * 0.6;
   const d = Math.hypot(x, z);
   const flat = 0.2 + 0.8 * smoothstep(10, 34, d);
-  return h * flat;
+  let v = h * flat;
+  // Senken auslaufen lassen: unterhalb der Wasserlinie wird der Boden flach (Teiche bleiben knöcheltief)
+  if (v < TERRAIN_FLOOR_START) v = TERRAIN_FLOOR_START - 0.45 * (1 - Math.exp((v - TERRAIN_FLOOR_START) * 1.5));
+  return v;
 }
+
+export const TERRAIN_FLOOR_START = WATER_LEVEL - 0.05;
 
 function cellKey(cx, cz) {
   return cx * 4096 + cz;
