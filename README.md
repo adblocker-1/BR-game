@@ -62,7 +62,7 @@ Interpolation anderer Spieler               • Matchmaking/Lobbys (RoomManager)
 - Ein Serverprozess hält alle Räume im Speicher (keine horizontale Skalierung). Für die Prototyp-Größenordnung von höchstens 12 Teilnehmern und einigen Dutzend Räumen reicht das.
 - Steuerung ist für Tastatur und Maus optimiert. Touch-Steuerung gibt es nicht; Menüs und HUD skalieren aber auf kleine Bildschirme.
 - Benötigt WebGL (jeder aktuelle Desktop-Browser).
-- Die Körper der Figuren sind aus Grundformen aufgebaut und prozedural animiert. Das ist stilisiert und nicht mit handmodellierten, per Motion Capture animierten Figuren großer Produktionen vergleichbar.
+- Die Figuren tragen individuell geschnittene Uniformen mit beweglichen Mantelschößen oder Haarsträhnen. Die Animationen sind prozedural. Bei großen Bewegungen können sich einzelne Stoffteile überschneiden, da es keine vollständige Stoffsimulation gibt.
 - Die Figuren tragen alltagstaugliche Kleidung, sind erwachsen proportioniert und unterscheiden sich durch Frisur, Kleidung, Farben und Augen. Die Wahl ist rein optisch.
 
 ---
@@ -92,6 +92,7 @@ Interpolation anderer Spieler               • Matchmaking/Lobbys (RoomManager)
 │           ├── toon.js           Cel-Shading-Material (Randlicht, weiche Hauttöne), Konturen-Shader
 │           ├── pipeline.js       Licht, Bloom, Farbstimmung, Qualitätsstufen
 │           ├── characters.js     Anime-Figuren: Kopf, gezeichnetes Gesicht, Haarsträhnen, Kleidung, Animation
+│           ├── wardrobe.js       Uniformen, Stoffbahnen und Accessoires
 │           ├── weapons.js        Waffenmodelle
 │           ├── worldMesh.js      Gelände, Wasser, Gras, Architektur, Himmel
 │           ├── interiors.js      Innenräume und Fassaden der öffentlichen Gebäude
@@ -120,6 +121,7 @@ Interpolation anderer Spieler               • Matchmaking/Lobbys (RoomManager)
 ├── test/
 │   ├── districts.test.js        Tests für die drei Gebäude und die Zonendauer
 │   ├── client.test.js            Zonenhinweise und Zurücksetzen der Steuerung
+│   ├── wardrobe.test.js          Geometrie und Farbwerte aller sechs Uniformen
 │   └── simulation.test.js        Unit-Tests + komplette KI-Partie ohne Netzwerk
 └── deploy/
     ├── kumo-royale.service       systemd-Dienst

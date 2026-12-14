@@ -9,7 +9,7 @@ export const CHARACTERS = [
     title: 'Sturmläufer',
     hairStyle: 'spiky',
     outfit: 'jacket',
-    colors: { hair: '#2b3a8c', skin: '#f3d2b8', eyes: '#3fa7ff', top: '#d6334a', pants: '#2c2f3a', accent: '#ffd166', shoes: '#f5f5f5' },
+    colors: { hair: '#243256', skin: '#f3d2b8', eyes: '#3fa7ff', top: '#852e48', pants: '#253253', accent: '#f16a54', shoes: '#a3b6d2' },
   },
   {
     id: 'ren',
@@ -18,7 +18,7 @@ export const CHARACTERS = [
     title: 'Silberklinge',
     hairStyle: 'swept',
     outfit: 'coat',
-    colors: { hair: '#dfe6ee', skin: '#e9c3a3', eyes: '#8e5cff', top: '#2f6f5e', pants: '#1f2530', accent: '#c9f2e1', shoes: '#3b2a20' },
+    colors: { hair: '#c8d4ed', skin: '#e9c3a3', eyes: '#8e5cff', top: '#2556a5', pants: '#263855', accent: '#ebb96d', shoes: '#222f4d' },
   },
   {
     id: 'takeshi',
@@ -27,16 +27,16 @@ export const CHARACTERS = [
     title: 'Funkenwächter',
     hairStyle: 'short',
     outfit: 'hoodie',
-    colors: { hair: '#1c1a1f', skin: '#c99872', eyes: '#ff8a3d', top: '#f29e38', pants: '#3a4a6b', accent: '#232323', shoes: '#d14b3a' },
+    colors: { hair: '#1c1a1f', skin: '#c99872', eyes: '#ff8a3d', top: '#3d5166', pants: '#293550', accent: '#ff8e4e', shoes: '#1c2943' },
   },
   {
     id: 'aiko',
     name: 'Aiko',
     gender: 'f',
-    title: 'Kirschblütenjägerin',
+    title: 'Himmelspilotin',
     hairStyle: 'ponytail',
     outfit: 'jacket',
-    colors: { hair: '#ff7eb6', skin: '#f6d7c3', eyes: '#2fc6a5', top: '#3d5fc4', pants: '#273049', accent: '#ffffff', shoes: '#ffffff' },
+    colors: { hair: '#e9b888', skin: '#f6d7c3', eyes: '#2fc6a5', top: '#203d78', pants: '#45567a', accent: '#67d7f0', shoes: '#d4def2' },
   },
   {
     id: 'yuna',
@@ -45,7 +45,7 @@ export const CHARACTERS = [
     title: 'Abendrot-Taktikerin',
     hairStyle: 'bob',
     outfit: 'hoodie',
-    colors: { hair: '#ff9a3c', skin: '#f1cdb0', eyes: '#5a8dff', top: '#7b4fc9', pants: '#2b2b38', accent: '#ffe08a', shoes: '#ffcf5c' },
+    colors: { hair: '#ad5360', skin: '#f1cdb0', eyes: '#5a8dff', top: '#cdd8ef', pants: '#2c3457', accent: '#ff8153', shoes: '#314875' },
   },
   {
     id: 'hikari',
@@ -54,7 +54,7 @@ export const CHARACTERS = [
     title: 'Mondschein-Scharfschützin',
     hairStyle: 'long',
     outfit: 'coat',
-    colors: { hair: '#5b3fa8', skin: '#e8bfa0', eyes: '#ffcc33', top: '#e8e4f2', pants: '#3b3355', accent: '#9b7bff', shoes: '#2c2540' },
+    colors: { hair: '#393153', skin: '#e8bfa0', eyes: '#ffcc33', top: '#e2e8ff', pants: '#302f50', accent: '#9484fa', shoes: '#242644' },
   },
 ];
 

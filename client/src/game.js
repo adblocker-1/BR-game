@@ -151,12 +151,12 @@ export class Game {
       m.model.shadow.visible = true;
       m.model.shadow.position.y = 0.045;
       m.model.shadow.material.opacity = 0.5;
-      m.model.root.rotation.y = m.id === menu.selected ? Math.sin(menu.t * 0.5) * 0.25 : m.x * -0.08;
-      m.model.update(dt, { speed: moving > 0.15 ? 5 : 0, grounded: true, gliding: false, alive: true, pitch: 0, sprint: false });
+      m.model.root.rotation.y = m.id === menu.selected ? (m.model.def.gender === 'f' ? -0.42 : 0.42) + Math.sin(menu.t * 0.5) * 0.17 : m.x * -0.08;
+      m.model.update(dt, { lobby:true, speed: moving > 0.15 ? 5 : 0, grounded: true, gliding: false, alive: true, pitch: 0, sprint: false });
     }
     const a = Math.sin(menu.t * 0.13) * 0.42;
     const focusY = menu.world.heightAt(0, -5.6) + 1.12;
-    const dist = this.camera.aspect < 1 ? 6.4 : 4.9;
+    const dist = this.camera.aspect < 1 ? 6.4 : (window.innerWidth > 1040 ? 3.65 : 4.9);
     this.camera.position.set(Math.sin(a) * dist, focusY + 0.42, -5.6 - Math.cos(a) * dist);
     this.camera.lookAt(0, focusY, -5.6);
     this.sun.position.set(-60, 48, -50);
@@ -480,7 +480,8 @@ export class Game {
 
   frame(now) {
     requestAnimationFrame((t) => this.frame(t));
-    const dt = Math.min(0.25, (now - this.last) / 1000);
+    // Der erste Frame-Zeitstempel kann vor dem Ende der Initialisierung liegen.
+    const dt = THREE.MathUtils.clamp((now - this.last) / 1000, 0, 0.25);
     this.last = now;
     if (!this.active || !this.world) {
       if (this.menu) this.updateMenuScene(dt);
