@@ -518,6 +518,42 @@ function limb(rTop, rBottom, length) {
   return g;
 }
 
+// Gefalteter Drachenflügel. Die Leinen und das Tuch teilen dieselben Ankerpunkte.
+function buildWing(c) {
+  const wing = new THREE.Group();
+  const vertices = [], colors = [], lines = [];
+  function point(u, v) {
+    const t = Math.abs(u);
+    return [u * 1.95, 1.54 - 0.72 * t ** 2 + 0.15 * Math.sin(v * Math.PI),
+      0.92 * t ** 1.6 - 0.83 + v * (1.58 - 0.96 * t)];
+  }
+  for (let i = -10; i < 10; i++) {
+    const band = Math.floor(Math.abs(i + 0.5));
+    for (let j = 0; j < 5; j++) {
+      const col = new THREE.Color(j === 0 || band === 9 ? c.top :
+        band === 6 || (band < 3 && j === 4 - band) ? '#fff7ca' : c.accent);
+      const a = point(i / 10, j / 5), b = point((i + 1) / 10, j / 5);
+      const d = point(i / 10, (j + 1) / 5), e = point((i + 1) / 10, (j + 1) / 5);
+      vertices.push(...a, ...d, ...b, ...d, ...e, ...b);
+      for (let k = 0; k < 6; k++) colors.push(col.r, col.g, col.b);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  geo.computeVertexNormals();
+  wing.add(new THREE.Mesh(geo, toon('#ffffff', { vertexColors: true, side: THREE.DoubleSide })));
+  for (const sign of [-1, 1]) {
+    for (const u of [0.3, 0.9]) {
+      lines.push(sign * 0.29, 0, 0, ...point(u * sign, 0.4));
+    }
+  }
+  const cords = new THREE.BufferGeometry();
+  cords.setAttribute('position', new THREE.Float32BufferAttribute(lines, 3));
+  wing.add(new THREE.LineSegments(cords, new THREE.LineBasicMaterial({ color: '#252144' })));
+  return wing;
+}
+
 /**
  * Eine Spielfigur mit Gelenken (Hüfte, Knie, Schulter, Ellbogen, Kopf) und prozeduraler Animation.
  */
@@ -535,6 +571,9 @@ export class CharacterModel {
     this.root.add(this.body);
     this.body.scale.setScalar(fem ? 0.965 : 1.0);
     this.sway = [];
+    this.turn = 0;
+    this.lastYaw = null;
+    this.drive = 0;
 
     const boots = outfit === 'coat';
     const topDark = darken(c.top, 0.25);
@@ -725,26 +764,8 @@ export class CharacterModel {
     this.buildAccessories(c, C, part);
 
     // ---------- Gleitschirm ----------
-    this.glider = new THREE.Group();
-    const canopy = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.5, 1.4, 28, 1, true, Math.PI - 1.1, 2.2), toon(c.accent, { side: THREE.DoubleSide }));
-    canopy.rotation.x = Math.PI / 2;
-    canopy.position.y = 1.5;
-    this.glider.add(canopy);
-    for (const [z, col] of [[0, c.top], [-0.55, '#ffffff'], [0.55, '#ffffff']]) {
-      const stripe = new THREE.Mesh(new THREE.CylinderGeometry(1.515, 1.515, 0.22, 28, 1, true, Math.PI - 1.1, 2.2), toon(col, { side: THREE.DoubleSide }));
-      stripe.rotation.x = Math.PI / 2;
-      stripe.position.set(0, 1.5, z);
-      this.glider.add(stripe);
-    }
-    const lineMat = new THREE.LineBasicMaterial({ color: 0x2a2236 });
-    const pts = [];
-    for (const sx of [-1, 1]) {
-      pts.push(new THREE.Vector3(sx * 0.25, 1.45, 0), new THREE.Vector3(sx * 1.33, 2.2, 0));
-      pts.push(new THREE.Vector3(sx * 0.25, 1.45, 0), new THREE.Vector3(sx * 0.6, 2.85, 0));
-    }
-    this.glider.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(pts), lineMat));
-    this.glider.position.y = 0.3;
-    this.glider.visible = false;
+    this.glider = buildWing(c);
+    this.glider.position.y = 1.7;
     this.root.add(this.glider);
 
     // ---------- Namensschild ----------
@@ -792,6 +813,19 @@ export class CharacterModel {
       if (o.isMesh && !o.userData.isOutline) o.castShadow = true;
     });
     face.castShadow = false;
+    // Weicher Kontaktschatten auch auf der niedrigsten Qualitätsstufe.
+    const shade = canvasTexture(64, 64, ctx => {
+      const fade = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
+      fade.addColorStop(0, '#25184b');
+      fade.addColorStop(1, '#25184b00');
+      ctx.fillStyle = fade;
+      ctx.fillRect(0, 0, 64, 64);
+    });
+    this.shadow = new THREE.Mesh(new THREE.PlaneGeometry(1.55, 1.15),
+      new THREE.MeshBasicMaterial({ map: shade, transparent: true, depthWrite: false }));
+    this.shadow.rotation.x = -Math.PI / 2;
+    this.shadow.visible = false;
+    this.root.add(this.shadow);
     this.setWeapon(0);
   }
 
@@ -818,7 +852,7 @@ export class CharacterModel {
       g.position.set(...s.pivot);
       g.add(build(s.geos));
       this.hair.add(g);
-      this.sway.push({ group: g, amp: s.amp, x: 0 });
+      this.sway.push({ group: g, amp: s.amp, x: 0, velocity: 0 });
     }
     if (style.ribbon) {
       const [x, y, z] = style.ribbon;
@@ -870,7 +904,7 @@ export class CharacterModel {
       g.position.set(0.02, 0.54, 0.075);
       g.add(m);
       this.torso.add(g);
-      this.sway.push({ group: g, amp: 0.9, x: 0 });
+      this.sway.push({ group: g, amp: 0.9, x: 0, velocity: 0 });
     } else if (id === 'takeshi') {
       // Kopfhörer um den Hals
       const band = part(new THREE.TorusGeometry(0.085, 0.014, 8, 20, Math.PI * 1.25), '#2b2b33');
@@ -992,6 +1026,20 @@ export class CharacterModel {
     const armed = this.isGun;
     const ninja = fast > 0.4 && !armed && s.sprint; // Anime-Sprint mit nach hinten gestreckten Armen
 
+    // Kurvenneigung und verzögerte Gegenbewegung beim Abbremsen.
+    const delta = this.root.rotation.y - (this.lastYaw ?? this.root.rotation.y);
+    this.lastYaw = this.root.rotation.y;
+    const rate = Math.atan2(Math.sin(delta), Math.cos(delta)) / Math.max(dt, 0.001);
+    this.turn = THREE.MathUtils.damp(this.turn, THREE.MathUtils.clamp(rate / 4, -1, 1), 9, dt);
+    const drive = amp * mf;
+    this.drive = THREE.MathUtils.damp(this.drive, drive, 7, dt);
+    const impulse = grounded ? drive - this.drive : 0;
+    if (s.gliding) {
+      this.glider.rotation.z = 0.33 * this.turn - mr * 0.22 + 0.04 * Math.sin(this.idleT * 2);
+      this.glider.rotation.x = -0.07 * mf + 0.045 * Math.cos(this.idleT * 2.4);
+      this.glider.scale.y = 1 + 0.035 * Math.sin(this.idleT * 3);
+    }
+
     // Landung erkennen (federt in den Knien ab)
     if (grounded && !this.wasGrounded && this.airTime > 0.22) {
       this.landT = LAND_TIME;
@@ -1072,7 +1120,7 @@ export class CharacterModel {
     }
     const bob = grounded ? Math.cos(this.phase * 2) * 0.03 * amp * (1 + fast * 0.5) : 0;
     this.body.position.y = bob - 0.15 * land + (flinch > 0 ? Math.sin(this.hitT * 70) * 0.012 : 0);
-    const roll = grounded ? -mr * 0.11 * amp + sn * 0.03 * amp : s.gliding ? Math.sin(this.idleT * 1.1) * 0.05 : 0;
+    const roll = grounded ? this.turn * amp * 0.19 - mr * 0.14 * amp + sn * 0.03 * amp : s.gliding ? this.glider.rotation.z * 0.45 : 0;
     this.body.rotation.z = lerp(this.body.rotation.z, roll, dt * 8);
     this.body.rotation.x = lerp(this.body.rotation.x, s.gliding ? -0.16 - Math.min(0.2, speed * 0.015) : 0, dt * 5);
 
@@ -1096,7 +1144,7 @@ export class CharacterModel {
     const lean = grounded ? (0.09 * amp + (ninja ? 0.36 : 0.22 * fast)) * (mf >= -0.2 ? 1 : -0.5) : !s.gliding && vy < -2 ? 0.1 : 0;
     const swingEase = swing >= 0 ? swing * swing * (3 - 2 * swing) : 0;
     const twist = swing >= 0 ? this.swingDir * (0.55 - swingEase * 1.1) : sn * 0.15 * amp * (mf >= 0 ? 1 : -1);
-    this.torso.rotation.x = lerp(this.torso.rotation.x, -lean - 0.28 * land + 0.2 * flinch + 0.045 * recoil - (swing >= 0 ? 0.18 : 0), dt * 10);
+    this.torso.rotation.x = lerp(this.torso.rotation.x, -lean - 0.19 * impulse - 0.28 * land + 0.2 * flinch + 0.045 * recoil - (swing >= 0 ? 0.18 : 0), dt * 10);
     this.torso.rotation.y = lerp(this.torso.rotation.y, twist + this.flinchDir * 0.22 * flinch, dt * 14);
     this.torso.rotation.z = lerp(this.torso.rotation.z, grounded ? -mr * 0.07 * amp : 0, dt * 8);
     this.torso.position.y = 0.99 + Math.sin(this.idleT * 1.9) * 0.005 * (1 - amp);
@@ -1109,9 +1157,16 @@ export class CharacterModel {
     // Haare und Schal schwingen nach hinten und pendeln nach
     for (const w of this.sway) {
       const target = Math.min(1.1, amp * w.amp * Math.max(0.2, mf) + (s.gliding ? w.amp * 0.9 : 0) + (!grounded && !s.gliding ? w.amp * (vy < 0 ? 0.8 : 0.2) : 0));
-      w.x = lerp(w.x, target, dt * 5);
+      // Gedämpfte Feder in kleinen Schritten, auch bei niedriger Bildrate stabil.
+      let remaining = Math.min(dt, 0.1);
+      while (remaining > 0) {
+        const h = Math.min(remaining, 1 / 90);
+        w.velocity += ((target - w.x) * 115 - 13 * w.velocity) * h;
+        w.x += w.velocity * h;
+        remaining -= h;
+      }
       w.group.rotation.x = w.x + Math.sin(this.idleT * 3.1 + w.amp * 7) * 0.035 * (1 + amp * 2) + land * 0.25;
-      w.group.rotation.z = Math.sin(this.idleT * 2.3 + w.amp * 3) * 0.03 * (1 + amp * 2) + mr * amp * 0.25;
+      w.group.rotation.z = Math.sin(this.idleT * 2.3 + w.amp * 3) * 0.03 * (1 + amp * 2) + mr * amp * 0.25 - this.turn * w.amp * 0.4;
     }
 
     // ---------- Arme (Rz wirkt vor Rx; links negativ = nach außen; Ellbogen positiv = beugen) ----------
@@ -1184,7 +1239,13 @@ export class CharacterModel {
   }
 
   dispose() {
+    this.shadow.material.map.dispose();
+    this.shadow.material.dispose();
     this.root.traverse((o) => {
+      if (o.isLineSegments) {
+        o.geometry.dispose();
+        o.material.dispose();
+      }
       if (o.isSprite) {
         o.material.map?.dispose();
         o.material.dispose();

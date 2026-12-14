@@ -17,6 +17,19 @@ function fmtTime(s) {
 
 const CAUSE_TEXT = { zone: 'die Zone', disconnect: 'Verbindungsabbruch', leave: 'Verlassen' };
 
+// Winkel relativ zur Kamera. Bei akutem Schaden zählt der aktuelle Ring.
+export function zoneGuide(z, pos, yaw, outside) {
+  if (!pos || !z) return { text: '' };
+  if (z.st === 'final' || z.r <= 0) return { text: `Kein Schutz mehr · −${z.dps} LP/s` };
+  if (!outside && z.tr === 0) return { text: 'Letzter Ring · bleib in der Mitte' };
+  const dx = (outside ? z.cx : z.tx) - pos.x;
+  const dz = (outside ? z.cz : z.tz) - pos.z;
+  const distance = Math.ceil(Math.hypot(dx, dz) - (outside ? z.r : z.tr));
+  if (distance <= 0) return { text: outside ? 'Am Zonenrand · weiter hinein' : 'In der nächsten Zone' };
+  const label = outside ? `Zur Zone · −${z.dps} LP/s` : 'Nächste Zone';
+  return { text: `${distance} m · ${label}`, angle: Math.atan2(dx, -dz) + yaw };
+}
+
 export class Hud {
   constructor() {
     this.root = $('hud');
@@ -71,17 +84,24 @@ export class Hud {
     let text;
     if (z.st === 'wait') text = `Zone ${z.ph}/${z.n} · schrumpft in ${fmtTime(z.t)}`;
     else if (z.st === 'shrink') text = `⚠ Zone ${z.ph}/${z.n} schrumpft! ${fmtTime(z.t)}`;
-    else text = '⚠ Finale Zone – sie verschwindet vollständig';
+    else text = '⚠ Zone geschlossen';
     this.set('zone-info', text);
   }
 
-  setOutside(outside, dps) {
-    $('zone-vignette').classList.toggle('on', outside);
-    this.set('match-info', outside ? `Außerhalb der Zone! −${dps} LP/s – folge dem weißen Kreis auf der Karte` : 'Bleib innerhalb des lila Rings');
+  setNavigation(zone, pos, yaw, outside) {
+    const { text, angle } = zoneGuide(zone, pos, yaw, outside);
+    const danger = !!pos && outside;
+    $('zone-vignette').classList.toggle('on', danger);
+    $('match-info').classList.toggle('danger', danger);
+    $('match-info').classList.toggle('hidden', !text);
+    const arrow = $('zone-arrow');
+    arrow.classList.toggle('hidden', angle === undefined);
+    if (angle !== undefined) arrow.style.transform = `rotate(${angle}rad)`;
+    this.set('zone-distance', text);
   }
 
   setAlive(alive, total, kills) {
-    this.set('alive-info', `👤 ${alive}/${total} übrig · ⚔ ${kills}`);
+    this.set('alive-info', `${alive} von ${total} übrig · ${kills} K. o.`);
   }
 
   setSpeedLines(on) {
@@ -94,6 +114,10 @@ export class Hud {
     const el = $('ai-notice');
     el.classList.toggle('hidden', !text);
     if (text) el.textContent = text;
+  }
+
+  setGliding(active) {
+    this.root.classList.toggle('gliding', active);
   }
 
   setPrompt(text) {
@@ -316,7 +340,7 @@ export class LobbyView {
     $('lobby-players').innerHTML = players.join('');
     $('lobby-notice').textContent = info.humans <= 1
       ? (single
-        ? 'Einzelspieler: Alle 11 Gegner sind KI-gesteuert.'
+        ? `Einzelspieler: Alle ${info.bots} Gegner sind KI-gesteuert.`
         : 'Noch keine anderen menschlichen Spieler verbunden – freie Plätze werden beim Start mit KI-Gegnern aufgefüllt.')
       : `${info.humans} menschliche Spieler verbunden. ${info.bots} Plätze werden mit KI-Gegnern aufgefüllt.`;
     $('lobby-share').textContent = single ? '' : `Andere Geräte: ${window.location.origin} öffnen, „Mehrspieler“ wählen${info.code ? ` und Raumcode ${info.code} eingeben` : ' (ohne Raumcode)'}.`;

@@ -1,0 +1,273 @@
+// Prozedurale Kulisse und Vegetation. Alle Positionen folgen dem Raum-Seed.
+import * as THREE from 'three';
+import { mulberry32 } from '../../../shared/rng.js';
+import { ARENA_HALF, WATER_LEVEL } from '../../../shared/constants.js';
+import { canvasTexture } from './toon.js';
+
+const TAU = Math.PI * 2;
+const up = new THREE.Vector3(0, 1, 0);
+
+// Blattgruppen mit durchbrochener Silhouette statt geschlossener Baumkronen.
+function sprayMap() {
+  const rand = mulberry32(825);
+  return canvasTexture(256, 256, ctx => {
+    for (let i = 0; i < 105; i++) {
+      const a = i * 2.4, r = Math.sqrt(rand()) * 103;
+      const x = 128 + r * Math.cos(a), y = 128 + r * Math.sin(a);
+      for (let j = 0; j < 24; j++) {
+        const angle = rand() * TAU, dist = rand() * 22;
+        const light = 48 + rand() * 30 + y * 0.075;
+        ctx.fillStyle = `hsl(62 23% ${light}%)`;
+        ctx.beginPath();
+        ctx.ellipse(x + Math.sin(angle)*dist, y + Math.cos(angle)*dist, 2 + rand()*5, 1 + rand()*2, -angle, 0, TAU);
+        ctx.fill();
+      }
+    }
+  });
+}
+
+let leaves;
+function foliageMaterial() {
+  if (leaves) return leaves;
+  leaves = new THREE.MeshLambertMaterial({
+    map: sprayMap(), side: THREE.DoubleSide, alphaTest: 0.34,
+  });
+  const time = { value: 0 };
+  leaves.uniforms = { uTime: time };
+  leaves.onBeforeCompile = shader => {
+    shader.uniforms.uTime = time;
+    shader.vertexShader = 'uniform float uTime;\n' + shader.vertexShader.replace('#include <begin_vertex>', `
+      #include <begin_vertex>
+      vec3 origin = instanceMatrix[3].xyz;
+      transformed.x += 0.034 * uv.y * sin(uTime*2.2 + origin.x*0.52 + origin.z + origin.y);
+    `);
+    // Gleichmäßiges Streulicht im Inneren der Krone.
+    shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_begin>', `
+      #include <normal_fragment_begin>
+      normal = normalize(normal * 0.42 + mat3(viewMatrix) * vec3(0.,1.,0.));
+    `);
+  };
+  return leaves;
+}
+
+export function plantValley(group, world, animated, low) {
+  const rand = mulberry32(world.seed ^ 9577);
+  const crowns = [], limbs = [];
+  const matrix = new THREE.Object3D();
+  function spray(x,y,z,size,color,tilt) {
+    matrix.position.set(x,y,z);
+    matrix.rotation.set(tilt, rand()*TAU, rand()-0.5, 'YXZ');
+    matrix.scale.set(size, size*(0.62+rand()*0.32), 1);
+    matrix.updateMatrix();
+    crowns.push([matrix.matrix.clone(),color]);
+  }
+  function branch(a,b,width) {
+    const delta = b.clone().sub(a);
+    matrix.position.lerpVectors(a,b,0.5);
+    matrix.scale.set(width,delta.length()+0.08,width);
+    matrix.quaternion.setFromUnitVectors(up,delta.normalize());
+    matrix.updateMatrix();
+    limbs.push(matrix.matrix.clone());
+  }
+  for (const tree of world.decor) {
+    if (tree.type !== 'tree') continue;
+    const {x,z,y0,scale:s,rot} = tree;
+    const cherry = tree.kind === 'cherry';
+    const pine = !cherry && rand() < 0.72;
+    const tint = new THREE.Color(cherry ? (rand()<0.45 ? '#ffd4bc' : '#ff9da7') :
+      pine ? '#46836d' : (rand()<0.5 ? '#b1bb62' : '#d87f40'));
+    const at = (u,v,w) => new THREE.Vector3(x+u*s,y0+v*s,z+w*s);
+    const fork = at(0.18*Math.cos(rot),2.6,0.18*Math.sin(rot));
+    branch(at(0,-0.36,0),fork,0.43*s);
+    branch(fork, at(0,pine?9:5.8,0),0.23*s);
+    const count = pine ? 21 : 11;
+    for (let i=0;i<count;i++) {
+      const f = i/count, a = rot+i*2.4;
+      const reach = (pine?2.1:2.55)*(1-f*0.92)*(0.8+rand()*0.36);
+      const h = pine ? 2.7+6.6*f : 3.8+2.6*f+rand()*0.65;
+      const end = at(Math.cos(a)*reach,h,Math.sin(a)*reach);
+      branch(pine ? at(0,h+0.18,0) : fork,end,(pine?0.065:0.14)*s);
+      const spread = pine ? 1.85-f*0.82 : 2.26;
+      const n = (pine?3:7) - (low?1:0);
+      for (let j=0;j<n;j++) {
+        const t = j/n, r = spread*s*0.5;
+        const c = tint.clone().multiplyScalar((0.68+f*0.95)*(0.8+rand()*0.76));
+        spray(end.x+(rand()-0.5)*r,end.y+(rand()-0.5)*r,end.z+(rand()-0.5)*r,
+          spread*s*(0.8+rand()*0.6),c,t*2.5);
+      }
+    }
+    // Niedrige Farne am Stamm.
+    for(let i=0;i<8;i++){
+      const a = rand()*TAU, r = 0.4+rand()*1.25;
+      const u=x+r*Math.cos(a), v=z+r*Math.sin(a);
+      spray(u,world.heightAt(u,v)+0.26,v,1.05,new THREE.Color('#718340'),rand());
+    }
+  }
+  const wood = new THREE.MeshLambertMaterial({color:'#563934'});
+  wood.userData.transient = true;
+  const trunks = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.36,1,1,8),wood,limbs.length);
+  limbs.forEach((m,i)=>trunks.setMatrixAt(i,m));
+  // Gewölbte Zweige behalten auch in der Seitenansicht Volumen.
+  const sprayGeo = new THREE.PlaneGeometry(1,1,2,2);
+  const pos = sprayGeo.attributes.position;
+  for (let i=0; i<pos.count; i++) {
+    pos.setZ(i, 0.38*(pos.getX(i)**2 + pos.getY(i)**2));
+  }
+  sprayGeo.computeVertexNormals();
+  const foliage = new THREE.InstancedMesh(sprayGeo,foliageMaterial(),crowns.length);
+  crowns.forEach(([m,c],i)=>{foliage.setMatrixAt(i,m); foliage.setColorAt(i,c);});
+  animated.push(foliage.material);
+  trunks.castShadow = trunks.receiveShadow = foliage.castShadow = true;
+  group.add(trunks,foliage);
+}
+
+// Wege und weiche Bodenschatten in den Farbkanälen einer gemeinsamen Karte.
+export function landscapeMap(world) {
+  const N=1024, span=ARENA_HALF*2+24;
+  const map = canvasTexture(N,N,ctx=>{
+    ctx.fillStyle='#ff0000';
+    ctx.fillRect(0,0,N,N);
+    const scale=N/span;
+    ctx.translate(N/2,N/2);
+    ctx.scale(scale,scale);
+    const nodes=[{x:0,z:0}];
+    const houses=world.decor.filter(d=>d.type==='house');
+    // Kürzeste Verbindung zum bisherigen Netz.
+    while(houses.length) {
+      let best=Infinity, start, index;
+      for(const a of nodes) houses.forEach((b,i)=>{
+        const dist=Math.hypot(a.x-b.x,a.z-b.z);
+        if(dist<best){best=dist;start=a;index=i;}
+      });
+      const [end]=houses.splice(index,1);
+      nodes.push(end);
+      ctx.beginPath();
+      ctx.moveTo(start.x,start.z);
+      ctx.quadraticCurveTo((start.x+end.x)*0.5+(end.z-start.z)*0.18,
+        (start.z+end.z)*0.5-(end.x-start.x)*0.18,end.x,end.z);
+      for(const w of [7,5.5,4,3,2]){
+        ctx.lineWidth=w;
+        ctx.strokeStyle='rgba(255,255,0,0.42)';
+        ctx.stroke();
+      }
+    }
+    ctx.globalCompositeOperation='multiply';
+    for(const d of world.decor){
+      if(!['tree','house','rock','wall','crate'].includes(d.type)) continue;
+      ctx.save();
+      ctx.translate(d.x,d.z);
+      ctx.scale((d.hx||d.r||1.1)*1.5+1.6,(d.hz||d.r||1.1)*1.5+1.6);
+      const shade=ctx.createRadialGradient(0,0,0,0,0,1);
+      shade.addColorStop(0,'#31ffff');
+      shade.addColorStop(1,'#ffffff');
+      ctx.fillStyle=shade;
+      ctx.fillRect(-1,-1,2,2);
+      ctx.restore();
+    }
+  });
+  map.flipY=false;
+  map.colorSpace=THREE.NoColorSpace;
+  return map;
+}
+
+// In der Ferne folgen die Hänge dem quadratischen Spielfeld. Jede Bergkette
+// hat echte Tiefe, damit sich die Silhouetten beim Gleitflug gegeneinander bewegen.
+export function foothills(group,world) {
+  const rand=mulberry32(world.seed ^ 3751);
+  const conifers=[];
+  const transform=new THREE.Object3D();
+  for(let layer=0;layer<2;layer++){
+    const segments=384, rows=18;
+    const geo=new THREE.PlaneGeometry(1,1,segments,rows);
+    const pos=geo.attributes.position;
+    const colors=[];
+    for(let i=0;i<=segments;i++){
+      const a=i/segments*TAU;
+      const x=Math.cos(a),z=Math.sin(a);
+      const start=(ARENA_HALF+10)/Math.max(Math.abs(x),Math.abs(z));
+      const crest=layer? 40+17*Math.sin(a*7)+17*Math.cos(a*11) : 17+8*Math.sin(a*9)+6*Math.cos(a*17);
+      for(let j=0;j<=rows;j++){
+        const f=j/rows;
+        const r=start+layer*88+f*(layer?175:110);
+        const h=-5+Math.sin(f*Math.PI)*(crest+2*Math.sin(a*52+f*6)+rand()*2.2);
+        pos.setXYZ(j*(segments+1)+i,x*r,h,z*r);
+        const tint=new THREE.Color(layer?'#57627c':'#27464d');
+        tint.lerp(new THREE.Color('#a7a4aa'),Math.min(0.7,h/165+rand()*0.13));
+        colors.push(tint.r,tint.g,tint.b);
+        if(!layer && j>0 && j<10 && rand()<0.65) {
+          const s=2+rand()*6;
+          transform.position.set(x*r,h+s*0.28,z*r);
+          transform.scale.set(s*0.32,s,s*0.32);
+          transform.updateMatrix();
+          conifers.push(transform.matrix.clone());
+        }
+      }
+    }
+    geo.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
+    geo.computeVertexNormals();
+    const material=new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide});
+    material.userData.transient=true;
+    group.add(new THREE.Mesh(geo,material));
+  }
+  const mat=new THREE.MeshLambertMaterial({color:'#1e4142'});
+  mat.userData.transient=true;
+  const forest=new THREE.InstancedMesh(new THREE.ConeGeometry(1,1,6),mat,conifers.length);
+  conifers.forEach((m,i)=>forest.setMatrixAt(i,m));
+  group.add(forest);
+}
+
+// Blüten und Schilf als gekreuzte, instanzierte Büschel.
+let meadow;
+export function wildflowers(world,group,land) {
+  const rand=mulberry32(world.seed ^ 43912);
+  if (!meadow) {
+    const rng=mulberry32(398);
+    const map=canvasTexture(256,128,ctx=>{
+      ctx.lineCap='round';
+      for(let i=0;i<78;i++){
+        const x=38+rng()*180, bend=(x-128)*0.28;
+        const y=18+rng()*84;
+        ctx.beginPath();
+        ctx.moveTo(x,130);
+        ctx.quadraticCurveTo(x, y+18,x+bend,y);
+        ctx.lineWidth=1+rng()*2;
+        ctx.strokeStyle=rng()<0.5?'#627542':'#b7b865';
+        ctx.stroke();
+        if (i%2) {
+          ctx.fillStyle=rng()<0.65?'#fff5cd':'#ffb156';
+          for(let petal=0;petal<5;petal++) {
+            ctx.beginPath();
+            ctx.ellipse(x+bend+Math.cos(petal*1.257)*3,y+Math.sin(petal*1.257)*3,3,2,petal*1.257,0,TAU);
+            ctx.fill();
+          }
+        }
+      }
+    });
+    meadow=new THREE.MeshLambertMaterial({map,side:THREE.DoubleSide,alphaTest:0.36});
+  }
+  const N=land.image.width;
+  const pixels=land.image.getContext('2d').getImageData(0,0,N,N).data;
+  const coord=p=>Math.floor(N*(0.5+p/(ARENA_HALF*2+24)));
+  const transforms=[];
+  const temp=new THREE.Object3D();
+  for(const d of world.decor) {
+    if(d.type!=='flower' && d.type!=='tree' && d.type!=='rock') continue;
+    for(let i=0;i<8;i++){
+      const a=rand()*TAU,r=(d.r||0)+rand()*3;
+      const x=d.x+r*Math.cos(a),z=d.z+r*Math.sin(a),y=world.heightAt(x,z);
+      if(Math.hypot(x,z)<13.7 || y<WATER_LEVEL+0.03 || pixels[4*(coord(z)*N+coord(x))+1]>90) continue;
+      const h=0.28+rand()*0.43;
+      temp.position.set(x,y+h*0.42,z);
+      temp.scale.set(2*h,h,1);
+      for(const rotation of [a,a+Math.PI/2]){
+        temp.rotation.set(0,rotation,0);
+        temp.updateMatrix();
+        transforms.push(temp.matrix.clone());
+      }
+    }
+  }
+  const mesh=new THREE.InstancedMesh(new THREE.PlaneGeometry(),meadow,transforms.length);
+  transforms.forEach((m,i)=>mesh.setMatrixAt(i,m));
+  mesh.receiveShadow=true;
+  group.add(mesh);
+}

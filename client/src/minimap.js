@@ -16,7 +16,7 @@ export class Minimap {
     const ctx = bg.getContext('2d');
     const s = size / (ARENA_HALF * 2);
     const tx = (x) => (x + ARENA_HALF) * s;
-    ctx.fillStyle = '#7cc56a';
+    ctx.fillStyle = '#54726a';
     ctx.fillRect(0, 0, size, size);
     // Höhenschattierung
     for (let y = 0; y < size; y += 6) {
@@ -32,7 +32,7 @@ export class Minimap {
     ctx.fill();
     for (const d of world.decor) {
       if (d.type === 'house') {
-        ctx.fillStyle = d.roof;
+        ctx.fillStyle = d.door === 1 ? "#98544a" : "#263441";
         ctx.fillRect(tx(d.x - d.hx), tx(d.z - d.hz), d.hx * 2 * s, d.hz * 2 * s);
       } else if (d.type === 'crate') {
         ctx.fillStyle = '#b07a43';
@@ -41,7 +41,7 @@ export class Minimap {
         ctx.fillStyle = '#9d97b0';
         ctx.fillRect(tx(d.x - d.hx), tx(d.z - d.hz), d.hx * 2 * s, d.hz * 2 * s);
       } else if (d.type === 'tree') {
-        ctx.fillStyle = d.kind === 'cherry' ? '#ff9cc6' : '#3f7f50';
+        ctx.fillStyle = d.kind === 'cherry' ? '#d39a97' : '#264b4b';
         ctx.beginPath();
         ctx.arc(tx(d.x), tx(d.z), 1.8 * s, 0, Math.PI * 2);
         ctx.fill();
@@ -52,7 +52,7 @@ export class Minimap {
         ctx.fill();
       }
     }
-    ctx.strokeStyle = '#6fe7ff';
+    ctx.strokeStyle = '#efd5a2';
     ctx.lineWidth = 4;
     ctx.strokeRect(2, 2, size - 4, size - 4);
     this.bg = bg;
@@ -79,7 +79,7 @@ export class Minimap {
       ctx.beginPath();
       ctx.arc(tx(zone.cx), tx(zone.cz), Math.max(0, zone.r) * s, 0, Math.PI * 2);
       ctx.stroke();
-      if (zone.st !== 'final') {
+      if (zone.st !== 'final' && zone.tr > 0) {
         ctx.setLineDash([5, 4]);
         ctx.strokeStyle = '#ffffff';
         ctx.lineWidth = 1.5;
