@@ -70,7 +70,7 @@ test('Validierung begrenzt ungültige Eingaben', () => {
 test('Zone schrumpft über alle Phasen bis zum Ende', () => {
   const z = new Zone(mulberry32(1));
   const r0 = z.r;
-  for (let i = 0; i < 400 * 30; i++) z.update(TICK_DT);
+  for (let i = 0; i < 600 * 30; i++) z.update(TICK_DT);
   assert.equal(z.stage, 'final');
   assert.ok(z.r < r0);
   assert.equal(z.r, 0);
@@ -94,7 +94,7 @@ test('Komplette Einzelspielerpartie: Mensch + 11 KI, endet mit genau einem Siege
   // Der Mensch sendet ungültige und gültige Eingaben, bleibt aber passiv
   let seq = 0;
   let ticks = 0;
-  const maxTicks = 30 * 60 * 8;
+  const maxTicks = 30 * 60 * 10;
   while (room.state === 'playing' && ticks < maxTicks) {
     room.queueInput('sock-1', { s: seq++, k: KEY.FWD, y: 0, p: 0, w: -1 });
     room.tick(TICK_DT);

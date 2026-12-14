@@ -55,6 +55,18 @@ export class Minimap {
     ctx.strokeStyle = '#efd5a2';
     ctx.lineWidth = 4;
     ctx.strokeRect(2, 2, size - 4, size - 4);
+    for (const site of world.decor.filter(d => d.type === 'district')) {
+      const x=tx(site.x), y=tx(site.z);
+      ctx.fillStyle='#ffc176';
+      ctx.fillRect(x-10,y-7,20,14);
+      ctx.textAlign='center';
+      ctx.font='bold 19px sans-serif';
+      ctx.lineWidth=5;
+      ctx.strokeStyle='#192334';
+      ctx.strokeText(site.label,x,y-11);
+      ctx.fillStyle='#fff6df';
+      ctx.fillText(site.label,x,y-11);
+    }
     this.bg = bg;
   }
 

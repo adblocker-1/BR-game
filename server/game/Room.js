@@ -1,7 +1,7 @@
 // Ein Raum = eine Partie. Der Raum simuliert serverseitig maßgeblich:
 // Bewegung, Treffer, Lebenspunkte, Beute, Zone, Ausscheiden und Sieg.
 import {
-  TICK_DT, SNAPSHOT_EVERY_TICKS, KEY, FLAG, MAX_HP, MAX_ARMOR, PLAYER_HEIGHT,
+  ARENA_HALF, TICK_DT, SNAPSHOT_EVERY_TICKS, KEY, FLAG, MAX_HP, MAX_ARMOR, PLAYER_HEIGHT,
   PICKUP_RANGE, DROP_HEIGHT, HEADSHOT_HEIGHT, MEDKIT_HEAL, ARMOR_PICKUP,
 } from '../../shared/constants.js';
 import { CHARACTER_IDS, BOT_NAMES } from '../../shared/characters.js';
@@ -9,7 +9,7 @@ import { WEAPONS, WEAPON_IDS, weaponIndex } from '../../shared/weapons.js';
 import { mulberry32, pick, pickWeighted, randRange } from '../../shared/rng.js';
 import {
   createWorld, stepPlayer, aimPivot, aimDirection, raycastWorld, rayCylinder,
-  hasLineOfSight, findOpenPoint,
+  hasLineOfSight, findOpenPoint, reachableLoot,
 } from '../../shared/world.js';
 import { Zone } from './Zone.js';
 import { BotBrain } from './Bot.js';
@@ -263,9 +263,15 @@ export class Room {
       }
     }
 
-    // Absprung: alle starten gleitend über der Arena
+    // Verteilte Starts, auch bei ungünstigem Seed mit begrenzter Suche.
+    const starts = [];
     for (const p of this.players.values()) {
-      const pt = findOpenPoint(this.world, this.rand, 100);
+      let pt;
+      for (let attempt = 0; attempt < 48; attempt++) {
+        pt = findOpenPoint(this.world, this.rand, ARENA_HALF - 18);
+        if (starts.every(q => Math.hypot(pt.x-q.x, pt.z-q.z) > 102)) break;
+      }
+      starts.push(pt);
       p.x = pt.x;
       p.z = pt.z;
       p.y = DROP_HEIGHT + this.rand() * 10;
@@ -300,7 +306,7 @@ export class Room {
   }
 
   spawnLoot() {
-    const chance = { center: 1, house: 0.85, crate: 0.8, open: 0.45 };
+    const chance = { district: 1, center: 1, house: 0.85, crate: 0.8, open: 0.45 };
     let weapons = 0;
     for (const spot of this.world.lootSpots) {
       if (this.rand() > (chance[spot.kind] ?? 0.5)) continue;
@@ -561,7 +567,7 @@ export class Room {
       for (const it of this.loot.values()) {
         const dx = it.x - p.x;
         const dz = it.z - p.z;
-        if (dx * dx + dz * dz > R2 || Math.abs(it.y - p.y) > 2.2) continue;
+        if (dx * dx + dz * dz > R2 || !reachableLoot(this.world,p,it)) continue;
         if (it.t === 'weapon') {
           const same = p.slots.find((s) => s && s.w === it.w);
           if (same) {
@@ -608,7 +614,7 @@ export class Room {
       const dx = it.x - p.x;
       const dz = it.z - p.z;
       const d = dx * dx + dz * dz;
-      if (d <= R2 && Math.abs(it.y - p.y) <= 2.2 && d < bestD) {
+      if (d <= R2 && d < bestD && reachableLoot(this.world,p,it)) {
         bestD = d;
         best = it;
       }

@@ -1,6 +1,6 @@
 // Spielansicht: Three.js-Szene, Client-Vorhersage mit Server-Abgleich, Interpolation, Kamera, Effekte.
 import * as THREE from 'three';
-import { createWorld, groundHeight, stepPlayer, aimPivot, aimDirection, raycastWorld } from '../../shared/world.js';
+import { createWorld, groundHeight, reachableLoot, stepPlayer, aimPivot, aimDirection, raycastWorld } from '../../shared/world.js';
 import { TICK_DT, FLAG, PICKUP_RANGE, KEY, MAX_PITCH } from '../../shared/constants.js';
 import { WEAPONS, WEAPON_IDS } from '../../shared/weapons.js';
 import { buildWorldMesh, buildSky } from './scene/worldMesh.js';
@@ -151,12 +151,12 @@ export class Game {
       m.model.shadow.visible = true;
       m.model.shadow.position.y = 0.045;
       m.model.shadow.material.opacity = 0.5;
-      m.model.root.rotation.y = m.id === menu.selected ? Math.sin(menu.t * 0.5) * 0.25 : m.x * -0.08;
-      m.model.update(dt, { speed: moving > 0.15 ? 5 : 0, grounded: true, gliding: false, alive: true, pitch: 0, sprint: false });
+      m.model.root.rotation.y = m.id === menu.selected ? (m.model.def.gender === 'f' ? -0.42 : 0.42) + Math.sin(menu.t * 0.5) * 0.17 : m.x * -0.08;
+      m.model.update(dt, { lobby:true, speed: moving > 0.15 ? 5 : 0, grounded: true, gliding: false, alive: true, pitch: 0, sprint: false });
     }
     const a = Math.sin(menu.t * 0.13) * 0.42;
     const focusY = menu.world.heightAt(0, -5.6) + 1.12;
-    const dist = this.camera.aspect < 1 ? 6.4 : 4.9;
+    const dist = this.camera.aspect < 1 ? 6.4 : (window.innerWidth > 1040 ? 3.65 : 4.9);
     this.camera.position.set(Math.sin(a) * dist, focusY + 0.42, -5.6 - Math.cos(a) * dist);
     this.camera.lookAt(0, focusY, -5.6);
     this.sun.position.set(-60, 48, -50);
@@ -167,6 +167,12 @@ export class Game {
   }
 
   animateWorld(group) {
+    for (const mesh of group.children) {
+      if (mesh.userData.range) {
+        const {center,radius} = mesh.boundingSphere;
+        mesh.visible = center.distanceToSquared(this.camera.position) < (mesh.userData.range+radius)**2;
+      }
+    }
     for (const mat of group.userData.animated) mat.uniforms.uTime.value = this.time;
     if (group.userData.grass) group.userData.grass.material.uniforms.uCam.value.copy(this.camera.position);
   }
@@ -474,7 +480,8 @@ export class Game {
 
   frame(now) {
     requestAnimationFrame((t) => this.frame(t));
-    const dt = Math.min(0.25, (now - this.last) / 1000);
+    // Der erste Frame-Zeitstempel kann vor dem Ende der Initialisierung liegen.
+    const dt = THREE.MathUtils.clamp((now - this.last) / 1000, 0, 0.25);
     this.last = now;
     if (!this.active || !this.world) {
       if (this.menu) this.updateMenuScene(dt);
@@ -686,7 +693,11 @@ export class Game {
       this.zoneMesh.material.uniforms.uRadius.value = Math.max(1, this.zone.r);
     }
     for (const l of this.loot.values()) {
+      const distance = l.mesh.position.distanceToSquared(this.camera.position);
+      l.mesh.visible = distance < 145 ** 2;
+      if (!l.mesh.visible) continue;
       const u = l.mesh.userData;
+      u.holder.visible = distance < 55 ** 2;
       u.holder.rotation.y += dt * 1.6;
       u.holder.position.y = 0.7 + Math.sin(this.time * 2.2 + u.phase) * 0.12;
     }
@@ -717,7 +728,7 @@ export class Game {
         const dx = l.data.x - this.local.x;
         const dz = l.data.z - this.local.z;
         const d = dx * dx + dz * dz;
-        if (d < bestD) {
+        if (d < bestD && reachableLoot(this.world,this.local,l.data)) {
           bestD = d;
           best = l.data;
         }

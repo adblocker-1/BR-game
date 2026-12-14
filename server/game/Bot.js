@@ -322,12 +322,14 @@ export class BotBrain {
     }
     const cx = zone ? zone.to.cx : 0;
     const cz = zone ? zone.to.cz : 0;
-    const r = zone ? Math.max(4, Math.min(zone.to.r, zone.r) * 0.8) : 60;
+    // Früh die Umgebung erkunden, statt sofort quer über die Karte zu laufen.
+    const local = zone && zone.phase < 2 && zone.stage === 'wait' && zone.timer > 25;
+    const r = local ? 75 : zone ? Math.max(4, Math.min(zone.to.r, zone.r) * 0.8) : 60;
     for (let i = 0; i < 10; i++) {
       const a = this.rand() * Math.PI * 2;
       const d = Math.sqrt(this.rand()) * r;
-      const x = Math.max(-ARENA_HALF + 5, Math.min(ARENA_HALF - 5, cx + Math.cos(a) * d));
-      const z = Math.max(-ARENA_HALF + 5, Math.min(ARENA_HALF - 5, cz + Math.sin(a) * d));
+      const x = Math.max(-ARENA_HALF + 5, Math.min(ARENA_HALF - 5, (local ? p.x : cx) + Math.cos(a) * d));
+      const z = Math.max(-ARENA_HALF + 5, Math.min(ARENA_HALF - 5, (local ? p.z : cz) + Math.sin(a) * d));
       if (!pointInsideCollider(world, x, z, 1)) {
         this.goal = { x, z };
         this.goalItem = null;

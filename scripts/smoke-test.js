@@ -1,6 +1,7 @@
 // Smoke-Test gegen einen LAUFENDEN Server.
 // Aufruf: npm run smoke            (Standard: http://localhost:3000)
 //         SMOKE_URL=http://192.168.1.20:3000 npm run smoke
+import { PROTOCOL_VERSION } from '../shared/constants.js';
 import { io } from 'socket.io-client';
 
 const URL = process.env.SMOKE_URL || `http://localhost:${process.env.PORT || 3000}`;
@@ -33,7 +34,7 @@ function waitFor(socket, event, ms = 10000) {
 }
 
 function join(socket, payload) {
-  return new Promise((resolve) => socket.emit('join', { protocol: 1, ...payload }, resolve));
+  return new Promise((resolve) => socket.emit('join', { protocol: PROTOCOL_VERSION, ...payload }, resolve));
 }
 
 async function main() {
