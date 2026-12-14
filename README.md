@@ -32,10 +32,12 @@ Interpolation anderer Spieler               • Matchmaking/Lobbys (RoomManager)
 
 ### Funktionen
 
-- **Anime-Grafik:** Cel-Shading mit harter Schattenkante, Randlicht und Tuschekonturen; Figuren mit gemalten Anime-Gesichtern und Frisuren aus einzelnen Strähnen; gemaltes Himmels- und Bergpanorama; gemalte Texturen für Wiese, Pflaster, Hauswände, Ziegeldächer, Kisten, Felsen, Rinde, Blüten und Laub; Gras im Wind, Teiche, Bloom, Treffersterne und Geschwindigkeitslinien; Menü und HUD im Manga-Stil
-- **Animationen (prozedural, ohne Animationsdateien):** richtungsabhängiger Lauf (vorwärts, rückwärts, seitwärts) mit Körperneigung, Sprint, Sprung, Fall und abfedernde Landung, Gleitflug, Anschlag mit Rückstoß, getragene Waffe im Sprint, Nahkampfschwung in wechselnder Richtung, Waffenwechsel, Trefferreaktion, Umfallen beim Ausscheiden; dazu mitschwingende Haare/Schals, Kameraerschütterung, weiteres Sichtfeld bei Tempo, Staub bei Landung und Sprint, Funkeln beim Aufsammeln
+- **Anime-Grafik:** Cel-Shading mit abgestuften Schatten, warmem Sonnenlicht, blauer Luftperspektive und weichen Kontaktschatten, Randlicht, Tuschekonturen und Kantenglättung (SMAA auf Hoch); Figuren mit gemalten Anime-Gesichtern und Frisuren aus einzelnen Strähnen; gemaltes Himmels- und Bergpanorama; gemalte Texturen für Wiese, Pflaster, Hauswände, Ziegeldächer, Kisten und Felsen; Gras im Wind, Teiche, Bloom, Treffersterne und Geschwindigkeitslinien; Menü im Manga-Stil und kontrastreiches HUD
+- **Bergtal:** Ein Wegenetz verbindet die Häuser mit dem zentralen Tor. Der Boden nutzt dieselbe Karte für Wegkanten, Schatten und Grasbewuchs. Baumkronen und Wildblumen entstehen aus prozeduralen Blattgruppen. Die beiden Pagoden außerhalb des Spielfelds dienen der Orientierung. Wasser simuliert Himmelsreflexe über den Blickwinkel. Es spiegelt keine einzelnen Objekte. Auf „Niedrig“ entfallen Wildblumen, Grashalme und dynamische Schlagschatten.
+- **Animationen (prozedural, ohne Animationsdateien):** richtungsabhängiger Lauf (vorwärts, rückwärts, seitwärts) mit Kurvenneigung und Abbremsbewegung, Sprint, Sprung, Fall und abfedernde Landung, Gleitflug mit schwenkendem Drachenflügel und weichem Kameraübergang bei der Landung, Anschlag mit Rückstoß, getragene Waffe im Sprint, Nahkampfschwung in wechselnder Richtung, Waffenwechsel, Trefferreaktion, Umfallen beim Ausscheiden; dazu mitschwingende Haare/Schals, Kameraerschütterung, weiteres Sichtfeld bei Tempo, Staub bei Landung und Sprint, Funkeln beim Aufsammeln
 - Hauptmenü mit Name (leer → automatisch `Spieler1234`), Auswahl aus **6 Figuren** (3 männlich, 3 weiblich) vor lebendigem 3D-Hintergrund (die gewählte Figur tritt nach vorn), Modus- und Raumcodewahl, Mausempfindlichkeit, **Grafikqualität (Hoch/Mittel/Niedrig)**, Rangliste
 - Lobby mit Spielerliste, Countdown und Hinweis, wenn keine anderen Menschen verbunden sind (auch im HUD während der Partie)
+- **Orientierung:** Der gelbe Pfeil dreht sich relativ zur Kamera. Er zeigt zum nächsten weißen Ring und gibt die Entfernung bis zum Rand in Metern an. Außerhalb des aktuellen Rings hat der Rückweg in die sichere Zone Vorrang. Nach dem Schließen des letzten Rings gibt es keinen sicheren Ort mehr.
 - **Absprung:** Alle starten gleitend über der Arena (WASD steuern, Shift = schneller sinken). Gleitende sind geschützt.
 - Third-Person-Kamera mit Pointer Lock, gut sichtbarer Aktivierungshinweis, Kamerakollision mit Wänden
 - Waffen: Energieklinge (Nahkampf, immer dabei), Pistole, MP, Schrotflinte, Sturmgewehr, Präzisionsgewehr (Seltenheitsfarben, Kopftreffer-Bonus); Munition, Medikits, Schilde
@@ -81,13 +83,14 @@ Interpolation anderer Spieler               • Matchmaking/Lobbys (RoomManager)
 │       ├── ui.js                 HUD, Menü, Lobby, Ergebnis
 │       ├── minimap.js            Minikarte
 │       ├── audio.js              Prozedurale Soundeffekte
-│       ├── styles.css            Menü und HUD im Manga-Stil
+│       ├── styles.css            Menü im Manga-Stil und kontrastreiches HUD
 │       └── scene/
 │           ├── toon.js           Cel-Shading-Material (Randlicht, weiche Hauttöne), Konturen-Shader
 │           ├── pipeline.js       Licht, Bloom, Farbstimmung, Qualitätsstufen
 │           ├── characters.js     Anime-Figuren: Kopf, gezeichnetes Gesicht, Haarsträhnen, Kleidung, Animation
 │           ├── weapons.js        Waffenmodelle
-│           ├── worldMesh.js      Gelände, Wasser, Gras, Bäume, Häuser, Himmel, Wolken, Berge
+│           ├── worldMesh.js      Gelände, Wasser, Gras, Architektur, Himmel
+│           ├── valley.js         Wege, Baumkronen, Wildblumen, Berghänge
 │           └── effects.js        Leuchtspuren, Treffersterne, Blüten, Zonenbarriere, Beute
 ├── shared/                       Von Server UND Client genutzt
 │   ├── constants.js              Spielkonstanten, Tastenbits, Zonenphasen
@@ -108,6 +111,7 @@ Interpolation anderer Spieler               • Matchmaking/Lobbys (RoomManager)
 ├── scripts/
 │   └── smoke-test.js             End-to-End-Test gegen einen laufenden Server
 ├── test/
+│   ├── client.test.js            Zonenhinweise und Zurücksetzen der Steuerung
 │   └── simulation.test.js        Unit-Tests + komplette KI-Partie ohne Netzwerk
 └── deploy/
     ├── kumo-royale.service       systemd-Dienst

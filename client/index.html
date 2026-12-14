@@ -30,7 +30,7 @@
         <div class="menu-right">
           <div class="panel">
             <h2>Spielen</h2>
-            <button id="btn-single" class="big-btn primary">Einzelspieler <small>gegen 11 KI-Gegner</small></button>
+            <button id="btn-single" class="big-btn primary">Einzelspieler <small>gegen KI-Gegner</small></button>
             <button id="btn-multi" class="big-btn">Mehrspieler <small>öffentliches Matchmaking oder Raumcode</small></button>
             <label class="field">
               <span>Raumcode (optional, nur Mehrspieler)</span>
@@ -90,7 +90,10 @@
     <section id="hud" class="hidden">
       <div class="hud-tl">
         <div id="zone-info" class="pill"></div>
-        <div id="match-info" class="pill small"></div>
+        <div id="match-info" class="pill small">
+          <span id="zone-arrow" aria-hidden="true" class="hidden">↑</span>
+          <span id="zone-distance"></span>
+        </div>
         <div id="ai-notice" class="pill notice small hidden"></div>
       </div>
       <div class="hud-tr">
@@ -98,6 +101,7 @@
         <div id="alive-info" class="pill"></div>
         <ul id="killfeed" class="killfeed"></ul>
       </div>
+      <div id="glide-tip" class="pill"><kbd>WASD</kbd> Gleiten · <kbd>Shift</kbd> Schneller sinken</div>
       <div id="crosshair"><i></i><i></i><i></i><i></i></div>
       <div id="hitmarker"></div>
       <div id="center-msg"></div>
@@ -125,7 +129,7 @@
     <section id="lock-overlay" class="screen overlay hidden">
       <div class="panel lock-panel">
         <h2>Klicke hier, um die Steuerung zu aktivieren</h2>
-        <p>Die Maus wird dann für die Kamera verwendet. Mit <kbd>Esc</kbd> gibst du sie wieder frei.</p>
+        <p>Die Partie läuft weiter. Mit der Maus drehst du die Kamera. Mit <kbd>Esc</kbd> gibst du sie wieder frei.</p>
         <p class="small muted">WASD bewegen · Shift sprinten · Leertaste springen · Linksklick angreifen · E aufnehmen · 1/2/3 Waffen</p>
         <button id="btn-leave-match" class="small-btn">Partie verlassen</button>
       </div>

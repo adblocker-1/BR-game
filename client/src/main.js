@@ -104,10 +104,9 @@ net.on('matchStart', (data) => {
   hud.show();
   game.start(data);
   const bots = data.players.filter((p) => p.bot).length;
-  if (data.mode === 'single') hud.setAiNotice(`Einzelspieler: alle ${bots} Gegner sind KI-gesteuert.`);
-  else if (data.humans <= 1) hud.setAiNotice(`Keine menschlichen Gegner verbunden – alle ${bots} Gegner sind KI.`);
+  if (data.mode === 'single') hud.setAiNotice(`Solo · ${bots} KI-Gegner`);
+  else if (data.humans <= 1) hud.setAiNotice(`Nur KI-Gegner · ${bots} Bots`);
   else hud.setAiNotice(`${data.humans} Menschen · ${bots} KI-Gegner`);
-  hud.center('Absprung!', 'Gleite mit WASD zu einem Landeplatz · Shift = schneller sinken · Waffen leuchten farbig', 4500);
   updateLockOverlay();
 });
 
@@ -125,7 +124,7 @@ net.on('eliminated', (d) => {
   myPlace = d.place;
   game.onEliminated();
   const reason = d.by ? `Eliminiert von ${d.by}` : d.cause === 'zone' ? 'Die Zone hat dich erwischt' : 'Du hast die Partie verlassen';
-  hud.center(`Ausgeschieden – Platz ${d.place} von ${d.total}`, `${reason} · ${d.kills} Eliminierungen · du kannst weiter zuschauen`, 6000);
+  hud.center(`Ausgeschieden – Platz ${d.place} von ${d.total}`, `${reason} · ${d.kills} Eliminierungen`, 6000);
 });
 
 net.on('matchEnd', (data) => {

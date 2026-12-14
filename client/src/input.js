@@ -18,10 +18,7 @@ export class Input {
 
     window.addEventListener('keydown', (e) => this.onKey(e, true));
     window.addEventListener('keyup', (e) => this.onKey(e, false));
-    window.addEventListener('blur', () => {
-      this.keys.clear();
-      this.mouseDown = false;
-    });
+    window.addEventListener('blur', () => this.reset());
     document.addEventListener('mousemove', (e) => {
       if (!this.locked) return;
       const s = 0.0022 * this.sensitivity;
@@ -43,13 +40,19 @@ export class Input {
     }, { passive: true });
     document.addEventListener('pointerlockchange', () => {
       this.locked = document.pointerLockElement === this.canvas;
-      if (!this.locked) {
-        this.mouseDown = false;
-        this.keys.clear();
-      }
+      if (!this.locked) this.reset();
       this.emit('lockchange', this.locked);
     });
     document.addEventListener('pointerlockerror', () => this.emit('lockchange', false));
+  }
+
+  reset() {
+    this.keys.clear();
+    this.mouseDown = false;
+    this.useLatch = false;
+    this.slotRequest = -1;
+    this.wheel = 0;
+    this.emit('tab', false);
   }
 
   on(ev, fn) {
@@ -76,11 +79,12 @@ export class Input {
   }
 
   exitLock() {
+    this.reset();
     if (document.pointerLockElement) document.exitPointerLock();
   }
 
   onKey(e, down) {
-    if (!this.enabled) return;
+    if (!this.enabled || !this.locked) return;
     const tag = e.target && e.target.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA') return;
     const code = e.code;

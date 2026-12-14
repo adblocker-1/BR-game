@@ -1,11 +1,11 @@
 // Cel-Shading-Bausteine im Anime-Stil:
-// - Toon-Material mit harter Licht/Schatten-Kante, schmalem Übergang und optionalem Randlicht (Rim Light)
+// - Toon-Material mit abgestuften Schatten und optionalem Randlicht (Rim Light)
 // - Umrisslinien per "Inverted Hull" (Rückseiten entlang der Normalen aufgebläht, Linienstärke wächst mit Entfernung)
 import * as THREE from 'three';
 
 let gradientMap = null;
 
-// 8 Stufen: dunkle Hälfte = Schatten, ein schmaler Übergang, dann volles Licht.
+// 8 Stufen für Schatten, Halbtöne und direktes Licht.
 function makeGradient(tones) {
   const data = new Uint8Array(tones.length * 4);
   tones.forEach((t, i) => {
@@ -21,7 +21,7 @@ function makeGradient(tones) {
 }
 
 export function getGradientMap() {
-  if (!gradientMap) gradientMap = makeGradient([0.4, 0.4, 0.4, 0.4, 0.66, 1.0, 1.0, 1.0]);
+  if (!gradientMap) gradientMap = makeGradient([0.28, 0.31, 0.36, 0.43, 0.65, 0.82, 0.94, 1.0]);
   return gradientMap;
 }
 
@@ -59,7 +59,7 @@ export function toon(color, opts = {}) {
             // Randlicht nur auf der dem Licht zugewandten Seite (Gegenlicht-Kante wie im Anime)
             vec3 rimN = normalize(normal);
             float rimDot = 1.0 - max(dot(rimN, normalize(vViewPosition)), 0.0);
-            float rimMask = smoothstep(0.7, 0.76, rimDot);
+            float rimMask = smoothstep(0.48, 0.88, rimDot);
             #if NUM_DIR_LIGHTS > 0
               rimMask *= smoothstep(0.05, 0.35, dot(rimN, directionalLights[0].direction));
             #endif
@@ -75,9 +75,6 @@ export function toon(color, opts = {}) {
 }
 
 export const OUTLINE_COLOR = new THREE.Color('#24183a');
-
-// Umriss für die Welt (vorab skalierte Geometrie, siehe worldMesh.js)
-export const outlineMaterial = new THREE.MeshBasicMaterial({ color: OUTLINE_COLOR, side: THREE.BackSide });
 
 const outlineCache = new Map();
 

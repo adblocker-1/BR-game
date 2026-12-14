@@ -1,6 +1,6 @@
 // Spielansicht: Three.js-Szene, Client-Vorhersage mit Server-Abgleich, Interpolation, Kamera, Effekte.
 import * as THREE from 'three';
-import { createWorld, stepPlayer, aimPivot, aimDirection, raycastWorld } from '../../shared/world.js';
+import { createWorld, groundHeight, stepPlayer, aimPivot, aimDirection, raycastWorld } from '../../shared/world.js';
 import { TICK_DT, FLAG, PICKUP_RANGE, KEY, MAX_PITCH } from '../../shared/constants.js';
 import { WEAPONS, WEAPON_IDS } from '../../shared/weapons.js';
 import { buildWorldMesh, buildSky } from './scene/worldMesh.js';
@@ -133,6 +133,7 @@ export class Game {
   }
 
   disposeWorldGroup(group) {
+    group.userData.land?.dispose();
     group.userData.grass?.material.uniforms.uMask.value.dispose();
     disposeObject(group);
   }
@@ -147,6 +148,9 @@ export class Game {
       m.x += (m.tx - m.x) * k;
       m.z += (m.tz - m.z) * k;
       m.model.root.position.set(m.x, menu.world.heightAt(m.x, m.z), m.z);
+      m.model.shadow.visible = true;
+      m.model.shadow.position.y = 0.045;
+      m.model.shadow.material.opacity = 0.5;
       m.model.root.rotation.y = m.id === menu.selected ? Math.sin(menu.t * 0.5) * 0.25 : m.x * -0.08;
       m.model.update(dt, { speed: moving > 0.15 ? 5 : 0, grounded: true, gliding: false, alive: true, pitch: 0, sprint: false });
     }
@@ -155,7 +159,7 @@ export class Game {
     const dist = this.camera.aspect < 1 ? 6.4 : 4.9;
     this.camera.position.set(Math.sin(a) * dist, focusY + 0.42, -5.6 - Math.cos(a) * dist);
     this.camera.lookAt(0, focusY, -5.6);
-    this.sun.position.set(-60, 110, -55);
+    this.sun.position.set(-60, 48, -50);
     this.sun.target.position.set(0, 0, 0);
     this.animateWorld(menu.group);
     this.effects.update(dt, this.camera.position, this.time);
@@ -216,6 +220,7 @@ export class Game {
     this.lastLootCount = 0;
     this.trauma = 0;
     this.fovNow = 70;
+    this.followDistance = 7.5;
     this.minimap.setWorld(this.world);
     this.active = true;
     this.input.enabled = true;
@@ -598,6 +603,10 @@ export class Game {
       m.root.visible = p.alive || this.time - p.deadAt < 6;
       m.root.position.copy(p.pos);
       m.root.rotation.y = p.yaw;
+      const gap = p.pos.y - groundHeight(this.world, p.pos.x, p.pos.z, p.pos.y);
+      m.shadow.visible = p.alive && gap < 4 && gap > -0.15;
+      m.shadow.position.y = 0.045 - gap;
+      m.shadow.material.opacity = 0.54 * (1 - THREE.MathUtils.clamp(gap / 4, 0, 1));
       m.setWeapon(p.weapon);
       // Eigene Figur bei sehr naher Kamera ausblenden (z. B. an Wänden)
       if (p.id === this.myId) m.root.visible = m.root.visible && this.camDist > 1.0;
@@ -636,7 +645,10 @@ export class Game {
     const pitch = this.input.pitch;
     const piv = aimPivot(target, yaw);
     const dir = aimDirection(yaw, pitch);
-    let dist = gliding ? 7.5 : this.myAlive ? CAM_DIST : 6;
+    // Sanft vom Gleitflug zur Schulter wechseln. Kollisionen sofort berücksichtigen.
+    const desired = gliding ? 7.5 : this.myAlive ? CAM_DIST : 6;
+    this.followDistance = THREE.MathUtils.damp(this.followDistance, desired, 6, dt);
+    let dist = this.followDistance;
     const t = raycastWorld(this.world, piv.x, piv.y, piv.z, -dir.x, -dir.y, -dir.z, dist + 0.3);
     if (t !== Infinity) dist = Math.max(0.4, t - 0.3);
     this.camDist = dist;
@@ -658,7 +670,7 @@ export class Game {
       this.camera.fov = this.fovNow;
       this.camera.updateProjectionMatrix();
     }
-    this.sun.position.set(target.x - 60, target.y + 110, target.z - 50);
+    this.sun.position.set(target.x - 60, target.y + 48, target.z - 50);
     this.sun.target.position.copy(target);
   }
 
@@ -689,7 +701,7 @@ export class Game {
       hud.setSlots(me.sl, this.activeSlot, this.predictedAmmo);
       if (me.hp < this.lastHp && me.out) hud.damageFlash(0.35);
       this.lastHp = me.hp;
-      hud.setOutside(!!me.out && this.myAlive, this.zone?.dps ?? 0);
+      hud.setNavigation(this.zone, this.myAlive ? this.local : null, this.input.yaw, !!me.out);
     }
     hud.setSpeedLines(this.myAlive && !!this.local && (this.local.sprinting || this.local.gliding));
     hud.setZone(this.zone);
@@ -719,6 +731,7 @@ export class Game {
             : `[E] ${W.name} aufnehmen`;
       }
     }
+    hud.setGliding(!!(this.myAlive && this.local?.gliding));
     hud.setPrompt(prompt);
 
     if (!this.myAlive && !this.ended) {

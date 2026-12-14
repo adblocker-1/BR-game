@@ -297,6 +297,8 @@ export function createLootMesh(item) {
 export function disposeObject(obj) {
   obj.traverse((o) => {
     if (o.geometry) o.geometry.dispose();
+    if (o.isInstancedMesh) o.dispose();
+    if (o.material?.userData.transient || o.material?.isShaderMaterial) o.material.dispose();
     if (o.material && !o.material.userData?.shared) {
       // Toon-Materialien werden zwischengespeichert und wiederverwendet; nur Einweg-Materialien freigeben
       if (o.material.isMeshBasicMaterial && o.material.transparent) o.material.dispose();
