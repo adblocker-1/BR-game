@@ -171,6 +171,33 @@ function drawEye(ctx, cx, cy, w, h, color, fem, mirror) {
   ctx.restore();
 }
 
+// Gezeichnete Gesichtstexturen (Bilddateien in client/public/textures). Angaben in Metern auf dem Kopf:
+// Breite/Höhe der Bildfläche und die Lage der Augenlinie im Bild (0 = oben, 1 = unten).
+const FACE_IMAGES = {
+  kaito: { file: 'face-kaito.png', width: 0.222, height: 0.29, eyeLine: 0.437 },
+  ren: { file: 'face-ren.png', width: 0.243, height: 0.29, eyeLine: 0.447 },
+  takeshi: { file: 'face-takeshi.png', width: 0.249, height: 0.29, eyeLine: 0.433 },
+  aiko: { file: 'face-aiko.png', width: 0.235, height: 0.3, eyeLine: 0.46 },
+  yuna: { file: 'face-yuna.png', width: 0.251, height: 0.3, eyeLine: 0.4625 },
+  hikari: { file: 'face-hikari.png', width: 0.277, height: 0.33, eyeLine: 0.468 },
+};
+const EYE_Y = -0.014;
+
+function applyFaceImage(tex, cfg) {
+  const img = new Image();
+  img.onload = () => {
+    const canvas = tex.image;
+    const ctx = canvas.getContext('2d');
+    const dw = (cfg.width / FACE_W) * FW;
+    const dh = (cfg.height / FACE_H) * FH;
+    ctx.clearRect(0, 0, FW, FH);
+    ctx.drawImage(img, (FW - dw) / 2, py(EYE_Y) - cfg.eyeLine * dh, dw, dh);
+    tex.needsUpdate = true;
+  };
+  // Schlägt das Laden fehl, bleibt das prozedural gezeichnete Gesicht erhalten.
+  img.src = `${import.meta.env.BASE_URL || '/'}textures/${cfg.file}`;
+}
+
 function faceTexture(def) {
   if (faceTextureCache.has(def.id)) return faceTextureCache.get(def.id);
   const fem = def.gender === 'f';
@@ -226,6 +253,7 @@ function faceTexture(def) {
     ctx.quadraticCurveTo(px(0), my + (fem ? 12 : 8), px(0) + (fem ? 20 : 24), my - 2);
     ctx.stroke();
   });
+  if (FACE_IMAGES[def.id]) applyFaceImage(tex, FACE_IMAGES[def.id]);
   faceTextureCache.set(def.id, tex);
   return tex;
 }
@@ -385,12 +413,13 @@ const HAIR = {
     // nach hinten gekämmte Strähnen
     for (let i = -3; i <= 3; i++) {
       const x = i * 0.034;
+      // Wurzel liegt verdeckt am Oberkopf, die Strähne läuft flach nach hinten aus
       g.push(lockGeometry([
-        [x * 0.9, 0.085, -0.115],
-        [x, 0.15, -0.04],
-        [x * 1.1, 0.135, 0.09],
-        [x * 1.2, 0.05 - Math.abs(i) * 0.012, 0.2],
-      ], 0.036, { flat: 0.6 }));
+        [x * 0.7, 0.125, -0.07],
+        [x * 0.95, 0.152, 0.0],
+        [x * 1.1, 0.13, 0.1],
+        [x * 1.25, 0.04 - Math.abs(i) * 0.012, 0.2],
+      ], 0.04, { flat: 0.45, root: 0.3 }));
     }
     // langer, schräg fallender Pony über einem Auge
     g.push(bang(0.03, -0.07, -0.035, 0.042), bang(0.06, -0.02, 0.01, 0.036), bang(0.085, 0.085, 0.015, 0.032), bang(-0.08, -0.108, -0.02, 0.03));
@@ -406,6 +435,7 @@ const HAIR = {
     ];
     for (const [x, y, z, len] of dirs) g.push(spike(x, y, z, len, 0.045, [0, 0.0, -0.02]));
     g.push(bang(-0.07, -0.09, 0.05, 0.03), bang(-0.03, -0.04, 0.058, 0.032), bang(0.02, 0.02, 0.052, 0.032), bang(0.065, 0.085, 0.05, 0.03));
+    g.push(sideLock(-1, -0.035, 0.03), sideLock(1, -0.035, 0.03));
     return { static: g };
   },
   ponytail() {
@@ -749,6 +779,15 @@ export class CharacterModel {
     this.hitT = 0;
     this.idleT = Math.random() * 10;
     this.blinkT = 2 + Math.random() * 3;
+    this.equipT = 0;
+    this.fireHoldT = 0;
+    this.swingDir = 1;
+    this.flinchDir = 1;
+    this.landT = 0;
+    this.landPower = 0;
+    this.airTime = 0;
+    this.wasGrounded = true;
+    this.deathSide = Math.random() < 0.5 ? -1 : 1;
     this.root.traverse((o) => {
       if (o.isMesh && !o.userData.isOutline) o.castShadow = true;
     });
@@ -856,6 +895,7 @@ export class CharacterModel {
 
   setWeapon(index) {
     if (index === this.currentWeapon) return;
+    if (this.currentWeapon >= 0) this.equipT = 0.24;
     this.currentWeapon = index;
     for (const m of this.weaponMeshes.values()) m.visible = false;
     const id = WEAPON_IDS[index] || 'blade';
@@ -873,15 +913,18 @@ export class CharacterModel {
   }
 
   swing() {
-    this.swingT = 0.32;
+    this.swingT = SWING_TIME;
+    this.swingDir *= -1;
   }
 
   recoil() {
-    this.recoilT = 0.08;
+    this.recoilT = 0.11;
+    this.fireHoldT = 0.8;
   }
 
   flashHit() {
-    this.hitT = 0.15;
+    this.hitT = 0.24;
+    this.flinchDir = Math.random() < 0.5 ? -1 : 1;
   }
 
   muzzleWorldPosition(target = new THREE.Vector3()) {
@@ -892,129 +935,252 @@ export class CharacterModel {
   }
 
   /**
+   * Prozedurale Ganzkörper-Animation aus überlagerten Schichten:
+   * Gangzyklus (richtungsabhängig: vorwärts, rückwärts, seitwärts), Sprung/Fall/Landung, Gleiten,
+   * Zielen mit Rückstoß, Nahkampfschwung, Waffenwechsel, Trefferreaktion, Ausscheiden.
    * @param {number} dt
-   * @param {{speed:number, grounded:boolean, gliding:boolean, alive:boolean, pitch:number, sprint:boolean}} s
+   * @param {{speed:number, moveF?:number, moveR?:number, vy?:number, grounded:boolean, gliding:boolean,
+   *          alive:boolean, pitch:number, sprint:boolean}} s
    */
   update(dt, s) {
     const L = this.legs;
     const A = this.arms;
     this.glider.visible = s.gliding && s.alive;
+    this.idleT += dt;
 
+    // ---------- Ausscheiden: nach hinten umfallen, Arme ausgebreitet ----------
     if (!s.alive) {
-      this.deadT = Math.min(1, this.deadT + dt * 2.5);
-      const k = this.deadT;
-      this.body.rotation.x = -k * Math.PI / 2;
-      this.body.position.y = 0.14 * k;
+      this.deadT = Math.min(1, this.deadT + dt * 1.9);
+      const k = 1 - (1 - this.deadT) ** 3;
+      const bounce = this.deadT > 0.75 ? Math.sin((this.deadT - 0.75) * 4 * Math.PI) * 0.05 * (1 - this.deadT) * 4 : 0;
+      this.body.rotation.x = k * (Math.PI / 2 - 0.06);
+      this.body.rotation.z = this.deathSide * 0.28 * k;
+      this.body.position.y = 0.1 * k + Math.max(0, bounce);
+      this.torso.rotation.set(lerp(this.torso.rotation.x, 0.1, dt * 6), 0, 0);
+      this.head.rotation.x = lerp(this.head.rotation.x, 0.25, dt * 6);
+      A[0].shoulder.rotation.x = lerp(A[0].shoulder.rotation.x, 0.3, dt * 8);
+      A[1].shoulder.rotation.x = lerp(A[1].shoulder.rotation.x, 0.5, dt * 8);
+      A[0].shoulder.rotation.z = lerp(A[0].shoulder.rotation.z, -1.25, dt * 8);
+      A[1].shoulder.rotation.z = lerp(A[1].shoulder.rotation.z, 1.05, dt * 8);
+      A[0].elbow.rotation.x = lerp(A[0].elbow.rotation.x, 0.5, dt * 8);
+      A[1].elbow.rotation.x = lerp(A[1].elbow.rotation.x, 0.3, dt * 8);
+      L[0].hip.rotation.x = lerp(L[0].hip.rotation.x, 0.25, dt * 8);
+      L[1].hip.rotation.x = lerp(L[1].hip.rotation.x, -0.05, dt * 8);
+      L[0].hip.rotation.z = lerp(L[0].hip.rotation.z, -0.22, dt * 8);
+      L[1].hip.rotation.z = lerp(L[1].hip.rotation.z, 0.18, dt * 8);
+      L[0].knee.rotation.x = lerp(L[0].knee.rotation.x, -0.7, dt * 8);
+      L[1].knee.rotation.x = lerp(L[1].knee.rotation.x, -0.15, dt * 8);
       if (this.nameTag) this.nameTag.visible = false;
       return;
     }
     if (this.deadT > 0) {
       this.deadT = 0;
-      this.body.rotation.x = 0;
+      this.body.rotation.set(0, 0, 0);
       this.body.position.y = 0;
       if (this.nameTag) this.nameTag.visible = true;
     }
 
-    const speed = s.speed;
-    const amp = Math.min(1, speed / 9);
-    if (s.grounded && speed > 0.4) this.phase += dt * (5 + speed * 0.9);
-    this.idleT += dt;
+    // ---------- Eingangsgrößen ----------
+    const speed = s.speed || 0;
+    const mf = s.moveF ?? 1; // Anteil der Bewegung in Blickrichtung (−1 = rückwärts)
+    const mr = s.moveR ?? 0; // Anteil nach rechts (−1 = links)
+    const vy = s.vy || 0;
+    const pitch = s.pitch || 0;
+    const grounded = s.grounded && !s.gliding;
+    const amp = grounded ? Math.min(1, speed / 5) : 0;
+    const fast = grounded ? clamp01((speed - 6.4) / 2.6) : 0;
+    const armed = this.isGun;
+    const ninja = fast > 0.4 && !armed && s.sprint; // Anime-Sprint mit nach hinten gestreckten Armen
+
+    // Landung erkennen (federt in den Knien ab)
+    if (grounded && !this.wasGrounded && this.airTime > 0.22) {
+      this.landT = LAND_TIME;
+      this.landPower = clamp01(0.35 + this.airTime * 0.55);
+    }
+    this.airTime = grounded ? 0 : this.airTime + dt;
+    this.wasGrounded = grounded;
+    let land = 0;
+    if (this.landT > 0) {
+      this.landT -= dt;
+      land = Math.sin(clamp01(this.landT / LAND_TIME) * Math.PI) * this.landPower;
+    }
+
+    // ---------- Gangzyklus ----------
+    if (grounded && speed > 0.4) this.phase += dt * Math.min(16.5, 4.5 + speed * 1.45);
     const sn = Math.sin(this.phase);
     const cs = Math.cos(this.phase);
+    const stride = (0.6 + fast * 0.3) * (mf < -0.3 ? 0.7 : 1);
 
-    let hipL = 0;
-    let hipR = 0;
-    let kneeL = 0;
-    let kneeR = 0;
+    let hipLx;
+    let hipRx;
+    let hipLz = 0;
+    let hipRz = 0;
+    let kneeL;
+    let kneeR;
     if (s.gliding) {
-      hipL = -0.2;
-      hipR = -0.35;
-      kneeL = -0.6;
-      kneeR = -0.4;
-    } else if (!s.grounded) {
-      hipL = 0.8;
-      hipR = -0.25;
-      kneeL = -1.2;
-      kneeR = -0.6;
+      const swayG = Math.sin(this.idleT * 1.4) * 0.07;
+      hipLx = -0.22 + swayG;
+      hipRx = -0.36 - swayG;
+      kneeL = -0.62;
+      kneeR = -0.42;
+    } else if (!grounded) {
+      if (vy > 0.8) {
+        // Absprung: ein Knie hochgezogen
+        hipLx = 1.0;
+        kneeL = -1.4;
+        hipRx = -0.2;
+        kneeR = -0.4;
+      } else {
+        // Fall: Beine suchen den Boden
+        hipLx = 0.42;
+        kneeL = -0.62;
+        hipRx = 0.08;
+        kneeR = -0.3;
+      }
     } else {
-      hipL = sn * 0.9 * amp;
-      hipR = -sn * 0.9 * amp;
-      kneeL = -Math.max(0, -cs) * 1.3 * amp - 0.04;
-      kneeR = -Math.max(0, cs) * 1.3 * amp - 0.04;
+      hipLx = sn * stride * amp * mf;
+      hipRx = -sn * stride * amp * mf;
+      hipLz = sn * 0.32 * amp * mr;
+      hipRz = -sn * 0.32 * amp * mr;
+      // Knie heben sich in der Schwungphase des jeweiligen Beins
+      const lift = 1.0 + fast * 0.5;
+      kneeL = -(0.1 + Math.max(0, cs) * lift) * amp - 0.05;
+      kneeR = -(0.1 + Math.max(0, -cs) * lift) * amp - 0.05;
+      // leichte Grätsche im Stand
+      hipLz -= (1 - amp) * 0.045;
+      hipRz += (1 - amp) * 0.045;
     }
-    L[0].hip.rotation.x = lerp(L[0].hip.rotation.x, hipL, dt * 14);
-    L[1].hip.rotation.x = lerp(L[1].hip.rotation.x, hipR, dt * 14);
-    L[0].knee.rotation.x = lerp(L[0].knee.rotation.x, kneeL, dt * 14);
-    L[1].knee.rotation.x = lerp(L[1].knee.rotation.x, kneeR, dt * 14);
+    if (land > 0) {
+      hipLx += 0.5 * land;
+      hipRx += 0.42 * land;
+      kneeL -= 0.95 * land;
+      kneeR -= 0.85 * land;
+    }
+    const legRate = dt * 16;
+    L[0].hip.rotation.x = lerp(L[0].hip.rotation.x, hipLx, legRate);
+    L[1].hip.rotation.x = lerp(L[1].hip.rotation.x, hipRx, legRate);
+    L[0].hip.rotation.z = lerp(L[0].hip.rotation.z, hipLz, legRate);
+    L[1].hip.rotation.z = lerp(L[1].hip.rotation.z, hipRz, legRate);
+    L[0].knee.rotation.x = lerp(L[0].knee.rotation.x, kneeL, legRate);
+    L[1].knee.rotation.x = lerp(L[1].knee.rotation.x, kneeR, legRate);
 
-    // Oberkörper: Vorlage beim Sprinten (Anime-Lauf), Atmen im Stand
-    const lean = s.sprint ? 0.32 : amp * 0.1;
-    this.torso.rotation.x = lerp(this.torso.rotation.x, -lean, dt * 8);
-    this.torso.rotation.y = lerp(this.torso.rotation.y, s.grounded ? sn * 0.12 * amp : 0, dt * 10);
-    this.torso.position.y = 0.99 + (s.grounded ? Math.abs(sn) * 0.03 * amp : 0) + Math.sin(this.idleT * 2) * 0.004;
-    this.head.rotation.x = lerp(this.head.rotation.x, (s.pitch || 0) * 0.5 + lean * 0.7, dt * 10);
-    this.head.rotation.y = -this.torso.rotation.y * 0.8;
-    if (this.coatTail) this.coatTail.rotation.x = lerp(this.coatTail.rotation.x, amp * 0.3 + (s.grounded ? 0 : 0.35), dt * 6);
+    // ---------- Körper: Auf und Ab, Neigung in Bewegungsrichtung ----------
+    let flinch = 0;
+    if (this.hitT > 0) {
+      this.hitT -= dt;
+      flinch = Math.sin(clamp01(this.hitT / 0.24) * Math.PI);
+    }
+    const bob = grounded ? Math.cos(this.phase * 2) * 0.03 * amp * (1 + fast * 0.5) : 0;
+    this.body.position.y = bob - 0.15 * land + (flinch > 0 ? Math.sin(this.hitT * 70) * 0.012 : 0);
+    const roll = grounded ? -mr * 0.11 * amp + sn * 0.03 * amp : s.gliding ? Math.sin(this.idleT * 1.1) * 0.05 : 0;
+    this.body.rotation.z = lerp(this.body.rotation.z, roll, dt * 8);
+    this.body.rotation.x = lerp(this.body.rotation.x, s.gliding ? -0.16 - Math.min(0.2, speed * 0.015) : 0, dt * 5);
 
-    // Haare, Schal: schwingen bei Bewegung nach hinten
+    let recoil = 0;
+    if (this.recoilT > 0) {
+      this.recoilT -= dt;
+      recoil = clamp01(this.recoilT / 0.11);
+    }
+    this.fireHoldT = Math.max(0, this.fireHoldT - dt);
+    let swing = -1;
+    if (this.swingT > 0) {
+      this.swingT -= dt;
+      swing = 1 - clamp01(this.swingT / SWING_TIME);
+    }
+    let equip = 0;
+    if (this.equipT > 0) {
+      this.equipT -= dt;
+      equip = Math.sin(clamp01(this.equipT / 0.24) * Math.PI);
+    }
+
+    const lean = grounded ? (0.09 * amp + (ninja ? 0.36 : 0.22 * fast)) * (mf >= -0.2 ? 1 : -0.5) : !s.gliding && vy < -2 ? 0.1 : 0;
+    const swingEase = swing >= 0 ? swing * swing * (3 - 2 * swing) : 0;
+    const twist = swing >= 0 ? this.swingDir * (0.55 - swingEase * 1.1) : sn * 0.15 * amp * (mf >= 0 ? 1 : -1);
+    this.torso.rotation.x = lerp(this.torso.rotation.x, -lean - 0.28 * land + 0.2 * flinch + 0.045 * recoil - (swing >= 0 ? 0.18 : 0), dt * 10);
+    this.torso.rotation.y = lerp(this.torso.rotation.y, twist + this.flinchDir * 0.22 * flinch, dt * 14);
+    this.torso.rotation.z = lerp(this.torso.rotation.z, grounded ? -mr * 0.07 * amp : 0, dt * 8);
+    this.torso.position.y = 0.99 + Math.sin(this.idleT * 1.9) * 0.005 * (1 - amp);
+    // Kopf bleibt auf das Ziel gerichtet und gleicht die Oberkörperbewegung aus
+    const look = amp < 0.1 && !armed ? Math.sin(this.idleT * 0.45) * 0.22 : 0;
+    this.head.rotation.x = lerp(this.head.rotation.x, pitch * 0.55 + lean * 0.8 + 0.2 * land - 0.1 * flinch, dt * 10);
+    this.head.rotation.y = lerp(this.head.rotation.y, -this.torso.rotation.y * 0.75 + look, dt * 6);
+    if (this.coatTail) this.coatTail.rotation.x = lerp(this.coatTail.rotation.x, amp * 0.3 * Math.max(0, mf) + (grounded ? 0 : 0.35) + Math.sin(this.idleT * 2.2) * 0.02, dt * 6);
+
+    // Haare und Schal schwingen nach hinten und pendeln nach
     for (const w of this.sway) {
-      const target = Math.min(1.1, amp * w.amp + (s.gliding ? w.amp * 0.9 : 0) + (!s.grounded && !s.gliding ? w.amp * 0.5 : 0));
+      const target = Math.min(1.1, amp * w.amp * Math.max(0.2, mf) + (s.gliding ? w.amp * 0.9 : 0) + (!grounded && !s.gliding ? w.amp * (vy < 0 ? 0.8 : 0.2) : 0));
       w.x = lerp(w.x, target, dt * 5);
-      w.group.rotation.x = w.x + Math.sin(this.idleT * 3.1 + w.amp * 7) * 0.035 * (1 + amp * 2);
-      w.group.rotation.z = Math.sin(this.idleT * 2.3 + w.amp * 3) * 0.03 * (1 + amp * 2);
+      w.group.rotation.x = w.x + Math.sin(this.idleT * 3.1 + w.amp * 7) * 0.035 * (1 + amp * 2) + land * 0.25;
+      w.group.rotation.z = Math.sin(this.idleT * 2.3 + w.amp * 3) * 0.03 * (1 + amp * 2) + mr * amp * 0.25;
     }
 
-    // Arme (Rz wirkt vor Rx; links negativ = nach außen)
-    let shL = { x: 0, z: -0.1 };
-    let shR = { x: 0, z: 0.1 };
-    let elL = 0;
-    let elR = 0;
-    const pitch = s.pitch || 0;
+    // ---------- Arme (Rz wirkt vor Rx; links negativ = nach außen; Ellbogen positiv = beugen) ----------
+    const idleSway = Math.sin(this.idleT * 1.9) * 0.03;
+    let shL;
+    let shR;
+    let elL;
+    let elR;
     if (s.gliding) {
       shL = { x: Math.PI - 0.15, z: -0.35 };
       shR = { x: Math.PI - 0.15, z: 0.35 };
-    } else if (this.swingT > 0) {
-      this.swingT -= dt;
-      const k = 1 - this.swingT / 0.32;
-      shR = { x: Math.PI / 2 + 1.0 - k * 2.0, z: -0.7 + k * 1.4 };
-      elR = -0.2;
-      shL = { x: sn * 0.5 * amp - 0.3, z: -0.25 };
-    } else if (this.isGun) {
-      // Waffe im Anschlag: Oberarme leicht gesenkt, Unterarme angewinkelt (Lauf bleibt auf Ziellinie)
-      shR = { x: Math.PI / 2 - 0.42 + pitch + lean, z: -0.12 };
-      shL = { x: Math.PI / 2 - 0.2 + pitch + lean, z: 0.58 };
-      elR = 0.42;
       elL = 0.1;
-      if (this.recoilT > 0) {
-        this.recoilT -= dt;
-        shR.x += 0.2;
-        shL.x += 0.16;
+      elR = 0.1;
+    } else if (swing >= 0) {
+      // Nahkampf: weit ausholen, quer durchziehen (wechselt die Richtung)
+      const d = this.swingDir;
+      shR = { x: Math.PI / 2 + 0.75 - swingEase * 1.5, z: d * (0.95 - swingEase * 1.9) - 0.1 };
+      elR = 0.35 - swingEase * 0.2;
+      shL = { x: -0.35 + swingEase * 0.5, z: -0.35 };
+      elL = 0.7;
+    } else if (armed) {
+      const carry = fast > 0.5 && this.fireHoldT <= 0 && grounded;
+      if (carry) {
+        // Sprint mit Waffe: vor der Brust getragen, Arme pumpen leicht mit
+        shR = { x: 0.78 + sn * 0.12, z: -0.42 };
+        elR = 1.25;
+        shL = { x: 0.95 - sn * 0.12, z: 0.62 };
+        elL = 1.15;
+      } else {
+        // Anschlag: Lauf bleibt auf der Ziellinie, leichtes Mitwippen beim Gehen
+        const aimBob = cs * 0.025 * amp;
+        shR = { x: Math.PI / 2 - 0.42 + pitch + lean + aimBob + 0.16 * recoil, z: -0.12 };
+        elR = 0.42 + 0.1 * recoil;
+        shL = { x: Math.PI / 2 - 0.2 + pitch + lean + aimBob + 0.12 * recoil, z: 0.58 };
+        elL = 0.1;
       }
-    } else if (s.sprint) {
-      // Anime-Sprint: Arme nach hinten gestreckt
-      shL = { x: -1.15, z: -0.28 };
-      shR = { x: -1.05, z: 0.28 };
-      elL = -0.1;
-      elR = -0.1;
+    } else if (!grounded) {
+      // Sprung/Fall: Arme zur Balance angehoben
+      const up = vy > 0.8 ? 0.5 : 0.95;
+      shL = { x: 0.25, z: -up };
+      shR = { x: -0.15, z: up * 0.85 };
+      elL = 0.55;
+      elR = 0.5;
+    } else if (ninja) {
+      shL = { x: -1.2 + sn * 0.05, z: -0.3 };
+      shR = { x: -1.1 - sn * 0.05, z: 0.3 };
+      elL = 0.12;
+      elR = 0.12;
     } else {
-      shL = { x: -sn * 0.9 * amp, z: -0.1 };
-      shR = { x: sn * 0.9 * amp + (amp < 0.2 ? 0.3 : 0), z: 0.1 };
-      elL = -0.35 * amp - 0.12;
-      elR = -0.35 * amp - 0.3;
+      const swingArm = (0.55 + fast * 0.3) * amp * (mf >= 0 ? 1 : -0.7);
+      shL = { x: -sn * swingArm + idleSway, z: -0.1 - 0.05 * amp };
+      shR = { x: sn * swingArm - idleSway + (1 - amp) * 0.22, z: 0.1 + 0.05 * amp + (1 - amp) * 0.06 };
+      elL = 0.16 + amp * 0.75 + Math.max(0, -sn) * 0.25 * amp;
+      elR = 0.3 + amp * 0.62 + Math.max(0, sn) * 0.25 * amp;
+    }
+    if (land > 0) {
+      shL.z -= 0.25 * land;
+      shR.z += 0.25 * land;
+    }
+    if (equip > 0) {
+      shR.x -= 0.85 * equip;
+      elR += 0.4 * equip;
     }
     A[0].shoulder.rotation.x = lerp(A[0].shoulder.rotation.x, shL.x, dt * 16);
     A[0].shoulder.rotation.z = lerp(A[0].shoulder.rotation.z, shL.z, dt * 16);
-    A[1].shoulder.rotation.x = lerp(A[1].shoulder.rotation.x, shR.x, dt * 18);
-    A[1].shoulder.rotation.z = lerp(A[1].shoulder.rotation.z, shR.z, dt * 18);
+    A[1].shoulder.rotation.x = lerp(A[1].shoulder.rotation.x, shR.x, dt * 20);
+    A[1].shoulder.rotation.z = lerp(A[1].shoulder.rotation.z, shR.z, dt * 20);
     A[0].elbow.rotation.x = lerp(A[0].elbow.rotation.x, elL, dt * 14);
-    A[1].elbow.rotation.x = lerp(A[1].elbow.rotation.x, elR, dt * 14);
-
-    if (this.hitT > 0) {
-      this.hitT -= dt;
-      this.body.position.y = Math.sin(this.hitT * 60) * 0.02;
-    } else {
-      this.body.position.y = 0;
-    }
+    A[1].elbow.rotation.x = lerp(A[1].elbow.rotation.x, elR, dt * 16);
   }
 
   dispose() {
@@ -1029,6 +1195,13 @@ export class CharacterModel {
   }
 }
 
+const SWING_TIME = 0.34;
+const LAND_TIME = 0.3;
+
 function lerp(a, b, t) {
   return a + (b - a) * Math.min(1, t);
+}
+
+function clamp01(v) {
+  return v < 0 ? 0 : v > 1 ? 1 : v;
 }

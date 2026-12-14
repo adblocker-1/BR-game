@@ -191,7 +191,7 @@ export class Game {
       this.players.set(p.id, {
         ...p, model, alive: true, kills: 0, hp: 100, armor: 0, flags: FLAG.ALIVE | FLAG.GLIDING,
         pos: new THREE.Vector3(0, -100, 0), prev: new THREE.Vector3(0, -100, 0), yaw: 0, pitch: 0,
-        weapon: 0, speed: 0, deadAt: 0, seen: false,
+        weapon: 0, speed: 0, moveF: 1, moveR: 0, vy: 0, airTime: 0, dustT: 0, deadAt: 0, seen: false,
       });
     }
     this.loot = new Map();
@@ -214,6 +214,8 @@ export class Game {
     this.activeSlot = 0;
     this.lastHp = 100;
     this.lastLootCount = 0;
+    this.trauma = 0;
+    this.fovNow = 70;
     this.minimap.setWorld(this.world);
     this.active = true;
     this.input.enabled = true;
@@ -249,6 +251,13 @@ export class Game {
   removeLoot(id) {
     const l = this.loot.get(id);
     if (!l) return;
+    // Funkeln, wenn die Beute in der Nähe aufgenommen wurde
+    const me = this.players?.get(this.myId);
+    if (me && this.active && Math.hypot(l.data.x - me.pos.x, l.data.z - me.pos.z) < 30) {
+      const at = this.tmpV.set(l.data.x, l.data.y + 0.8, l.data.z);
+      this.effects.star(at, '#fff6c8', 0.9);
+      this.effects.impact(at, '#fff3a0', 5);
+    }
     disposeObject(l.mesh);
     this.loot.delete(id);
   }
@@ -276,7 +285,10 @@ export class Game {
       p.hp = arr[6];
       p.armor = arr[7];
       p.kills = arr[10];
-      if (wasAlive && !p.alive) p.deadAt = this.time;
+      if (wasAlive && !p.alive) {
+        p.deadAt = this.time;
+        if (p.seen) this.effects.burst(this.tmpV.copy(p.pos).setY(p.pos.y + 1.1));
+      }
     }
 
     if (common.la) for (const it of common.la) this.addLoot(it);
@@ -352,6 +364,7 @@ export class Game {
       if (f.v === this.myId) {
         this.hud.damageFlash();
         this.sfx.hurt();
+        this.trauma = Math.min(1, this.trauma + 0.3 + Math.min(0.4, f.d / 120));
       }
       if (f.a === this.myId && v) {
         this.hud.hitmarker(!!f.hs);
@@ -449,6 +462,7 @@ export class Game {
       me.model.recoil();
     }
     this.sfx.shot(id);
+    this.trauma = Math.min(1, this.trauma + (id === 'sniper' ? 0.4 : id === 'shotgun' ? 0.34 : id === 'rifle' ? 0.12 : 0.08));
   }
 
   // ---------- Darstellung ----------
@@ -543,16 +557,51 @@ export class Game {
         grounded = (s.flags & FLAG.GROUND) !== 0;
         sprint = (s.flags & FLAG.SPRINT) !== 0;
       }
-      const v = Math.hypot(p.pos.x - p.prev.x, p.pos.z - p.prev.z) / Math.max(dt, 1e-3);
-      p.speed += (Math.min(v, 15) - p.speed) * Math.min(1, dt * 10);
+      // Geschwindigkeit und Bewegungsrichtung relativ zur Blickrichtung (für Lauf-, Rückwärts- und Seitwärtsschritte)
+      const inv = 1 / Math.max(dt, 1e-3);
+      const vx = (p.pos.x - p.prev.x) * inv;
+      const vz = (p.pos.z - p.prev.z) * inv;
+      const vyRaw = (p.pos.y - p.prev.y) * inv;
+      const v = Math.hypot(vx, vz);
+      const k = Math.min(1, dt * 10);
+      p.speed += (Math.min(v, 15) - p.speed) * k;
+      if (v > 0.6) {
+        const sinY = Math.sin(p.yaw);
+        const cosY = Math.cos(p.yaw);
+        p.moveF += ((-sinY * vx - cosY * vz) / v - p.moveF) * k;
+        p.moveR += ((cosY * vx - sinY * vz) / v - p.moveR) * k;
+      } else {
+        p.moveF += (1 - p.moveF) * k;
+        p.moveR += (0 - p.moveR) * k;
+      }
+      p.vy += (Math.max(-30, Math.min(30, vyRaw)) - p.vy) * Math.min(1, dt * 14);
       p.prev.copy(p.pos);
+      // Staub bei Landung und beim Sprinten
+      if (p.alive && !gliding) {
+        if (grounded && p.airTime > 0.3) {
+          this.effects.dust(p.pos, 7);
+          if (p.id === this.myId) {
+            this.trauma = Math.min(1, this.trauma + 0.22);
+            this.sfx.land();
+          }
+        }
+        if (grounded && sprint && p.speed > 7) {
+          p.dustT -= dt;
+          if (p.dustT <= 0) {
+            p.dustT = 0.2;
+            this.effects.dust(p.pos, 1, '#f3ead6', 0.5);
+            if (p.id === this.myId) this.sfx.step();
+          }
+        }
+      }
+      p.airTime = grounded || gliding ? 0 : p.airTime + dt;
       m.root.visible = p.alive || this.time - p.deadAt < 6;
       m.root.position.copy(p.pos);
       m.root.rotation.y = p.yaw;
       m.setWeapon(p.weapon);
       // Eigene Figur bei sehr naher Kamera ausblenden (z. B. an Wänden)
       if (p.id === this.myId) m.root.visible = m.root.visible && this.camDist > 1.0;
-      m.update(dt, { speed: p.speed, grounded, gliding, alive: p.alive, pitch: p.pitch, sprint });
+      m.update(dt, { speed: p.speed, moveF: p.moveF, moveR: p.moveR, vy: p.vy, grounded, gliding, alive: p.alive, pitch: p.pitch, sprint });
       if (m.nameTag) {
         const d = p.pos.distanceTo(this.camera.position);
         m.nameTag.visible = p.alive && d < 45;
@@ -593,6 +642,22 @@ export class Game {
     this.camDist = dist;
     this.camera.position.set(piv.x - dir.x * dist, piv.y - dir.y * dist, piv.z - dir.z * dist);
     this.camera.rotation.set(pitch, yaw, 0, 'YXZ');
+    // Kamera-Feedback: kurze Erschütterung (klingt schnell ab) und weiteres Sichtfeld bei Tempo
+    if (this.trauma > 0) {
+      const tq = this.trauma * this.trauma;
+      const t = this.time * 38;
+      this.camera.rotation.x += Math.sin(t * 1.3) * 0.012 * tq;
+      this.camera.rotation.y += Math.sin(t * 1.7 + 1.3) * 0.012 * tq;
+      this.camera.rotation.z = Math.sin(t * 2.1 + 2.1) * 0.016 * tq;
+      this.trauma = Math.max(0, this.trauma - dt * 2.2);
+    }
+    const fast = this.myAlive && this.local && (this.local.sprinting || gliding);
+    const fovTarget = 70 + (gliding ? 9 : fast ? 6 : 0);
+    this.fovNow += (fovTarget - this.fovNow) * Math.min(1, dt * 5);
+    if (Math.abs(this.camera.fov - this.fovNow) > 0.05) {
+      this.camera.fov = this.fovNow;
+      this.camera.updateProjectionMatrix();
+    }
     this.sun.position.set(target.x - 60, target.y + 110, target.z - 50);
     this.sun.target.position.copy(target);
   }

@@ -44,6 +44,16 @@ export class Effects {
       star(8, 22, 10, '#ffffff');
     });
     this.stars = [];
+    // Weiche Staubwölkchen (Landung, Sprint)
+    this.puffTex = canvasTexture(64, 64, (ctx, w, h) => {
+      const g = ctx.createRadialGradient(w / 2, h / 2, 2, w / 2, h / 2, w / 2);
+      g.addColorStop(0, 'rgba(255,255,255,0.95)');
+      g.addColorStop(0.55, 'rgba(255,255,255,0.75)');
+      g.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, w, h);
+    });
+    this.puffs = [];
     this.petals = this.createPetals();
     scene.add(this.petals);
   }
@@ -76,6 +86,26 @@ export class Effects {
     m.renderOrder = 8;
     this.scene.add(m);
     this.stars.push({ m, t: 0.2, size });
+  }
+
+  // Staubwölkchen am Boden, die sich ausbreiten und verblassen
+  dust(pos, count = 6, color = '#f3ead6', spread = 1) {
+    for (let i = 0; i < count; i++) {
+      const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.puffTex, color, transparent: true, depthWrite: false, opacity: 0.8 }));
+      const a = Math.random() * Math.PI * 2;
+      m.position.set(pos.x + Math.cos(a) * 0.15, pos.y + 0.12, pos.z + Math.sin(a) * 0.15);
+      const v = new THREE.Vector3(Math.cos(a) * (0.8 + Math.random() * 1.4) * spread, 0.35 + Math.random() * 0.5, Math.sin(a) * (0.8 + Math.random() * 1.4) * spread);
+      this.scene.add(m);
+      this.puffs.push({ m, v, t: 0.55, life: 0.55, size: 0.35 + Math.random() * 0.3 });
+    }
+  }
+
+  // Auffälliger Ausbruch (z. B. beim Ausscheiden): Stern, Funken und Blütenwirbel
+  burst(pos, color = '#ffb3d1') {
+    this.star(pos, '#ffffff', 2.2);
+    this.impact(pos, color, 14);
+    this.impact(pos, '#fff3a0', 8);
+    this.dust(pos, 6, '#ffd9e8', 1.6);
   }
 
   impact(pos, color = '#ffe08a', count = 6) {
@@ -140,6 +170,20 @@ export class Effects {
         this.stars.splice(i, 1);
       }
     }
+    for (let i = this.puffs.length - 1; i >= 0; i--) {
+      const p = this.puffs[i];
+      p.t -= dt;
+      const k = 1 - Math.max(0, p.t) / p.life;
+      p.v.multiplyScalar(Math.exp(-3.5 * dt));
+      p.m.position.addScaledVector(p.v, dt);
+      p.m.scale.setScalar(p.size * (0.6 + k * 1.8));
+      p.m.material.opacity = 0.8 * (1 - k) ** 1.5;
+      if (p.t <= 0) {
+        p.m.removeFromParent();
+        p.m.material.dispose();
+        this.puffs.splice(i, 1);
+      }
+    }
     for (let i = this.sparks.length - 1; i >= 0; i--) {
       const s = this.sparks[i];
       s.t -= dt;
@@ -169,7 +213,7 @@ export class Effects {
   }
 
   clear() {
-    for (const list of [this.tracers, this.sparks, this.flashes, this.stars]) {
+    for (const list of [this.tracers, this.sparks, this.flashes, this.stars, this.puffs]) {
       for (const t of list) t.m.removeFromParent();
       list.length = 0;
     }

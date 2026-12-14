@@ -2,7 +2,7 @@
 
 Ein originales, anime-inspiriertes 3D-Battle-Royale (Third Person) für Desktop-Browser mit Einzel- und Mehrspieler-Modus.
 Bis zu 12 Teilnehmer pro Partie. Fehlende menschliche Spieler werden durch KI-Gegner ersetzt.
-Grafik, Figuren, Effekte und Sounds werden vollständig prozedural erzeugt: keine externen Assets, keine Zugangsdaten, keine kostenpflichtigen Dienste.
+Modelle, Animationen, Effekte und Sounds entstehen prozedural im Code. Die gemalten Texturen (Himmel, Berge, Boden, Gebäude, Laub, Gesichter) wurden einmalig mit ElevenLabs erzeugt und liegen als feste Dateien im Projekt. Zur Laufzeit braucht das Spiel keinen externen Dienst, keine Zugangsdaten und keine Downloads.
 
 - **Backend:** Node.js 22 LTS, Express 5, Socket.IO 4, SQLite (`better-sqlite3`)
 - **Frontend:** Three.js, gebaut mit Vite. In der Produktion liefert der Node-Server die gebauten Dateien selbst aus: Spiel, API und WebSocket laufen über **einen** Port.
@@ -32,7 +32,8 @@ Interpolation anderer Spieler               • Matchmaking/Lobbys (RoomManager)
 
 ### Funktionen
 
-- **Anime-Grafik, vollständig prozedural:** Cel-Shading mit harter Schattenkante, farbigen Schatten, Randlicht und Tuschekonturen; Figuren mit gezeichneten Gesichtern (große Augen mit Glanzlichtern) und Frisuren aus einzelnen Strähnen; gemalte Wolken, dunstige Berge, Kirsch- und Laubbäume, Gras im Wind, Teiche, Häuser mit Satteldach und Shoji-Fenstern; Bloom, Treffersterne und Geschwindigkeitslinien; Menü und HUD im Manga-Stil
+- **Anime-Grafik:** Cel-Shading mit harter Schattenkante, Randlicht und Tuschekonturen; Figuren mit gemalten Anime-Gesichtern und Frisuren aus einzelnen Strähnen; gemaltes Himmels- und Bergpanorama; gemalte Texturen für Wiese, Pflaster, Hauswände, Ziegeldächer, Kisten, Felsen, Rinde, Blüten und Laub; Gras im Wind, Teiche, Bloom, Treffersterne und Geschwindigkeitslinien; Menü und HUD im Manga-Stil
+- **Animationen (prozedural, ohne Animationsdateien):** richtungsabhängiger Lauf (vorwärts, rückwärts, seitwärts) mit Körperneigung, Sprint, Sprung, Fall und abfedernde Landung, Gleitflug, Anschlag mit Rückstoß, getragene Waffe im Sprint, Nahkampfschwung in wechselnder Richtung, Waffenwechsel, Trefferreaktion, Umfallen beim Ausscheiden; dazu mitschwingende Haare/Schals, Kameraerschütterung, weiteres Sichtfeld bei Tempo, Staub bei Landung und Sprint, Funkeln beim Aufsammeln
 - Hauptmenü mit Name (leer → automatisch `Spieler1234`), Auswahl aus **6 Figuren** (3 männlich, 3 weiblich) vor lebendigem 3D-Hintergrund (die gewählte Figur tritt nach vorn), Modus- und Raumcodewahl, Mausempfindlichkeit, **Grafikqualität (Hoch/Mittel/Niedrig)**, Rangliste
 - Lobby mit Spielerliste, Countdown und Hinweis, wenn keine anderen Menschen verbunden sind (auch im HUD während der Partie)
 - **Absprung:** Alle starten gleitend über der Arena (WASD steuern, Shift = schneller sinken). Gleitende sind geschützt.
@@ -55,6 +56,7 @@ Interpolation anderer Spieler               • Matchmaking/Lobbys (RoomManager)
 - Ein Serverprozess hält alle Räume im Speicher (keine horizontale Skalierung). Für die Prototyp-Größenordnung von höchstens 12 Teilnehmern und einigen Dutzend Räumen reicht das.
 - Steuerung ist für Tastatur und Maus optimiert. Touch-Steuerung gibt es nicht; Menüs und HUD skalieren aber auf kleine Bildschirme.
 - Benötigt WebGL (jeder aktuelle Desktop-Browser).
+- Die Körper der Figuren sind aus Grundformen aufgebaut und prozedural animiert. Das ist stilisiert und nicht mit handmodellierten, per Motion Capture animierten Figuren großer Produktionen vergleichbar.
 - Die Figuren tragen alltagstaugliche Kleidung, sind erwachsen proportioniert und unterscheiden sich durch Frisur, Kleidung, Farben und Augen. Die Wahl ist rein optisch.
 
 ---
@@ -70,7 +72,7 @@ Interpolation anderer Spieler               • Matchmaking/Lobbys (RoomManager)
 ├── .gitignore
 ├── client/
 │   ├── index.html                Menü, Lobby, HUD, Overlays
-│   ├── public/.gitkeep
+│   ├── public/textures/          Gemalte Texturen (mit ElevenLabs erzeugt): Himmel, Berge, Boden, Gebäude, Laub, Gesichter
 │   └── src/
 │       ├── main.js               Ablaufsteuerung (Menü ↔ Lobby ↔ Partie ↔ Ergebnis)
 │       ├── net.js                Socket.IO-Client (gleicher Ursprung, keine feste Adresse)
@@ -126,6 +128,12 @@ Laufzeitdaten (nicht im Repository): `dist/` (Build-Ergebnis), `data/kumo-royale
 | `MAX_ROOMS` | `40` | Maximale gleichzeitige Räume |
 | `MAX_CONNECTIONS_PER_IP` | `8` | Schutz gegen Verbindungsfluten |
 | `TRUST_PROXY` | `0` | Auf `1` setzen hinter Nginx (echte Client-IP aus `X-Forwarded-For`) |
+
+---
+
+## Herkunft der Texturen
+
+Die Bilddateien in `client/public/textures/` wurden mit den Bildwerkzeugen von ElevenLabs (Modell „GPT Image") nach eigenen Beschreibungen erzeugt: ein Himmelspanorama, ein Bergpanorama, kachelbare Texturen für Wiese, Pflaster, Putz, Dachziegel, Steinmauer, Fels, Rinde, Kirschblüten und Laub, eine Kistenfläche sowie je ein Gesicht für die sechs Figuren. Sie zeigen keine bestehenden Figuren oder Marken. Fehlt eine Gesichtsdatei, zeichnet das Spiel das Gesicht ersatzweise selbst.
 
 ---
 
