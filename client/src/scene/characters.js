@@ -493,6 +493,63 @@ const HAIR = {
   },
 };
 
+// Eigene Stoffbahnen und gestickte Wappen. Der UV-Schnitt liegt am Rücken,
+// daher wird das Wappen an beiden Kanten der Textur gezeichnet.
+const fabrics = new Map();
+function fabric(def) {
+  if (fabrics.has(def.id)) return fabrics.get(def.id);
+  const c = def.colors;
+  const tex = canvasTexture(512, 384, (ctx,w,h) => {
+    const ink = darken(c.top,0.64);
+    const dye = ctx.createLinearGradient(0,0,0,h);
+    dye.addColorStop(0,ink);
+    dye.addColorStop(0.35,c.top);
+    dye.addColorStop(1,darken(c.top,0.46));
+    ctx.fillStyle = dye;
+    ctx.fillRect(0,0,w,h);
+    ctx.strokeStyle = c.accent;
+    ctx.lineWidth = 4;
+    for (const x of [0,w]) {
+      ctx.beginPath();
+      ctx.moveTo(x-135,95);
+      ctx.lineTo(x,153);
+      ctx.lineTo(x+135,95);
+      ctx.stroke();
+      ctx.save();
+      ctx.translate(x,217);
+      ctx.beginPath();
+      ctx.arc(0,0,46,0,Math.PI*2);
+      ctx.fillStyle=ink;
+      ctx.fill();
+      ctx.stroke();
+      const n = {kaito:3,ren:4,takeshi:6,aiko:5,yuna:8,hikari:7}[def.id] ?? 6;
+      ctx.fillStyle=c.accent;
+      for(let i=0;i<n;i++) {
+        ctx.rotate(Math.PI*2/n);
+        ctx.beginPath();
+        ctx.moveTo(0,-38);
+        ctx.lineTo(9,-20);
+        ctx.lineTo(0,-6);
+        ctx.lineTo(-9,-20);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+    for (const x of [102,397]) {
+      ctx.fillStyle=ink;
+      ctx.fillRect(x,0,15,h);
+      ctx.fillStyle=c.accent;
+      ctx.fillRect(x+5,0,3,h);
+    }
+    for(let i=0;i<h;i+=4) {
+      ctx.fillStyle='rgba(20,14,32,0.07)';
+      ctx.fillRect(0,i,w,1);
+    }
+  });
+  fabrics.set(def.id,tex);
+  return tex;
+}
+
 // ---------- Körperteile ----------
 
 function lathe(profile, segments = 20, phiStart = 0, phiLength = Math.PI * 2) {
@@ -574,36 +631,52 @@ export class CharacterModel {
     this.turn = 0;
     this.lastYaw = null;
     this.drive = 0;
+    this.gait = 0;
 
     const boots = outfit === 'coat';
     const topDark = darken(c.top, 0.25);
 
     // ---------- Beine ----------
     this.legs = [];
-    const thighR = fem ? 0.064 : 0.068;
+    const thighR = fem ? 0.074 : 0.081;
     for (const side of [-1, 1]) {
       const hip = new THREE.Group();
       hip.position.set(side * 0.072, 0.97, 0);
-      hip.add(part(limb(thighR, 0.05, 0.5), c.pants));
+      hip.add(part(limb(thighR, 0.055, 0.515), c.pants));
+      const pocket = part(new THREE.BoxGeometry(0.035,0.137,0.11),darken(c.pants,0.3),false);
+      pocket.position.set(side*0.058,-0.26,0);
+      hip.add(pocket);
+      const flap = part(new THREE.BoxGeometry(0.041,0.028,0.115),c.accent,false);
+      flap.position.set(side*0.059,-0.216,0);
+      hip.add(flap);
       const knee = new THREE.Group();
       knee.position.y = -0.47;
       hip.add(knee);
-      knee.add(part(limb(boots ? 0.056 : 0.05, boots ? 0.046 : 0.037, 0.46), boots ? c.shoes : c.pants));
+      knee.add(part(limb(boots ? 0.062 : 0.055, boots ? 0.051 : 0.041, 0.46), boots ? c.shoes : c.pants));
       if (boots) {
         const cuff = part(new THREE.CylinderGeometry(0.062, 0.058, 0.045, 14), c.accent, false);
         cuff.position.y = -0.03;
         knee.add(cuff);
       }
+      const ankle = new THREE.Group();
+      ankle.position.y = -0.415;
+      knee.add(ankle);
       const shoe = part(new THREE.SphereGeometry(1, 16, 12), c.shoes);
       shoe.scale.set(0.058, 0.05, 0.118);
-      shoe.position.set(0, -0.44, -0.04);
-      knee.add(shoe);
+      shoe.position.set(0, -0.025, -0.04);
+      ankle.add(shoe);
       const sole = part(new THREE.CylinderGeometry(0.056, 0.06, 0.026, 14), darken(c.shoes, 0.55), false);
       sole.scale.set(1, 1, 1.95);
-      sole.position.set(0, -0.477, -0.04);
-      knee.add(sole);
+      sole.position.set(0, -0.062, -0.04);
+      ankle.add(sole);
+      const collar = part(new THREE.CylinderGeometry(0.056,0.061,0.095,12),c.shoes,false);
+      collar.position.y=0.034;
+      ankle.add(collar);
+      const trim = part(new THREE.CylinderGeometry(0.057,0.058,0.022,12),c.accent,false);
+      trim.position.y=0.077;
+      ankle.add(trim);
       this.body.add(hip);
-      this.legs.push({ hip, knee });
+      this.legs.push({ hip, knee, ankle });
     }
     // Hüfte (Hose) als geschlossene Form, damit Beine fließend ansetzen
     const hips = part(lathe([[0.001, -0.135], [0.07, -0.125], [0.126, -0.07], [fem ? 0.134 : 0.13, -0.01], [fem ? 0.128 : 0.128, 0.04]], 20), c.pants);
@@ -615,12 +688,12 @@ export class CharacterModel {
     this.torso = new THREE.Group();
     this.torso.position.y = 0.99;
     this.body.add(this.torso);
-    const baggy = outfit === 'hoodie' ? 1.08 : 1;
+    const baggy = outfit === 'hoodie' ? 1.15 : 1.075;
     const profile = fem
       ? [[0.001, -0.02], [0.126, 0.0], [0.13, 0.05], [0.112, 0.17], [0.128, 0.3], [0.14, 0.4], [0.124, 0.468], [0.064, 0.512], [0.046, 0.54]]
       : [[0.001, -0.02], [0.13, 0.0], [0.134, 0.06], [0.128, 0.17], [0.15, 0.31], [0.166, 0.41], [0.148, 0.48], [0.074, 0.522], [0.05, 0.55]];
     const scaled = profile.map(([r, y]) => [r * baggy, y]);
-    const chest = part(lathe(scaled, 24), c.top);
+    const chest = part(lathe(scaled, 32), C('#ffffff', { map: fabric(this.def) }));
     chest.scale.z = 0.66;
     this.torso.add(chest);
     const shoulderX = (fem ? 0.134 : 0.158) * baggy;
@@ -712,6 +785,13 @@ export class CharacterModel {
       const shoulder = new THREE.Group();
       shoulder.position.set(side * shoulderX, 0.435, 0);
       shoulder.add(part(limb(0.05 * baggy, 0.04 * baggy, 0.31), c.top));
+      const cap = part(lathe([[0.055,-0.112],[0.067,-0.06],[0.062,0.003],[0.04,0.038],[0.002,0.046]],16),topDark,false);
+      cap.scale.x = 1.12;
+      shoulder.add(cap);
+      const piping = part(new THREE.CylinderGeometry(0.064,0.061,0.017,16),c.accent,false);
+      piping.scale.x=1.12;
+      piping.position.y=-0.105;
+      shoulder.add(piping);
       const elbow = new THREE.Group();
       elbow.position.y = -0.275;
       shoulder.add(elbow);
@@ -728,6 +808,13 @@ export class CharacterModel {
       hand.scale.set(0.034, 0.05, 0.026);
       hand.position.y = -0.29;
       elbow.add(hand);
+      const thumb = part(capsule(0.013,0.026),c.skin,false);
+      thumb.position.set(-side*0.024,-0.282,-0.021);
+      thumb.rotation.x=0.65;
+      elbow.add(thumb);
+      const glove = part(new THREE.CylinderGeometry(0.036,0.039,0.044,12),darken(c.pants,0.3),false);
+      glove.position.y=-0.277;
+      elbow.add(glove);
       this.torso.add(shoulder);
       this.arms.push({ shoulder, elbow, hand });
     }
@@ -979,7 +1066,7 @@ export class CharacterModel {
   update(dt, s) {
     const L = this.legs;
     const A = this.arms;
-    this.glider.visible = s.gliding && s.alive;
+    this.glider.visible = !!s.gliding && s.alive;
     this.idleT += dt;
 
     // ---------- Ausscheiden: nach hinten umfallen, Arme ausgebreitet ----------
@@ -1021,7 +1108,8 @@ export class CharacterModel {
     const vy = s.vy || 0;
     const pitch = s.pitch || 0;
     const grounded = s.grounded && !s.gliding;
-    const amp = grounded ? Math.min(1, speed / 5) : 0;
+    this.gait = THREE.MathUtils.damp(this.gait, grounded ? Math.min(1, speed/5) : 0, 14, dt);
+    const amp = grounded ? this.gait : 0;
     const fast = grounded ? clamp01((speed - 6.4) / 2.6) : 0;
     const armed = this.isGun;
     const ninja = fast > 0.4 && !armed && s.sprint; // Anime-Sprint mit nach hinten gestreckten Armen
@@ -1054,7 +1142,9 @@ export class CharacterModel {
     }
 
     // ---------- Gangzyklus ----------
-    if (grounded && speed > 0.4) this.phase += dt * Math.min(16.5, 4.5 + speed * 1.45);
+    // Distanz statt Zeit bestimmt den Schritt. Lange Sprints verlängern den Schritt.
+    const cycle = 2.45 + fast * 1.18;
+    if (grounded) this.phase += Math.min(speed,10) * dt * 2 * Math.PI / cycle;
     const sn = Math.sin(this.phase);
     const cs = Math.cos(this.phase);
     const stride = (0.6 + fast * 0.3) * (mf < -0.3 ? 0.7 : 1);
@@ -1104,7 +1194,7 @@ export class CharacterModel {
       kneeL -= 0.95 * land;
       kneeR -= 0.85 * land;
     }
-    const legRate = dt * 16;
+    const legRate = 1 - Math.exp(-25*dt);
     L[0].hip.rotation.x = lerp(L[0].hip.rotation.x, hipLx, legRate);
     L[1].hip.rotation.x = lerp(L[1].hip.rotation.x, hipRx, legRate);
     L[0].hip.rotation.z = lerp(L[0].hip.rotation.z, hipLz, legRate);
@@ -1112,13 +1202,25 @@ export class CharacterModel {
     L[0].knee.rotation.x = lerp(L[0].knee.rotation.x, kneeL, legRate);
     L[1].knee.rotation.x = lerp(L[1].knee.rotation.x, kneeR, legRate);
 
+    // Knöchel gleichen die Ausrichtung des Unterschenkels während der Standphase aus.
+    for (let i=0; i<2; i++) {
+      const {hip,knee,ankle} = L[i];
+      const lift = Math.max(0, i===0 ? cs : -cs);
+      const pitch = grounded ? -(hip.rotation.x+knee.rotation.x) * (1-lift*0.65)
+        - lift*0.32*amp : -0.34;
+      ankle.rotation.x = THREE.MathUtils.damp(ankle.rotation.x,pitch,32,dt);
+      ankle.rotation.z = -hip.rotation.z*0.75;
+    }
+
     // ---------- Körper: Auf und Ab, Neigung in Bewegungsrichtung ----------
     let flinch = 0;
     if (this.hitT > 0) {
       this.hitT -= dt;
       flinch = Math.sin(clamp01(this.hitT / 0.24) * Math.PI);
     }
-    const bob = grounded ? Math.cos(this.phase * 2) * 0.03 * amp * (1 + fast * 0.5) : 0;
+    const bob = grounded ? -(0.048 + Math.cos(this.phase * 2)*0.033)*amp : 0;
+    // Seitliche Gewichtsverlagerung auf das Standbein und ruhiger Leerlauf.
+    this.body.position.x = cs*0.032*amp + Math.sin(this.idleT*1.35)*0.009*(1-amp);
     this.body.position.y = bob - 0.15 * land + (flinch > 0 ? Math.sin(this.hitT * 70) * 0.012 : 0);
     const roll = grounded ? this.turn * amp * 0.19 - mr * 0.14 * amp + sn * 0.03 * amp : s.gliding ? this.glider.rotation.z * 0.45 : 0;
     this.body.rotation.z = lerp(this.body.rotation.z, roll, dt * 8);
@@ -1149,7 +1251,7 @@ export class CharacterModel {
     this.torso.rotation.z = lerp(this.torso.rotation.z, grounded ? -mr * 0.07 * amp : 0, dt * 8);
     this.torso.position.y = 0.99 + Math.sin(this.idleT * 1.9) * 0.005 * (1 - amp);
     // Kopf bleibt auf das Ziel gerichtet und gleicht die Oberkörperbewegung aus
-    const look = amp < 0.1 && !armed ? Math.sin(this.idleT * 0.45) * 0.22 : 0;
+    const look = amp < 0.1 && !armed ? Math.sin(this.idleT*0.45)*0.22 : this.turn*0.22;
     this.head.rotation.x = lerp(this.head.rotation.x, pitch * 0.55 + lean * 0.8 + 0.2 * land - 0.1 * flinch, dt * 10);
     this.head.rotation.y = lerp(this.head.rotation.y, -this.torso.rotation.y * 0.75 + look, dt * 6);
     if (this.coatTail) this.coatTail.rotation.x = lerp(this.coatTail.rotation.x, amp * 0.3 * Math.max(0, mf) + (grounded ? 0 : 0.35) + Math.sin(this.idleT * 2.2) * 0.02, dt * 6);

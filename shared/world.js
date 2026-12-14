@@ -1,3 +1,4 @@
+import { DISTRICTS, addDistrict } from './districts.js';
 // Prozedurale Arena, Kollision, Bewegung und Strahltests.
 // Diese Datei wird unverändert von Server (maßgebliche Simulation) und Client
 // (Vorhersage, Kamera, Darstellung) verwendet.
@@ -96,12 +97,17 @@ export function createWorld(seed) {
     world.lootSpots.push({ x: 0, z: 5, kind: 'center' }, { x: 0, z: -5, kind: 'center' }, { x: 7, z: 7, kind: 'center' });
   }
 
+  for (const site of DISTRICTS) {
+    occupy(site.x, site.z, 22);
+    addDistrict(world, site);
+  }
+
   // 2) Dörfer mit Häusern
-  const villageCount = 5;
+  const villageCount = 19;
   const baseAngle = rand() * Math.PI * 2;
   for (let v = 0; v < villageCount; v++) {
     const ang = baseAngle + (v / villageCount) * Math.PI * 2 + randRange(rand, -0.3, 0.3);
-    const dist = randRange(rand, 50, 88);
+    const dist = [68, 148, 240][v % 3] + randRange(rand, -17, 17);
     const vx = Math.cos(ang) * dist;
     const vz = Math.sin(ang) * dist;
     const houses = randInt(rand, 3, 5);
@@ -130,7 +136,7 @@ export function createWorld(seed) {
   }
 
   // 3) Kistenstapel (überspringbar, Deckung)
-  for (let i = 0; i < 22; i++) {
+  for (let i = 0; i < 85; i++) {
     for (let attempt = 0; attempt < 20; attempt++) {
       const x = randRange(rand, -ARENA_HALF + 10, ARENA_HALF - 10);
       const z = randRange(rand, -ARENA_HALF + 10, ARENA_HALF - 10);
@@ -148,7 +154,7 @@ export function createWorld(seed) {
   }
 
   // 4) Niedrige Steinmauern
-  for (let i = 0; i < 16; i++) {
+  for (let i = 0; i < 69; i++) {
     for (let attempt = 0; attempt < 20; attempt++) {
       const x = randRange(rand, -ARENA_HALF + 12, ARENA_HALF - 12);
       const z = randRange(rand, -ARENA_HALF + 12, ARENA_HALF - 12);
@@ -162,7 +168,7 @@ export function createWorld(seed) {
   }
 
   // 5) Felsen
-  for (let i = 0; i < 30; i++) {
+  for (let i = 0; i < 124; i++) {
     for (let attempt = 0; attempt < 20; attempt++) {
       const x = randRange(rand, -ARENA_HALF + 6, ARENA_HALF - 6);
       const z = randRange(rand, -ARENA_HALF + 6, ARENA_HALF - 6);
@@ -175,7 +181,7 @@ export function createWorld(seed) {
   }
 
   // 6) Bäume (Kirschblüte und Kiefer)
-  for (let i = 0; i < 110; i++) {
+  for (let i = 0; i < 416; i++) {
     for (let attempt = 0; attempt < 15; attempt++) {
       const x = randRange(rand, -ARENA_HALF + 4, ARENA_HALF - 4);
       const z = randRange(rand, -ARENA_HALF + 4, ARENA_HALF - 4);
@@ -192,14 +198,14 @@ export function createWorld(seed) {
   }
 
   // 7) Zusätzliche Beutepunkte im offenen Gelände
-  for (let i = 0; i < 34; i++) {
+  for (let i = 0; i < 125; i++) {
     const x = randRange(rand, -ARENA_HALF + 8, ARENA_HALF - 8);
     const z = randRange(rand, -ARENA_HALF + 8, ARENA_HALF - 8);
     world.lootSpots.push({ x, z, kind: 'open' });
   }
 
   // Dekoration ohne Kollision: Blumen/Grasbüschel
-  for (let i = 0; i < 260; i++) {
+  for (let i = 0; i < 715; i++) {
     const x = randRange(rand, -ARENA_HALF + 2, ARENA_HALF - 2);
     const z = randRange(rand, -ARENA_HALF + 2, ARENA_HALF - 2);
     world.decor.push({ type: 'flower', x, z, y0: 0, color: rand() < 0.5 ? 0 : rand() < 0.5 ? 1 : 2, rot: rand() * 6.28 });
@@ -227,6 +233,10 @@ export function terrainHeight(world, x, z) {
   const d = Math.hypot(x, z);
   const flat = 0.2 + 0.8 * smoothstep(10, 34, d);
   let v = h * flat;
+  for (const site of DISTRICTS) {
+    const edge = Math.max(Math.abs(x-site.x)-19, Math.abs(z-site.z)-14);
+    if (edge < 22) v *= smoothstep(0, 22, edge);
+  }
   // Senken auslaufen lassen: unterhalb der Wasserlinie wird der Boden flach (Teiche bleiben knöcheltief)
   if (v < TERRAIN_FLOOR_START) v = TERRAIN_FLOOR_START - 0.45 * (1 - Math.exp((v - TERRAIN_FLOOR_START) * 1.5));
   return v;
@@ -283,6 +293,7 @@ export function collidersNear(world, x, z, r) {
 
 export function pointInsideCollider(world, x, z, margin = 0) {
   for (const c of collidersNear(world, x, z, margin + 1)) {
+    if (c.type === 'roof') continue;
     if (c.t === 'b') {
       if (Math.abs(x - c.x) <= c.hx + margin && Math.abs(z - c.z) <= c.hz + margin) return true;
     } else {
@@ -396,6 +407,17 @@ export function stepPlayer(world, s, keys, yaw, dt) {
   }
   s.y += s.vy * dt;
 
+  // Unter dem Dach bleibt ein Sprung im Raum, auch von einem Regal aus.
+  if (s.vy > 0) {
+    for (const c of collidersNear(world, s.x, s.z, PLAYER_RADIUS)) {
+      if (c.type !== 'roof' || prevY + PLAYER_HEIGHT > c.y0) continue;
+      if (Math.abs(s.x-c.x) > c.hx+PLAYER_RADIUS || Math.abs(s.z-c.z) > c.hz+PLAYER_RADIUS) continue;
+      if (s.y + PLAYER_HEIGHT > c.y0) {
+        s.y = c.y0 - PLAYER_HEIGHT;
+        s.vy = 0;
+      }
+    }
+  }
   resolveCollisions(world, s);
   const lim = ARENA_HALF - PLAYER_RADIUS;
   s.x = clamp(s.x, -lim, lim);
@@ -564,4 +586,9 @@ export function findOpenPoint(world, rand, maxRadius, margin = 1.2) {
     if (!pointInsideCollider(world, x, z, margin)) return { x, z };
   }
   return { x: 0, z: 6 };
+}
+
+export function reachableLoot(world, player, item) {
+  return Math.abs(player.y-item.y) <= 2.2 &&
+    hasLineOfSight(world, player.x, player.y+1.25, player.z, item.x, item.y+0.7, item.z);
 }

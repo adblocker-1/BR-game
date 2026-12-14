@@ -1,6 +1,6 @@
 // Spielansicht: Three.js-Szene, Client-Vorhersage mit Server-Abgleich, Interpolation, Kamera, Effekte.
 import * as THREE from 'three';
-import { createWorld, groundHeight, stepPlayer, aimPivot, aimDirection, raycastWorld } from '../../shared/world.js';
+import { createWorld, groundHeight, reachableLoot, stepPlayer, aimPivot, aimDirection, raycastWorld } from '../../shared/world.js';
 import { TICK_DT, FLAG, PICKUP_RANGE, KEY, MAX_PITCH } from '../../shared/constants.js';
 import { WEAPONS, WEAPON_IDS } from '../../shared/weapons.js';
 import { buildWorldMesh, buildSky } from './scene/worldMesh.js';
@@ -167,6 +167,12 @@ export class Game {
   }
 
   animateWorld(group) {
+    for (const mesh of group.children) {
+      if (mesh.userData.range) {
+        const {center,radius} = mesh.boundingSphere;
+        mesh.visible = center.distanceToSquared(this.camera.position) < (mesh.userData.range+radius)**2;
+      }
+    }
     for (const mat of group.userData.animated) mat.uniforms.uTime.value = this.time;
     if (group.userData.grass) group.userData.grass.material.uniforms.uCam.value.copy(this.camera.position);
   }
@@ -686,7 +692,11 @@ export class Game {
       this.zoneMesh.material.uniforms.uRadius.value = Math.max(1, this.zone.r);
     }
     for (const l of this.loot.values()) {
+      const distance = l.mesh.position.distanceToSquared(this.camera.position);
+      l.mesh.visible = distance < 145 ** 2;
+      if (!l.mesh.visible) continue;
       const u = l.mesh.userData;
+      u.holder.visible = distance < 55 ** 2;
       u.holder.rotation.y += dt * 1.6;
       u.holder.position.y = 0.7 + Math.sin(this.time * 2.2 + u.phase) * 0.12;
     }
@@ -717,7 +727,7 @@ export class Game {
         const dx = l.data.x - this.local.x;
         const dz = l.data.z - this.local.z;
         const d = dx * dx + dz * dz;
-        if (d < bestD) {
+        if (d < bestD && reachableLoot(this.world,this.local,l.data)) {
           bestD = d;
           best = l.data;
         }

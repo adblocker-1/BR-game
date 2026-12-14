@@ -1,3 +1,5 @@
+import { DISTRICTS } from '../../../shared/districts.js';
+import { addInterior } from './interiors.js';
 // Sichtbare Arena im Anime-Stil, aufgebaut aus der gemeinsamen, deterministischen Weltbeschreibung:
 // gemaltes Gelände, flache Teiche, Gras im Wind, weich schattierte Bäume, japanisch anmutende Häuser,
 // Himmel mit gezeichneten Wolken und dunstigen Bergen. Gleiche Materialien werden zu wenigen Meshes zusammengefasst.
@@ -17,6 +19,9 @@ const TERRAIN_GLSL = `
     float h = sin(X * 0.031) * 1.7 + cos(Z * 0.027) * 1.5 + sin((X + Z) * 0.017) * 2.0 + cos((X - Z) * 0.047) * 0.6;
     float t = clamp((length(p) - 10.0) / 24.0, 0.0, 1.0);
     float v = h * (0.2 + 0.8 * t * t * (3.0 - 2.0 * t));
+    ${DISTRICTS.map(d => `
+      v *= smoothstep(0.,22.,max(abs(p.x - ${d.x.toFixed(1)} )-19.,abs(p.y - ${d.z.toFixed(1)} )-14.));
+    `).join('\n')}
     float f = ${(WATER_LEVEL - 0.05).toFixed(3)};
     if (v < f) v = f - 0.45 * (1.0 - exp((v - f) * 1.5));
     return v;
@@ -178,6 +183,9 @@ export function buildWorldMesh(world, { grass = 60000 } = {}) {
 
   for (const d of world.decor) {
     switch (d.type) {
+      case 'district':
+        addInterior(b, fine, d, mat);
+        break;
       case 'house':
         addHouse(b, fine, d, shojiMat);
         break;
@@ -420,7 +428,7 @@ function getTerrainMaterial(land) {
 
 function buildTerrain(world, land) {
   const size = ARENA_HALF * 2 + 24;
-  const seg = 240;
+  const seg = Math.ceil(size/1.5);
   const geo = new THREE.PlaneGeometry(size, size, seg, seg);
   geo.rotateX(-Math.PI / 2);
   const pos = geo.attributes.position;
@@ -537,7 +545,7 @@ function buildGrass(world, count, land) {
   geo.instanceCount = count;
 
   // Maske: kein Gras in Gebäuden, auf dem Platz und außerhalb der Arena
-  const N = 256;
+  const N = 768;
   const size = ARENA_HALF * 2;
   const mask = canvasTexture(N, N, (ctx) => {
     ctx.fillStyle = '#000';
@@ -550,6 +558,7 @@ function buildGrass(world, count, land) {
     ctx.beginPath();
     ctx.arc(tx(0), tx(0), 14 * s, 0, Math.PI * 2);
     ctx.fill();
+    for (const d of DISTRICTS) ctx.fillRect(tx(d.x-17),tx(d.z-12),34*s,24*s);
     for (const c of world.colliders) {
       if (c.t === 'b') {
         if (c.hx < 1 && c.hz < 1) continue;
@@ -684,8 +693,8 @@ function buildOuterLand(world) {
 
   foothills(g,world);
   const skyline = new Batcher();
-  addPagoda(skyline,-80,-169,5);
-  addPagoda(skyline,161,53,3);
+  addPagoda(skyline,-80,-ARENA_HALF-49,5);
+  addPagoda(skyline,ARENA_HALF+41,53,3);
   skyline.build(g,{castShadow:false,receiveShadow:false});
   // Gemaltes Bergpanorama als Ring um die Arena (viermal, abwechselnd gespiegelt => nahtlos)
   const mtex = loadTexture('mountains.webp', (t) => {

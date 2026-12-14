@@ -9,6 +9,8 @@ Modelle, Animationen, Effekte und Sounds entstehen prozedural im Code. Die gemal
 
 ---
 
+**Update auf Protokollversion 2.** Nach dem Kopieren der neuen Dateien das Frontend neu bauen, den Server neu starten und offene Browserfenster neu laden. Client und Server müssen denselben Kartengenerator verwenden.
+
 ## 1. Überblick
 
 ### Architektur
@@ -33,15 +35,17 @@ Interpolation anderer Spieler               • Matchmaking/Lobbys (RoomManager)
 ### Funktionen
 
 - **Anime-Grafik:** Cel-Shading mit abgestuften Schatten, warmem Sonnenlicht, blauer Luftperspektive und weichen Kontaktschatten, Randlicht, Tuschekonturen und Kantenglättung (SMAA auf Hoch); Figuren mit gemalten Anime-Gesichtern und Frisuren aus einzelnen Strähnen; gemaltes Himmels- und Bergpanorama; gemalte Texturen für Wiese, Pflaster, Hauswände, Ziegeldächer, Kisten und Felsen; Gras im Wind, Teiche, Bloom, Treffersterne und Geschwindigkeitslinien; Menü im Manga-Stil und kontrastreiches HUD
+- **Karte und Gebäude.** Die Arena misst 600 × 600 Meter. Die Minikarte markiert die Wolkenakademie im Norden, das Talarchiv im Südwesten und das Sonnenatelier im Südosten. Alle drei haben vier Räume, einen Kreuzgang, vier Zugänge, Mobiliar und Beute. Die Glasflächen sind undurchsichtig. Die normalen Dorfhäuser bleiben geschlossen.
+- **Rundenlänge.** Sieben Zonenphasen dauern zusammen 8 Minuten 45 Sekunden. Sobald nur noch eine Figur lebt, endet die Runde. Die eigene Spielzeit kann also deutlich kürzer ausfallen. Mit `node scripts/round-times.js` lassen sich zwölf Partien mit identischen Startwerten (Seeds 1 bis 12), einem passiven Spieler und elf Bots vergleichen.
 - **Bergtal:** Ein Wegenetz verbindet die Häuser mit dem zentralen Tor. Der Boden nutzt dieselbe Karte für Wegkanten, Schatten und Grasbewuchs. Baumkronen und Wildblumen entstehen aus prozeduralen Blattgruppen. Die beiden Pagoden außerhalb des Spielfelds dienen der Orientierung. Wasser simuliert Himmelsreflexe über den Blickwinkel. Es spiegelt keine einzelnen Objekte. Auf „Niedrig“ entfallen Wildblumen, Grashalme und dynamische Schlagschatten.
-- **Animationen (prozedural, ohne Animationsdateien):** richtungsabhängiger Lauf (vorwärts, rückwärts, seitwärts) mit Kurvenneigung und Abbremsbewegung, Sprint, Sprung, Fall und abfedernde Landung, Gleitflug mit schwenkendem Drachenflügel und weichem Kameraübergang bei der Landung, Anschlag mit Rückstoß, getragene Waffe im Sprint, Nahkampfschwung in wechselnder Richtung, Waffenwechsel, Trefferreaktion, Umfallen beim Ausscheiden; dazu mitschwingende Haare/Schals, Kameraerschütterung, weiteres Sichtfeld bei Tempo, Staub bei Landung und Sprint, Funkeln beim Aufsammeln
+- **Animationen (prozedural, ohne Animationsdateien):** Schrittfrequenz nach Strecke, bewegliche Fußgelenke, seitliche Gewichtsverlagerung, richtungsabhängiger Lauf (vorwärts, rückwärts, seitwärts) mit Kurvenneigung und Abbremsbewegung, Sprint, Sprung, Fall und abfedernde Landung, Gleitflug mit schwenkendem Drachenflügel und weichem Kameraübergang bei der Landung, Anschlag mit Rückstoß, getragene Waffe im Sprint, Nahkampfschwung in wechselnder Richtung, Waffenwechsel, Trefferreaktion, Umfallen beim Ausscheiden; dazu mitschwingende Haare/Schals, Kameraerschütterung, weiteres Sichtfeld bei Tempo, Staub bei Landung und Sprint, Funkeln beim Aufsammeln
 - Hauptmenü mit Name (leer → automatisch `Spieler1234`), Auswahl aus **6 Figuren** (3 männlich, 3 weiblich) vor lebendigem 3D-Hintergrund (die gewählte Figur tritt nach vorn), Modus- und Raumcodewahl, Mausempfindlichkeit, **Grafikqualität (Hoch/Mittel/Niedrig)**, Rangliste
 - Lobby mit Spielerliste, Countdown und Hinweis, wenn keine anderen Menschen verbunden sind (auch im HUD während der Partie)
 - **Orientierung:** Der gelbe Pfeil dreht sich relativ zur Kamera. Er zeigt zum nächsten weißen Ring und gibt die Entfernung bis zum Rand in Metern an. Außerhalb des aktuellen Rings hat der Rückweg in die sichere Zone Vorrang. Nach dem Schließen des letzten Rings gibt es keinen sicheren Ort mehr.
 - **Absprung:** Alle starten gleitend über der Arena (WASD steuern, Shift = schneller sinken). Gleitende sind geschützt.
 - Third-Person-Kamera mit Pointer Lock, gut sichtbarer Aktivierungshinweis, Kamerakollision mit Wänden
 - Waffen: Energieklinge (Nahkampf, immer dabei), Pistole, MP, Schrotflinte, Sturmgewehr, Präzisionsgewehr (Seltenheitsfarben, Kopftreffer-Bonus); Munition, Medikits, Schilde
-- Schrumpfende Zone in 5 Phasen mit steigendem Schaden außerhalb; danach verschwindet sie ganz
+- Schrumpfende Zone in 7 Phasen mit steigendem Schaden außerhalb; danach verschwindet sie ganz
 - HUD: Lebenspunkte/Schild, Waffenslots/Munition, verbleibende Teilnehmer, Eliminierungen, Zonenstatus und Timer, Minikarte mit aktueller und nächster Zone, Killfeed, Treffermarker, Schadenszahlen, Meldungen für Treffer/Ausscheiden/Sieg, Tab-Übersicht
 - Zuschauermodus nach dem Ausscheiden, Ergebnisbildschirm mit Platzierungen
 - KI-Gegner: landen bei Beute, sammeln Waffen/Munition/Heilung, wählen die Waffe nach Entfernung, greifen an (mit Reaktionszeit und Streuung), weichen der Zone aus und befreien sich, wenn sie festhängen
@@ -54,7 +58,7 @@ Interpolation anderer Spieler               • Matchmaking/Lobbys (RoomManager)
 - **Keine Lag-Kompensation:** Treffer werden gegen die aktuelle Serverposition geprüft. Bei hoher Latenz muss man leicht vorhalten.
 - **Keine Konten:** Statistiken werden dem *Namen* zugeordnet. Jeder kann jeden Namen benutzen.
 - Teiche sind nur knöcheltief und rein optisch (kein Schwimmen, keine Verlangsamung).
-- Hitscan-Waffen ohne Nachladen (Munition ist ein Vorrat). Spieler kollidieren nicht miteinander. Hindernisse sind achsenparallele Quader oder Zylinder. Häuser sind massiv (nicht begehbar), aber Dächer und Kisten sind erklimmbar.
+- Hitscan-Waffen ohne Nachladen (Munition ist ein Vorrat). Spieler kollidieren nicht miteinander. Hindernisse sind achsenparallele Quader oder Zylinder. Die KI verwendet lokale Ausweichbewegungen und kann an verwinkelten Innenwänden hängen bleiben.
 - Ein Serverprozess hält alle Räume im Speicher (keine horizontale Skalierung). Für die Prototyp-Größenordnung von höchstens 12 Teilnehmern und einigen Dutzend Räumen reicht das.
 - Steuerung ist für Tastatur und Maus optimiert. Touch-Steuerung gibt es nicht; Menüs und HUD skalieren aber auf kleine Bildschirme.
 - Benötigt WebGL (jeder aktuelle Desktop-Browser).
@@ -90,10 +94,12 @@ Interpolation anderer Spieler               • Matchmaking/Lobbys (RoomManager)
 │           ├── characters.js     Anime-Figuren: Kopf, gezeichnetes Gesicht, Haarsträhnen, Kleidung, Animation
 │           ├── weapons.js        Waffenmodelle
 │           ├── worldMesh.js      Gelände, Wasser, Gras, Architektur, Himmel
+│           ├── interiors.js      Innenräume und Fassaden der öffentlichen Gebäude
 │           ├── valley.js         Wege, Baumkronen, Wildblumen, Berghänge
 │           └── effects.js        Leuchtspuren, Treffersterne, Blüten, Zonenbarriere, Beute
 ├── shared/                       Von Server UND Client genutzt
 │   ├── constants.js              Spielkonstanten, Tastenbits, Zonenphasen
+│   ├── districts.js              Gebäudepositionen, Grundrisse, Mobiliar und Dächer
 │   ├── world.js                  Arena-Generator, Bewegung, Kollision, Strahltests
 │   ├── weapons.js                Waffenwerte
 │   ├── characters.js             Figurendefinitionen, KI-Namen
@@ -109,8 +115,10 @@ Interpolation anderer Spieler               • Matchmaking/Lobbys (RoomManager)
 │       ├── Zone.js               Schrumpfende Zone
 │       └── validation.js         Prüfung aller Client-Werte
 ├── scripts/
+│   ├── round-times.js            Reproduzierbare Simulation der Rundenlängen
 │   └── smoke-test.js             End-to-End-Test gegen einen laufenden Server
 ├── test/
+│   ├── districts.test.js        Tests für die drei Gebäude und die Zonendauer
 │   ├── client.test.js            Zonenhinweise und Zurücksetzen der Steuerung
 │   └── simulation.test.js        Unit-Tests + komplette KI-Partie ohne Netzwerk
 └── deploy/

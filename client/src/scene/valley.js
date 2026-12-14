@@ -50,6 +50,30 @@ function foliageMaterial() {
   return leaves;
 }
 
+// In Sektoren zusammenfassen, damit Three.js entfernte oder abgewandte
+// Vegetation im Kamera- und Schattenpass auslassen kann.
+function sectors(group,geometry,material,items,shadow) {
+  const tiles = new Map();
+  for(const entry of items) {
+    const m=entry[0].elements;
+    const key=Math.floor(m[12]/96)*100+Math.floor(m[14]/96);
+    if(!tiles.has(key)) tiles.set(key,[]);
+    tiles.get(key).push(entry);
+  }
+  for(const tile of tiles.values()) {
+    const mesh=new THREE.InstancedMesh(geometry,material,tile.length);
+    tile.forEach(([matrix,color],i)=>{
+      mesh.setMatrixAt(i,matrix);
+      if(color) mesh.setColorAt(i,color);
+    });
+    mesh.receiveShadow = material !== leaves;
+    mesh.castShadow = shadow;
+    mesh.computeBoundingSphere();
+    mesh.userData.range = shadow ? 430 : 95;
+    group.add(mesh);
+  }
+}
+
 export function plantValley(group, world, animated, low) {
   const rand = mulberry32(world.seed ^ 9577);
   const crowns = [], limbs = [];
@@ -67,7 +91,7 @@ export function plantValley(group, world, animated, low) {
     matrix.scale.set(width,delta.length()+0.08,width);
     matrix.quaternion.setFromUnitVectors(up,delta.normalize());
     matrix.updateMatrix();
-    limbs.push(matrix.matrix.clone());
+    limbs.push([matrix.matrix.clone()]);
   }
   for (const tree of world.decor) {
     if (tree.type !== 'tree') continue;
@@ -105,8 +129,7 @@ export function plantValley(group, world, animated, low) {
   }
   const wood = new THREE.MeshLambertMaterial({color:'#563934'});
   wood.userData.transient = true;
-  const trunks = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.36,1,1,8),wood,limbs.length);
-  limbs.forEach((m,i)=>trunks.setMatrixAt(i,m));
+  sectors(group,new THREE.CylinderGeometry(0.36,1,1,8),wood,limbs,true);
   // Gewölbte Zweige behalten auch in der Seitenansicht Volumen.
   const sprayGeo = new THREE.PlaneGeometry(1,1,2,2);
   const pos = sprayGeo.attributes.position;
@@ -114,16 +137,13 @@ export function plantValley(group, world, animated, low) {
     pos.setZ(i, 0.38*(pos.getX(i)**2 + pos.getY(i)**2));
   }
   sprayGeo.computeVertexNormals();
-  const foliage = new THREE.InstancedMesh(sprayGeo,foliageMaterial(),crowns.length);
-  crowns.forEach(([m,c],i)=>{foliage.setMatrixAt(i,m); foliage.setColorAt(i,c);});
-  animated.push(foliage.material);
-  trunks.castShadow = trunks.receiveShadow = foliage.castShadow = true;
-  group.add(trunks,foliage);
+  sectors(group,sprayGeo,foliageMaterial(),crowns,true);
+  animated.push(foliageMaterial());
 }
 
 // Wege und weiche Bodenschatten in den Farbkanälen einer gemeinsamen Karte.
 export function landscapeMap(world) {
-  const N=1024, span=ARENA_HALF*2+24;
+  const N=1536, span=ARENA_HALF*2+24;
   const map = canvasTexture(N,N,ctx=>{
     ctx.fillStyle='#ff0000';
     ctx.fillRect(0,0,N,N);
@@ -131,7 +151,7 @@ export function landscapeMap(world) {
     ctx.translate(N/2,N/2);
     ctx.scale(scale,scale);
     const nodes=[{x:0,z:0}];
-    const houses=world.decor.filter(d=>d.type==='house');
+    const houses=world.decor.filter(d=>d.type==='house'||d.type==='district');
     // Kürzeste Verbindung zum bisherigen Netz.
     while(houses.length) {
       let best=Infinity, start, index;
@@ -252,7 +272,7 @@ export function wildflowers(world,group,land) {
   const temp=new THREE.Object3D();
   for(const d of world.decor) {
     if(d.type!=='flower' && d.type!=='tree' && d.type!=='rock') continue;
-    for(let i=0;i<8;i++){
+    for(let i=0;i<5;i++){
       const a=rand()*TAU,r=(d.r||0)+rand()*3;
       const x=d.x+r*Math.cos(a),z=d.z+r*Math.sin(a),y=world.heightAt(x,z);
       if(Math.hypot(x,z)<13.7 || y<WATER_LEVEL+0.03 || pixels[4*(coord(z)*N+coord(x))+1]>90) continue;
@@ -262,12 +282,9 @@ export function wildflowers(world,group,land) {
       for(const rotation of [a,a+Math.PI/2]){
         temp.rotation.set(0,rotation,0);
         temp.updateMatrix();
-        transforms.push(temp.matrix.clone());
+        transforms.push([temp.matrix.clone()]);
       }
     }
   }
-  const mesh=new THREE.InstancedMesh(new THREE.PlaneGeometry(),meadow,transforms.length);
-  transforms.forEach((m,i)=>mesh.setMatrixAt(i,m));
-  mesh.receiveShadow=true;
-  group.add(mesh);
+  sectors(group,new THREE.PlaneGeometry(),meadow,transforms,false);
 }

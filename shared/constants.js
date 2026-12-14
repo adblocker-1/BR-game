@@ -2,7 +2,7 @@
 // Änderungen hier wirken auf Simulation (Server) und Vorhersage (Client) gleichermaßen.
 
 export const GAME_NAME = 'Kumo Royale';
-export const PROTOCOL_VERSION = 1;
+export const PROTOCOL_VERSION = 2;
 
 // Simulation
 export const TICK_RATE = 30; // Server-Simulationsschritte pro Sekunde
@@ -10,7 +10,7 @@ export const TICK_DT = 1 / TICK_RATE;
 export const SNAPSHOT_EVERY_TICKS = 2; // => 15 Zustands-Snapshots pro Sekunde
 
 // Arena
-export const ARENA_HALF = 120; // Arena reicht von -120 bis +120 (X und Z)
+export const ARENA_HALF = 300; // Arena reicht von -300 bis +300 (X und Z)
 export const WATER_LEVEL = -3.0; // flache Teiche in Senken (nur knöcheltief, rein optisch)
 export const DEFAULT_MAX_PLAYERS = 12;
 export const MAX_PLAYERS_LIMIT = 12;
@@ -59,13 +59,15 @@ export const FLAG = Object.freeze({
 });
 
 // Zonenphasen: Wartezeit, Schrumpfdauer, Zielradius, Schaden pro Sekunde außerhalb
-export const ZONE_START_RADIUS = 175;
+export const ZONE_START_RADIUS = Math.ceil(ARENA_HALF * Math.SQRT2);
 export const ZONE_PHASES = [
-  { wait: 35, shrink: 25, radius: 100, dps: 2 },
-  { wait: 30, shrink: 20, radius: 62, dps: 4 },
-  { wait: 25, shrink: 18, radius: 34, dps: 7 },
-  { wait: 20, shrink: 15, radius: 15, dps: 10 },
-  { wait: 15, shrink: 15, radius: 0, dps: 15 },
+  { wait: 85, shrink: 55, radius: 255, dps: 2 },
+  { wait: 65, shrink: 45, radius: 185, dps: 3 },
+  { wait: 50, shrink: 40, radius: 120, dps: 4 },
+  { wait: 36, shrink: 34, radius: 68, dps: 6 },
+  { wait: 25, shrink: 25, radius: 30, dps: 8 },
+  { wait: 18, shrink: 22, radius: 10, dps: 12 },
+  { wait: 10, shrink: 15, radius: 0, dps: 15 },
 ];
 export const ZONE_FINAL_DPS = 20;
 
