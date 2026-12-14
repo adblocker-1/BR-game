@@ -64,7 +64,8 @@ const server = http.createServer(app);
 const io = new Server(server, {
   maxHttpBufferSize: 8 * 1024, // große Pakete ablehnen
   pingInterval: 10000,
-  pingTimeout: 8000,
+  // Bei der ersten Shader-Kompilierung kann der Browser kurz blockieren.
+  pingTimeout: 20000,
   serveClient: false,
 });
 
@@ -159,7 +160,8 @@ io.on('connection', (socket) => {
     }
   });
 
-  socket.on('disconnect', () => {
+  socket.on('disconnect', (reason) => {
+    if (reason === 'ping timeout') log.warn('[Socket] Zeitüberschreitung beim Warten auf die Browserantwort.');
     try {
       manager.leave(socket, 'disconnect');
     } catch (err) {

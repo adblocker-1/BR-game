@@ -93,9 +93,12 @@ export function outlineShaderMaterial(thickness = 0.006) {
     ]),
     vertexShader: `
       uniform float uThickness;
+      #include <morphtarget_pars_vertex>
       #include <fog_pars_vertex>
       void main() {
-        vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+        #include <begin_vertex>
+        #include <morphtarget_vertex>
+        vec4 mvPosition = modelViewMatrix * vec4(transformed, 1.0);
         vec3 n = normalize(normalMatrix * normal);
         float dist = max(0.0, -mvPosition.z);
         float k = uThickness * clamp(0.7 + dist * 0.09, 1.0, 7.0);

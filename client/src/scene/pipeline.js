@@ -1,6 +1,7 @@
 // Licht und Nachbearbeitung für den Anime-Look:
 // warmes Sonnenlicht + kühles, leicht violettes Himmelslicht (farbige Schatten), sanfter Bloom,
 // kräftigere Farben und eine leichte Vignette.
+import { contactPass } from './contact.js';
 import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
@@ -10,7 +11,7 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { SMAAPass } from 'three/examples/jsm/postprocessing/SMAAPass.js';
 
 export const QUALITY = {
-  high: { label: 'Hoch', pixelRatio: 2, shadows: 2048, bloom: true, grass: 110000 },
+  high: { label: 'Hoch', pixelRatio: 2, shadows: 2048, reflections: true, bloom: true, grass: 110000 },
   medium: { label: 'Mittel', pixelRatio: 1.25, shadows: 1024, bloom: true, grass: 45000 },
   low: { label: 'Niedrig', pixelRatio: 1, shadows: 0, bloom: false, grass: 0 },
 };
@@ -20,10 +21,10 @@ export function getQuality(name) {
 }
 
 export function setupLights(scene) {
-  scene.fog = new THREE.FogExp2('#bac4ce', 0.0048);
-  const hemi = new THREE.HemisphereLight('#a5c5ee', '#d2a49b', 1.34);
+  scene.fog = new THREE.FogExp2('#b0c9e6', 0.0041);
+  const hemi = new THREE.HemisphereLight('#a4cafe', '#d5a5a9', 1.26);
   scene.add(hemi);
-  const sun = new THREE.DirectionalLight('#ffda9d', 3.35);
+  const sun = new THREE.DirectionalLight('#ffe0b6', 3.63);
   sun.castShadow = true;
   const sc = sun.shadow.camera;
   sc.left = -48;
@@ -32,26 +33,32 @@ export function setupLights(scene) {
   sc.bottom = -48;
   sc.near = 1;
   sc.far = 280;
-  sun.shadow.bias = -0.0006;
-  sun.shadow.normalBias = 0.04;
+  sun.shadow.bias = -0.00024;
+  sun.shadow.normalBias = 0.022;
+  sun.shadow.radius = 1.6;
+  const bounce = new THREE.DirectionalLight('#bed9ff', 0.45);
+  bounce.position.set(45,28,67);
+  scene.add(bounce);
   scene.add(sun);
   scene.add(sun.target);
   return { hemi, sun };
 }
 
 const GradeShader = {
-  uniforms: { tDiffuse: { value: null }, uSaturation: { value: 1.02 }, uVignette: { value: 0.52 } },
+  uniforms: { tDiffuse: { value: null }, uSaturation: { value: 1.09 }, uVignette: { value: 0.40 } },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
   fragmentShader: `uniform sampler2D tDiffuse; uniform float uSaturation; uniform float uVignette; varying vec2 vUv;
     void main(){
       vec4 c = texture2D(tDiffuse, vUv);
       float l = dot(c.rgb, vec3(0.299, 0.587, 0.114));
       c.rgb = max(vec3(0.0), mix(vec3(l), c.rgb, uSaturation));
+      // Kontrast um Mittelgrau, leicht angehobene tiefste Schatten
+      c.rgb *= mix(0.87,1.086,smoothstep(0.02,0.49,l));
       // Weiche Schulter erhält die Zeichnung sehr heller Flächen.
-      vec3 highlights = max(c.rgb - 0.72, 0.0);
-      c.rgb = min(c.rgb, 0.72) + highlights / (1.0 + 3.2 * highlights);
+      vec3 highlights = max(c.rgb - 0.68, 0.0);
+      c.rgb = min(c.rgb, 0.68) + highlights / (1.0 + 2.96 * highlights);
       // leicht warme Lichter, kühle Tiefen
-      c.rgb += vec3(0.02, 0.01, -0.01) * smoothstep(0.5, 1.0, l) + vec3(-0.01, 0.004, 0.014) * (1.0 - smoothstep(0.0, 0.5, l));
+      c.rgb += vec3(0.02, 0.01, -0.01) * smoothstep(0.5, 1.0, l) + vec3(0.002, 0.003, 0.012) * (1.0 - smoothstep(0.0, 0.5, l));
       vec2 d = vUv - 0.5;
       c.rgb *= 1.0 - dot(d, d) * uVignette;
       gl_FragColor = c;
@@ -71,8 +78,9 @@ export function createRenderPipeline(renderer, scene, camera, qualityName) {
   if (q.bloom) {
     composer = new EffectComposer(renderer);
     composer.addPass(new RenderPass(scene, camera));
+    if (qualityName === 'high') composer.addPass(contactPass(composer, camera));
     const size = renderer.getSize(new THREE.Vector2());
-    bloom = new UnrealBloomPass(new THREE.Vector2(size.x / 2, size.y / 2), 0.2, 0.6, 0.93);
+    bloom = new UnrealBloomPass(new THREE.Vector2(size.x / 2, size.y / 2), 0.23, 0.46, 1.04);
     composer.addPass(bloom);
     composer.addPass(new ShaderPass(GradeShader));
     composer.addPass(new OutputPass());

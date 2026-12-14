@@ -9,7 +9,7 @@ Modelle, Animationen, Effekte und Sounds entstehen prozedural im Code. Die gemal
 
 ---
 
-**Update auf Protokollversion 2.** Nach dem Kopieren der neuen Dateien das Frontend neu bauen, den Server neu starten und offene Browserfenster neu laden. Client und Server müssen denselben Kartengenerator verwenden.
+**Update auf Protokollversion 3.** Nach dem Kopieren der neuen Dateien das Frontend neu bauen, den Server neu starten und offene Browserfenster neu laden. Server und Client verwenden denselben Kartengenerator und dieselbe Bewegungssimulation. Der Server bestätigt jetzt auch die horizontale Geschwindigkeit. Für eine bestehende Installation im Projektordner `npm ci` und `npm run build` ausführen und anschließend den Dienst mit `sudo systemctl restart kumo-royale` neu starten.
 
 ## 1. Überblick
 
@@ -34,12 +34,16 @@ Interpolation anderer Spieler               • Matchmaking/Lobbys (RoomManager)
 
 ### Funktionen
 
-- **Anime-Grafik:** Cel-Shading mit abgestuften Schatten, warmem Sonnenlicht, blauer Luftperspektive und weichen Kontaktschatten, Randlicht, Tuschekonturen und Kantenglättung (SMAA auf Hoch); Modellierte Gesichtsprofile mit gemalten Augen, animierten Lidern und geschwungenen Haarsträhnen; gemaltes Himmels- und Bergpanorama; gemalte Texturen für Wiese, Pflaster, Hauswände, Ziegeldächer, Kisten und Felsen; Gras im Wind, Teiche, Bloom, Treffersterne und Geschwindigkeitslinien; Menü im Manga-Stil und kontrastreiches HUD
+- **Anime-Grafik:** Cel-Shading mit abgestuften Schatten, warmem Sonnenlicht, blauer Luftperspektive und weichen Kontaktschatten, Randlicht, Tuschekonturen und Kantenglättung (SMAA auf Hoch); Modellierte Gesichtsprofile mit gemalten Augen, animierten Lidern und geschwungenen Haarsträhnen; gemaltes Himmels- und Bergpanorama; gemalte Texturen für Wiese, Pflaster, Hauswände, Ziegeldächer, Kisten und Felsen; Gras im Wind, Teiche, Bloom, Treffersterne und Geschwindigkeitslinien; 3D-Charakterstudio und kontrastreiches HUD
 - **Karte und Gebäude.** Die Arena misst 600 × 600 Meter. Die Minikarte markiert die Wolkenakademie im Norden, das Talarchiv im Südwesten und das Sonnenatelier im Südosten. Alle drei haben vier Räume, einen Kreuzgang, vier Zugänge, Mobiliar und Beute. Die Glasflächen sind undurchsichtig. Die normalen Dorfhäuser bleiben geschlossen.
 - **Rundenlänge.** Sieben Zonenphasen dauern zusammen 8 Minuten 45 Sekunden. Sobald nur noch eine Figur lebt, endet die Runde. Die eigene Spielzeit kann also deutlich kürzer ausfallen. Mit `node scripts/round-times.js` lassen sich zwölf Partien mit identischen Startwerten (Seeds 1 bis 12), einem passiven Spieler und elf Bots vergleichen.
-- **Bergtal:** Ein Wegenetz verbindet die Häuser mit dem zentralen Tor. Der Boden nutzt dieselbe Karte für Wegkanten, Schatten und Grasbewuchs. Baumkronen und Wildblumen entstehen aus prozeduralen Blattgruppen. Die beiden Pagoden außerhalb des Spielfelds dienen der Orientierung. Wasser simuliert Himmelsreflexe über den Blickwinkel. Es spiegelt keine einzelnen Objekte. Auf „Niedrig“ entfallen Wildblumen, Grashalme und dynamische Schlagschatten.
+- **Bergtal:** Ein Wegenetz verbindet die Häuser mit dem zentralen Tor. Der Boden nutzt dieselbe Karte für Wegkanten, Schatten und Grasbewuchs. Baumkronen und Wildblumen entstehen aus prozeduralen Blattgruppen. Die beiden Pagoden außerhalb des Spielfelds dienen der Orientierung. Kirschhaine, bewegte Stoffbanner, Schilf und Seerosen gliedern die Landschaft.
+- **Licht und Wasser.** Auf „Hoch“ berechnet das Spiel Kontaktschatten aus dem Tiefenbild. In Ufernähe rendert eine zweite Kamera die Spiegelung mit 512 × 288 Pixeln. Das erhöht die GPU-Last. In der Ferne, im Gleitflug und auf „Mittel“ oder „Niedrig“ wird eine Himmelsreflexion berechnet. Auf „Niedrig“ entfallen zusätzlich Wildblumen, Grashalme, Schilf, dynamische Schlagschatten und Bloom.
+- **Bewegung.** Die Figuren beschleunigen und bremsen, behalten beim Sprung Schwung und können in der Luft begrenzt lenken. Die Knie federn je nach Fallgeschwindigkeit ab. Auf dem Gelände passen sich die Füße der Hangneigung an. Im seichten Wasser hinterlassen Schritte Wellenringe.
 - **Animationen (prozedural, ohne Animationsdateien):** Schrittfrequenz nach Strecke, bewegliche Fußgelenke, seitliche Gewichtsverlagerung, richtungsabhängiger Lauf (vorwärts, rückwärts, seitwärts) mit Kurvenneigung und Abbremsbewegung, Sprint, Sprung, Fall und abfedernde Landung, Gleitflug mit schwenkendem Drachenflügel und weichem Kameraübergang bei der Landung, Anschlag mit Rückstoß, getragene Waffe im Sprint, Nahkampfschwung in wechselnder Richtung, Waffenwechsel, Trefferreaktion, Umfallen beim Ausscheiden; dazu mitschwingende Haare/Schals, Kameraerschütterung, weiteres Sichtfeld bei Tempo, Staub bei Landung und Sprint, Funkeln beim Aufsammeln
-- Hauptmenü mit Name (leer → automatisch `Spieler1234`), Auswahl aus **6 Figuren** (3 männlich, 3 weiblich) vor lebendigem 3D-Hintergrund (die gewählte Figur tritt nach vorn), Modus- und Raumcodewahl, Mausempfindlichkeit, **Grafikqualität (Hoch/Mittel/Niedrig)**, Rangliste
+- **Charakterstudio.** Wähle eine von sechs Figuren und ziehe mit gedrückter Maustaste nach links oder rechts. Alternativ dreht „Drehen“ die Figur um 90 Grad. Bei fokussierter 3D-Ansicht drehen die Pfeiltasten in kleineren Schritten. „Porträt“, „Ganzkörper“ und „Standard“ wechseln die Perspektive. Auf „Hoch“ bleibt die Figur scharf, während die Landschaft dahinter weichgezeichnet wird.
+- **Animation.** Beim Laufen und bei Treffern reagieren Augenbrauen, Wangen und Kiefer auf die Bewegung. Schals und Umhänge folgen dem Luftstrom und schwingen nach Richtungswechseln aus.
+- **Startmenü.** Ein leerer Name ergibt automatisch einen Namen wie `Spieler1234`. Für private Mehrspielerpartien zuerst den Raumcode eintragen. Unter „Einstellungen“ findest du die Mausgeschwindigkeit, die Grafikstufe und die Steuerung. Die Rangliste öffnet sich über das Pokalsymbol.
 - Lobby mit Spielerliste, Countdown und Hinweis, wenn keine anderen Menschen verbunden sind (auch im HUD während der Partie)
 - **Orientierung:** Der gelbe Pfeil dreht sich relativ zur Kamera. Er zeigt zum nächsten weißen Ring und gibt die Entfernung bis zum Rand in Metern an. Außerhalb des aktuellen Rings hat der Rückweg in die sichere Zone Vorrang. Nach dem Schließen des letzten Rings gibt es keinen sicheren Ort mehr.
 - **Absprung:** Alle starten gleitend über der Arena (WASD steuern, Shift = schneller sinken). Gleitende sind geschützt.
@@ -49,7 +53,7 @@ Interpolation anderer Spieler               • Matchmaking/Lobbys (RoomManager)
 - HUD: Lebenspunkte/Schild, Waffenslots/Munition, verbleibende Teilnehmer, Eliminierungen, Zonenstatus und Timer, Minikarte mit aktueller und nächster Zone, Killfeed, Treffermarker, Schadenszahlen, Meldungen für Treffer/Ausscheiden/Sieg, Tab-Übersicht
 - Zuschauermodus nach dem Ausscheiden, Ergebnisbildschirm mit Platzierungen
 - KI-Gegner: landen bei Beute, sammeln Waffen/Munition/Heilung, wählen die Waffe nach Entfernung, greifen an (mit Reaktionszeit und Streuung), weichen der Zone aus und befreien sich, wenn sie festhängen
-- Robustheit: Eingabeprüfung und Wertebegrenzung, Nachrichten-Flutbegrenzung, Verbindungen pro IP begrenzt, Begrenzung der Raumanzahl, volle oder bereits laufende Räume werden abgelehnt, Verbindungsabbrüche scheiden den Spieler sauber aus, verwaiste Räume werden geschlossen. Fehler in einem Raum schließen nur diesen Raum.
+- Robustheit: Eingabeprüfung und Wertebegrenzung, Nachrichten-Flutbegrenzung, Verbindungen pro IP begrenzt, Begrenzung der Raumanzahl, volle oder bereits laufende Räume werden abgelehnt, Verbindungsabbrüche scheiden den Spieler sauber aus, verwaiste Räume werden geschlossen. Fehler in einem Raum schließen nur diesen Raum. Bei ausbleibender Antwort auf einen Socket.IO-Ping wartet der Server bis zu 20 Sekunden. Das gibt dem Browser beim Laden der 3D-Szene mehr Zeit. Ein Verbindungsverlust ohne Abmeldung fällt dadurch später auf.
 - SQLite: abgeschlossene Partien, Teilnehmer pro Partie und Spielerstatistiken (Siege, Eliminierungen, Schaden, beste Platzierung). Fällt die Datenbank aus, läuft das Spiel weiter (Fehler werden protokolliert).
 - Responsive Menüs und HUD, prozedurale Soundeffekte (Web Audio, `M` = stumm)
 
@@ -57,12 +61,12 @@ Interpolation anderer Spieler               • Matchmaking/Lobbys (RoomManager)
 
 - **Keine Lag-Kompensation:** Treffer werden gegen die aktuelle Serverposition geprüft. Bei hoher Latenz muss man leicht vorhalten.
 - **Keine Konten:** Statistiken werden dem *Namen* zugeordnet. Jeder kann jeden Namen benutzen.
-- Teiche sind nur knöcheltief und rein optisch (kein Schwimmen, keine Verlangsamung).
+- Die flachen Teiche bremsen am Boden leicht. Schwimmen und eine vollständige Flüssigkeitssimulation sind nicht vorgesehen. Die Fenster der öffentlichen Gebäude zeigen eine gezeichnete Spiegelung.
 - Hitscan-Waffen ohne Nachladen (Munition ist ein Vorrat). Spieler kollidieren nicht miteinander. Hindernisse sind achsenparallele Quader oder Zylinder. Die KI verwendet lokale Ausweichbewegungen und kann an verwinkelten Innenwänden hängen bleiben.
 - Ein Serverprozess hält alle Räume im Speicher (keine horizontale Skalierung). Für die Prototyp-Größenordnung von höchstens 12 Teilnehmern und einigen Dutzend Räumen reicht das.
 - Steuerung ist für Tastatur und Maus optimiert. Touch-Steuerung gibt es nicht; Menüs und HUD skalieren aber auf kleine Bildschirme.
 - Benötigt WebGL (jeder aktuelle Desktop-Browser).
-- Die Figuren tragen individuell geschnittene Uniformen mit beweglichen Mantelschößen oder Haarsträhnen. Die Animationen sind prozedural. Bei großen Bewegungen können sich einzelne Stoffteile überschneiden, da es keine vollständige Stoffsimulation gibt.
+- Die Figuren tragen individuell geschnittene Uniformen mit beweglichen Mantelschößen oder Haarsträhnen. Die Animationen sind prozedural. Die Stoffsimulation arbeitet mit verknüpften Punkten und einer vereinfachten Körperhülle. Bei großen Bewegungen können einzelne Stoffteile ineinandergreifen. Ab 55 Metern Kameradistanz entfallen die beweglichen Bänder und Umhänge anderer Figuren. Die Finger sind modelliert und bleiben in einer festen Pose.
 - Die Figuren tragen alltagstaugliche Kleidung, sind erwachsen proportioniert und unterscheiden sich durch Frisur, Kleidung, Farben und Augen. Die Wahl ist rein optisch.
 
 ---
@@ -78,6 +82,8 @@ Interpolation anderer Spieler               • Matchmaking/Lobbys (RoomManager)
 ├── .gitignore
 ├── client/
 │   ├── index.html                Menü, Lobby, HUD, Overlays
+│   ├── public/portraits/         Sechs lokal aus den 3D-Figuren gerenderte WebP-Porträts
+│   ├── public/bergtal.png        Ingame-Aufnahme des Tempeltors für Menü und Ladebild
 │   ├── public/textures/          Gemalte Texturen (mit ElevenLabs erzeugt): Himmel, Berge, Boden, Gebäude, Laub, Gesichter
 │   └── src/
 │       ├── main.js               Ablaufsteuerung (Menü ↔ Lobby ↔ Partie ↔ Ergebnis)
@@ -87,11 +93,15 @@ Interpolation anderer Spieler               • Matchmaking/Lobbys (RoomManager)
 │       ├── ui.js                 HUD, Menü, Lobby, Ergebnis
 │       ├── minimap.js            Minikarte
 │       ├── audio.js              Prozedurale Soundeffekte
-│       ├── styles.css            Menü im Manga-Stil und kontrastreiches HUD
+│       ├── styles.css            Lobby, HUD, Ladebild und Ergebnis
+│       ├── showcase.css          Charakterstudio und Menüs
 │       └── scene/
 │           ├── toon.js           Cel-Shading-Material (Randlicht, weiche Hauttöne), Konturen-Shader
 │           ├── pipeline.js       Licht, Bloom, Farbstimmung, Qualitätsstufen
 │           ├── characters.js     Anime-Figuren: Kopf, gezeichnetes Gesicht, Haarsträhnen, Kleidung, Animation
+│           ├── silk.js           Schals, Bänder und Schulterumhänge
+│           ├── contact.js        Kontaktschatten und Tiefenschärfe
+│           ├── stance.js         Anpassung der Beine an die Hangneigung
 │           ├── wardrobe.js       Uniformen, Stoffbahnen und Accessoires
 │           ├── weapons.js        Waffenmodelle
 │           ├── worldMesh.js      Gelände, Wasser, Gras, Architektur, Himmel
@@ -121,6 +131,8 @@ Interpolation anderer Spieler               • Matchmaking/Lobbys (RoomManager)
 ├── test/
 │   ├── districts.test.js        Tests für die drei Gebäude und die Zonendauer
 │   ├── client.test.js            Zonenhinweise und Zurücksetzen der Steuerung
+│   ├── movement.test.js          Beschleunigung, Sprung, Wasser, Fußstellung und Modelle
+│   ├── silk.test.js              Anker, Dehnung und Bewegung aller Stoffvarianten
 │   ├── wardrobe.test.js          Geometrie und Farbwerte aller sechs Uniformen
 │   └── simulation.test.js        Unit-Tests + komplette KI-Partie ohne Netzwerk
 └── deploy/
@@ -419,7 +431,7 @@ Im Browser:
 | Nginx: `502 Bad Gateway` | Node-Dienst läuft nicht oder auf anderem Port: `systemctl status kumo-royale`, Port in `upstream` prüfen. |
 | Nginx: `[emerg] … [::]:80 failed (97: Address family not supported)` | Server ohne IPv6: Zeile `listen [::]:80;` weglassen (ist in der mitgelieferten Datei bereits auskommentiert). |
 | Maus steuert die Kamera nicht | Ins Spielbild klicken (Pointer Lock). Nach `Esc` verlangen Browser ca. 1 s Pause, bevor erneut gesperrt werden kann. |
-| Niedrige Bildrate, träge Darstellung | Im Hauptmenü unter „Grafik“ auf **Mittel** oder **Niedrig** stellen (weniger Gras, kein Bloom bzw. keine Schatten). Hardwarebeschleunigung im Browser aktivieren. |
+| Niedrige Bildrate, träge Darstellung | Im Hauptmenü unter „Einstellungen“ → „Grafik“ auf **Mittel** oder **Niedrig** stellen (weniger Gras, kein Bloom bzw. keine Schatten). Hardwarebeschleunigung im Browser aktivieren. |
 | Ruckeln/Zurücksetzen der eigenen Figur | Hohe Latenz oder Paketverlust. Der Server ist maßgeblich und korrigiert die Vorhersage; eine kabelgebundene Verbindung bzw. ein näher gelegener Server hilft. |
 | `Zu viele Verbindungen von deiner Adresse` | Viele Tabs/Geräte hinter einer IP (z. B. LAN-Party hinter NAT): `MAX_CONNECTIONS_PER_IP` erhöhen. Hinter Nginx `TRUST_PROXY=1` setzen, sonst teilen sich alle die Proxy-IP. |
 | systemd: Dienst startet nicht, `status=226/NAMESPACE` | Ordner aus `ReadWritePaths` fehlt: `sudo mkdir -p /opt/kumo-royale/data && sudo chown kumo:kumo /opt/kumo-royale/data`. |

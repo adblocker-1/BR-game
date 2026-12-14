@@ -1,14 +1,16 @@
 // Spielansicht: Three.js-Szene, Client-Vorhersage mit Server-Abgleich, Interpolation, Kamera, Effekte.
 import * as THREE from 'three';
 import { createWorld, groundHeight, reachableLoot, stepPlayer, aimPivot, aimDirection, raycastWorld } from '../../shared/world.js';
-import { TICK_DT, FLAG, PICKUP_RANGE, KEY, MAX_PITCH } from '../../shared/constants.js';
+import { TICK_DT, FLAG, WATER_LEVEL, PICKUP_RANGE, KEY, MAX_PITCH } from '../../shared/constants.js';
 import { WEAPONS, WEAPON_IDS } from '../../shared/weapons.js';
 import { buildWorldMesh, buildSky } from './scene/worldMesh.js';
 import { CharacterModel } from './scene/characters.js';
 import { Effects, createZoneMesh, createLootMesh, disposeObject } from './scene/effects.js';
 import { createRenderPipeline, setupLights, QUALITY } from './scene/pipeline.js';
-import { CHARACTERS } from '../../shared/characters.js';
 
+const sunOffset = new THREE.Vector3(-60,48,-50);
+const lightRight = new THREE.Vector3(0,1,0).cross(sunOffset).normalize();
+const shadowAxes = [lightRight, sunOffset.clone().cross(lightRight).normalize()];
 const MENU_SEED = 99;
 const INTERP_DELAY = 0.15; // Sekunden Puffer für die Interpolation fremder Spieler
 const CAM_DIST = 3.7;
@@ -41,6 +43,7 @@ export class Game {
     this.scene.add(this.sky);
     this.effects = new Effects(this.scene);
     this.menu = null;
+    this.joining = false;
     this.qualityName = QUALITY[localStorage.getItem('kumo.quality')] ? localStorage.getItem('kumo.quality') : 'high';
     this.applyQuality();
 
@@ -89,50 +92,54 @@ export class Game {
     }
   }
 
-  // ---------- 3D-Hintergrund des Hauptmenüs: Arena mit allen Figuren, die gewählte steht vorn ----------
-
+  // Charakterstudio im selben Tal wie die Partie. Modelle erst bei Auswahl aufbauen.
   showMenuScene(selectedId) {
     if (this.active) return;
     if (!this.menu) {
       const world = createWorld(MENU_SEED);
-      const group = buildWorldMesh(world, { grass: this.quality.grass });
+      const group = buildWorldMesh(world, this.quality);
       this.scene.add(group);
-      const models = CHARACTERS.map((c) => {
-        const model = new CharacterModel(c.id, { nameTag: false });
-        model.root.position.set(0, world.heightAt(0, -3.4), -3.4);
-        this.scene.add(model.root);
-        return { id: c.id, model, x: 0, z: -3.4 };
-      });
-      this.menu = { world, group, models, t: 0, selected: null };
-      this.camera.fov = 42;
+      this.menu = { world, group, models: new Map(), t: 0, selected: null, angle:0, drag:0 };
+      this.camera.fov = 30;
       this.camera.updateProjectionMatrix();
     }
-    this.menu.selected = selectedId;
-    let k = 0;
-    for (const m of this.menu.models) {
-      if (m.id === selectedId) {
-        m.tx = 0;
-        m.tz = -5.6;
-        m.model.setWeapon(0);
-      } else {
-        const i = k++ - 2;
-        m.tx = i * 1.25 + (i >= 0 ? 0.6 : -0.6);
-        m.tz = -3.2 + Math.abs(i) * 0.35;
-        m.model.setWeapon(0);
-      }
+    const menu=this.menu;
+    if (menu.selected === selectedId) return;
+    if (menu.selected) menu.models.get(menu.selected).root.visible = false;
+    if (!menu.models.has(selectedId)) {
+      const model = new CharacterModel(selectedId, { nameTag: false });
+      model.root.position.set(0, menu.world.heightAt(0, -5.6)+0.05, -5.6);
+      model.shadow.visible = true;
+      model.shadow.position.y = 0.012;
+      model.shadow.material.opacity = 0.5;
+      model.setWeapon(0);
+      this.scene.add(model.root);
+      menu.models.set(selectedId,model);
     }
+    menu.selected = selectedId;
+    menu.models.get(selectedId).root.visible = true;
+    menu.angle = -0.32;
+    menu.drag = 0;
+  }
+
+  inspectCharacter(delta, view) {
+    if (!this.menu) return;
+    this.menu.drag += delta;
+    this.studioView = view;
   }
 
   hideMenuScene() {
     if (!this.menu) return;
-    for (const m of this.menu.models) m.model.dispose();
+    for (const model of this.menu.models.values()) model.dispose();
     this.disposeWorldGroup(this.menu.group);
     this.menu = null;
+    this.camera.userData.focusDistance = 0;
     this.camera.fov = 70;
     this.camera.updateProjectionMatrix();
   }
 
   disposeWorldGroup(group) {
+    group.userData.water?.getRenderTarget?.().dispose();
     group.userData.land?.dispose();
     group.userData.grass?.material.uniforms.uMask.value.dispose();
     disposeObject(group);
@@ -142,23 +149,25 @@ export class Game {
     const menu = this.menu;
     menu.t += dt;
     this.time += dt;
-    for (const m of menu.models) {
-      const k = Math.min(1, dt * 5);
-      const moving = Math.hypot(m.tx - m.x, m.tz - m.z);
-      m.x += (m.tx - m.x) * k;
-      m.z += (m.tz - m.z) * k;
-      m.model.root.position.set(m.x, menu.world.heightAt(m.x, m.z), m.z);
-      m.model.shadow.visible = true;
-      m.model.shadow.position.y = 0.045;
-      m.model.shadow.material.opacity = 0.5;
-      m.model.root.rotation.y = m.id === menu.selected ? (m.model.def.gender === 'f' ? -0.42 : 0.42) + Math.sin(menu.t * 0.5) * 0.17 : m.x * -0.08;
-      m.model.update(dt, { lobby:true, speed: moving > 0.15 ? 5 : 0, grounded: true, gliding: false, alive: true, pitch: 0, sprint: false });
-    }
-    const a = Math.sin(menu.t * 0.13) * 0.42;
-    const focusY = menu.world.heightAt(0, -5.6) + 1.12;
-    const dist = this.camera.aspect < 1 ? 6.4 : (window.innerWidth > 1040 ? 3.65 : 4.9);
-    this.camera.position.set(Math.sin(a) * dist, focusY + 0.42, -5.6 - Math.cos(a) * dist);
-    this.camera.lookAt(0, focusY, -5.6);
+    const model = menu.models.get(menu.selected);
+    menu.angle = THREE.MathUtils.damp(menu.angle,menu.drag,13,dt);
+    model.root.rotation.y = (model.def.gender === 'f' ? -0.42 : 0.42) + menu.angle + Math.sin(menu.t * 0.6) * 0.07;
+    model.update(dt, { lobby:true, heightAt:menu.world.heightAt, speed:0, grounded:true, alive:true, pitch:0 });
+
+    // Gleiche Bildkomposition bei verschiedenen Körpergrößen und im Hochformat.
+    const short = model.def.gender === 'f';
+    const portrait = this.studioView === 1;
+    const full = this.studioView === 2;
+    const mobile = window.innerWidth <= 760;
+    const distance = (full ? 4.65 : portrait ? 1.35 : 2.7) * (mobile ? 1.86 : Math.max(1,1.16/this.camera.aspect));
+    const center = (full ? 0.94 : portrait ? 1.60 : 1.24) - (short ? 0.06 : 0);
+    const target = center - (mobile ? 0.105 * distance : 0);
+    menu.dist = THREE.MathUtils.damp(menu.dist ?? distance, distance, 9, dt);
+    menu.height = THREE.MathUtils.damp(menu.height ?? target, target, 9, dt);
+    const y = model.root.position.y + menu.height;
+    this.camera.position.set(0, y + 0.07, -5.6 - menu.dist);
+    this.camera.lookAt(0, y, -5.6);
+    this.camera.userData.focusDistance = menu.dist;
     this.sun.position.set(-60, 48, -50);
     this.sun.target.position.set(0, 0, 0);
     this.animateWorld(menu.group);
@@ -167,6 +176,7 @@ export class Game {
   }
 
   animateWorld(group) {
+    this.sky.position.copy(this.camera.position);
     for (const mesh of group.children) {
       if (mesh.userData.range) {
         const {center,radius} = mesh.boundingSphere;
@@ -186,7 +196,7 @@ export class Game {
     this.mode = data.mode;
     this.roster = data.players;
     this.world = createWorld(data.seed);
-    this.worldGroup = buildWorldMesh(this.world, { grass: this.quality.grass });
+    this.worldGroup = buildWorldMesh(this.world, this.quality);
     this.scene.add(this.worldGroup);
     this.zoneMesh = createZoneMesh();
     this.scene.add(this.zoneMesh.wall);
@@ -227,6 +237,7 @@ export class Game {
     this.trauma = 0;
     this.fovNow = 70;
     this.followDistance = 7.5;
+    this.camDist = 7.5;
     this.minimap.setWorld(this.world);
     this.active = true;
     this.input.enabled = true;
@@ -318,7 +329,7 @@ export class Game {
       if (me.hp > prevMe.hp || me.ar > prevMe.ar || countAmmo(me) > countAmmo(prevMe) || me.sl.filter(Boolean).length > prevMe.sl.filter(Boolean).length) this.sfx.pickup();
     }
     if (!this.local) {
-      this.local = { x: me.x, y: me.y, z: me.z, vy: me.vy, onGround: !!me.g, gliding: !!me.gl };
+      this.local = { x: me.x, y: me.y, z: me.z, vx: me.vx, vz: me.vz, vy: me.vy, onGround: !!me.g, gliding: !!me.gl };
       this.input.yaw = Math.atan2(me.x, me.z);
       this.input.pitch = -0.25;
       return;
@@ -330,6 +341,8 @@ export class Game {
     L.x = me.x;
     L.y = me.y;
     L.z = me.z;
+    L.vx = me.vx;
+    L.vz = me.vz;
     L.vy = me.vy;
     L.onGround = !!me.g;
     L.gliding = !!me.gl;
@@ -484,7 +497,7 @@ export class Game {
     const dt = THREE.MathUtils.clamp((now - this.last) / 1000, 0, 0.25);
     this.last = now;
     if (!this.active || !this.world) {
-      if (this.menu) this.updateMenuScene(dt);
+      if (this.menu && !this.joining) this.updateMenuScene(dt);
       return;
     }
     this.time += dt;
@@ -590,14 +603,22 @@ export class Game {
       p.prev.copy(p.pos);
       // Staub bei Landung und beim Sprinten
       if (p.alive && !gliding) {
+        const wet = grounded && p.pos.y < WATER_LEVEL;
+        if (wet && (p.airTime > 0.3 || p.speed>0.6) && this.camera.position.distanceToSquared(p.pos)<35**2) {
+          p.dustT -= dt;
+          if (p.airTime>0.3 || p.dustT<=0) {
+            this.worldGroup.userData.water.userData.step(p.pos.x,p.pos.z,this.time,p.airTime>0.3?1:0.54);
+            p.dustT = 0.26;
+          }
+        }
         if (grounded && p.airTime > 0.3) {
-          this.effects.dust(p.pos, 7);
+          if (!wet) this.effects.dust(p.pos, 7);
           if (p.id === this.myId) {
             this.trauma = Math.min(1, this.trauma + 0.22);
             this.sfx.land();
           }
         }
-        if (grounded && sprint && p.speed > 7) {
+        if (grounded && !wet && sprint && p.speed > 7) {
           p.dustT -= dt;
           if (p.dustT <= 0) {
             p.dustT = 0.2;
@@ -609,15 +630,18 @@ export class Game {
       p.airTime = grounded || gliding ? 0 : p.airTime + dt;
       m.root.visible = p.alive || this.time - p.deadAt < 6;
       m.root.position.copy(p.pos);
+      // Das Pflaster im Zentrum liegt 5 cm über dem Gelände.
+      if (grounded && Math.hypot(p.pos.x,p.pos.z)<13.5) m.root.position.y+=0.05;
       m.root.rotation.y = p.yaw;
       const gap = p.pos.y - groundHeight(this.world, p.pos.x, p.pos.z, p.pos.y);
       m.shadow.visible = p.alive && gap < 4 && gap > -0.15;
-      m.shadow.position.y = 0.045 - gap;
+      m.shadow.position.y = 0.028 - gap;
       m.shadow.material.opacity = 0.54 * (1 - THREE.MathUtils.clamp(gap / 4, 0, 1));
       m.setWeapon(p.weapon);
       // Eigene Figur bei sehr naher Kamera ausblenden (z. B. an Wänden)
       if (p.id === this.myId) m.root.visible = m.root.visible && this.camDist > 1.0;
-      m.update(dt, { speed: p.speed, moveF: p.moveF, moveR: p.moveR, vy: p.vy, grounded, gliding, alive: p.alive, pitch: p.pitch, sprint });
+      const distant = p.id !== this.myId && p.pos.distanceToSquared(this.camera.position) > 55 ** 2;
+      m.update(dt, { distant, heightAt:this.world.heightAt, speed: p.speed, moveF: p.moveF, moveR: p.moveR, vy: p.vy, grounded, gliding, alive: p.alive, pitch: p.pitch, sprint });
       if (m.nameTag) {
         const d = p.pos.distanceTo(this.camera.position);
         m.nameTag.visible = p.alive && d < 45;
@@ -658,6 +682,8 @@ export class Game {
     let dist = this.followDistance;
     const t = raycastWorld(this.world, piv.x, piv.y, piv.z, -dir.x, -dir.y, -dir.z, dist + 0.3);
     if (t !== Infinity) dist = Math.max(0.4, t - 0.3);
+    // Sofort einziehen, nach Verlassen einer Wand sanft zurückfahren.
+    dist = Math.min(dist, THREE.MathUtils.damp(this.camDist,dist,9,dt));
     this.camDist = dist;
     this.camera.position.set(piv.x - dir.x * dist, piv.y - dir.y * dist, piv.z - dir.z * dist);
     this.camera.rotation.set(pitch, yaw, 0, 'YXZ');
@@ -670,15 +696,22 @@ export class Game {
       this.camera.rotation.z = Math.sin(t * 2.1 + 2.1) * 0.016 * tq;
       this.trauma = Math.max(0, this.trauma - dt * 2.2);
     }
-    const fast = this.myAlive && this.local && (this.local.sprinting || gliding);
-    const fovTarget = 70 + (gliding ? 9 : fast ? 6 : 0);
+    const speed = this.myAlive && this.local ? Math.hypot(this.local.vx,this.local.vz) : 0;
+    const fovTarget = 70 + (gliding ? 9 : 6*THREE.MathUtils.smoothstep(speed,6,9.5));
     this.fovNow += (fovTarget - this.fovNow) * Math.min(1, dt * 5);
     if (Math.abs(this.camera.fov - this.fovNow) > 0.05) {
       this.camera.fov = this.fovNow;
       this.camera.updateProjectionMatrix();
     }
-    this.sun.position.set(target.x - 60, target.y + 48, target.z - 50);
-    this.sun.target.position.copy(target);
+    // In der Lichtebene auf ganze Schattenpixel einrasten. Das stabilisiert
+    // ruhende Kanten, wenn sich die Kamera langsam bewegt.
+    const center = this.sun.target.position.copy(target);
+    const texel = 96 / this.sun.shadow.mapSize.x;
+    for (const axis of shadowAxes) {
+      const along = center.dot(axis);
+      center.addScaledVector(axis,Math.round(along/texel)*texel-along);
+    }
+    this.sun.position.copy(center).add(sunOffset);
   }
 
   updateWorldFx(dt) {

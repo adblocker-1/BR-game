@@ -5,7 +5,13 @@ import { canvasTexture } from './toon.js';
 // Nur kleine Zierleisten, Beschriftungen und Wandbilder sind rein optisch.
 export function addInterior(b, detail, site, mat) {
   function panel(x,y,z,w,h,d,color,angle=0) {
-    detail.add(new THREE.BoxGeometry(w,h,d),mat(site.x+x,y,site.z+z,0,angle),color);
+    const geometry=new THREE.BoxGeometry(w,h,d);
+    if(color===glass) {
+      // Die Spiegelung läuft zusammenhängend über die ganze Häuserfront.
+      const uv=geometry.attributes.uv;
+      for(let i=0;i<uv.count;i++) uv.setX(i,0.5+(x+(uv.getX(i)-0.5)*w)*Math.sign(z)/32);
+    }
+    detail.add(geometry,mat(site.x+x,y,site.z+z,0,angle),color);
   }
   const school = site.label === 'Schule';
   const archive = site.label === 'Archiv';
@@ -13,6 +19,34 @@ export function addInterior(b, detail, site, mat) {
   const paper = '#fff1d2';
   const light = new THREE.MeshBasicMaterial({ color: '#fff3d4' });
   light.userData.transient = true;
+  // Blickdichte Fenster. Ein gezeichneter Himmelsverlauf, reflektierte
+  // Bergsilhouetten und die Querstrebe geben jeder Scheibe Tiefe.
+  const glass = new THREE.MeshBasicMaterial({map:canvasTexture(1536,320,ctx=>{
+    ctx.scale(9.6,1);
+    const tint=ctx.createLinearGradient(0,0,40,320);
+    tint.addColorStop(0,'#1b3853');
+    tint.addColorStop(0.6,'#82adb9');
+    tint.addColorStop(0.76,'#e1c49d');
+    tint.addColorStop(1,'#476076');
+    ctx.fillStyle=tint;
+    ctx.fillRect(0,0,160,320);
+    ctx.fillStyle='#213950aa';
+    ctx.beginPath();
+    ctx.moveTo(0,320);
+    for(let i=0;i<=160;i+=2) ctx.lineTo(i,231+Math.cos(i*0.04)*8+6*Math.sin(i*1.52));
+    ctx.lineTo(160,320);
+    ctx.fill();
+    ctx.fillStyle='#d5ecff30';
+    ctx.transform(1,0,-0.042,1,7,0);
+    for(const x of [6,17,55,85,91,116,142,163]) {
+      ctx.fillRect(x,0,2.4,320);
+      ctx.fillRect(x+3.1,0,0.5,320);
+    }
+    ctx.resetTransform();
+    ctx.fillStyle='#2d313a';
+    ctx.fillRect(0,78,1536,11);
+  })});
+  glass.userData={ownMap:true,transient:true};
   const sign = canvasTexture(768,128,ctx=>{
     ctx.fillStyle=site.color;
     ctx.fillRect(0,0,768,128);
@@ -90,6 +124,39 @@ export function addInterior(b, detail, site, mat) {
   }
   for(const s of [-1,1]) {
     const angle=s<0?Math.PI:0;
+    // Seitenflügel und die schmalen Eingänge des Kreuzgangs.
+    panel(16.23*s,4.76,0,1.26,0.22,23.36,wood);
+    panel(16.25*s,4.94,0,1.33,0.14,23.4,brass);
+    for(const f of [-1,1]) {
+      panel(16.24*s,2.32,2.27*f,0.38,4.64,0.44,site.color);
+      panel(16.46*s,3.8,2.27*f,0.12,0.72,0.2,light);
+      for(let j=0;j<3;j++){
+        const z=(3.72+2.86*j)*f;
+        panel(16.23*s,2.66,z,0.11,2.11,2.42,wood);
+        for(const half of [-1,1]) {
+          const pane=new THREE.BoxGeometry(1.02,1.83,0.05);
+          const uv=pane.attributes.uv;
+          for(let i=0;i<uv.count;i++) uv.setX(i,0.5+(z+half*0.56+uv.getX(i)-0.5)*s/23);
+          detail.add(pane,mat(site.x+16.32*s,2.66,site.z+z+half*0.56,0,s*Math.PI/2),glass);
+        }
+        panel(16.25*s,1.39,z,0.33,0.12,2.86,wood);
+        panel(16.25*s,3.94,z,0.33,0.08,2.86,brass);
+      }
+    }
+    // Tiefe Portale mit gestaffelten Gesimsen und goldenen Konsolen.
+    for(const f of [-1,1]){
+      const x=2.48*f;
+      panel(x,2.38,11.45*s,0.74,4.76,0.53,site.color);
+      for(const y of [0.23,0.52,3.98,4.24]) panel(x,y,s*11.46,0.79,0.1,0.59,brass);
+      panel(x,2.3,11.74*s,0.135,2.91,0.045,brass);
+      for(let k=0;k<8;k++) panel((3.45+k*1.69)*f,4.45,11.61*s,0.18,0.36,0.91,wood);
+      panel(9.55*f,0.36,11.33*s,13.3,0.72,0.21,wood);
+      for(let k=0;k<4;k++) panel(9.55*f,0.12+k*0.162,11.46*s,13.26,0.132,0.06,site.color);
+    }
+    panel(0,4.13,11.85*s,6.45,0.135,1.52,wood);
+    panel(0,4.18,12.58*s,6.48,0.08,0.089,brass);
+    panel(0,5.23,11.86*s,7.19,0.145,1.53,site.color);
+    panel(0,5.32,11.86*s,7.23,0.044,1.55,brass);
     panel(0,4.68,11.38*s,33.4,0.25,1.6,wood);
     panel(0,5.08,11.38*s,33.5,0.16,1.7,brass);
     panel(0,4.68,11.51*s,6.6,1.1,1.55,site.color);
@@ -99,7 +166,7 @@ export function addInterior(b, detail, site, mat) {
         panel((2.3+k*2.7)*f,2.36,s*11.2,0.22,4.7,0.22,wood);
         if(k<5){
           panel((3.65+k*2.7)*f,2.6,s*11.23,2.24,2.1,0.08,wood);
-          for(const j of [-1,1]) panel((3.65+k*2.7)*f+j*0.52,2.6,s*11.29,0.95,1.86,0.05,'#648c98');
+          for(const j of [-1,1]) panel((3.65+k*2.7)*f+j*0.52,2.6,s*11.29,0.95,1.86,0.05,glass);
         }
       }
       panel(8*s,4.68,6.6*f,5,0.1,0.6,light);

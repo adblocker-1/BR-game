@@ -92,7 +92,7 @@ export class Room {
     const id = this.nextId++;
     const p = {
       id, name, character, isBot, socketId: socketId || null, connected: !isBot,
-      x: 0, y: 0, z: 0, vy: 0, onGround: false, gliding: false, moving: false, sprinting: false,
+      x: 0, y: 0, z: 0, vx: 0, vz: 0, vy: 0, onGround: false, gliding: false, moving: false, sprinting: false,
       yaw: 0, pitch: 0, hp: MAX_HP, armor: 0, alive: true,
       slots: [{ w: 'blade', ammo: 0 }, null, null], active: 0, cooldown: 0,
       queue: [], tokens: 3, lastSeq: -1, lastQueuedSeq: -1, lastInputAt: 0, prevKeys: 0,
@@ -275,7 +275,7 @@ export class Room {
       p.x = pt.x;
       p.z = pt.z;
       p.y = DROP_HEIGHT + this.rand() * 10;
-      p.vy = 0;
+      p.vx = p.vz = p.vy = 0;
       p.gliding = true;
       p.onGround = false;
       p.yaw = Math.atan2(p.x, p.z);
@@ -715,7 +715,7 @@ export class Room {
       if (!p.socketId) continue;
       const me = {
         s: p.lastSeq,
-        x: r3(p.x), y: r3(p.y), z: r3(p.z), vy: r3(p.vy),
+        x: r3(p.x), y: r3(p.y), z: r3(p.z), vx: r3(p.vx), vz: r3(p.vz), vy: r3(p.vy),
         g: p.onGround ? 1 : 0,
         gl: p.gliding ? 1 : 0,
         sl: p.slots.map((s) => (s ? [WEAPON_IDS.indexOf(s.w), s.ammo] : null)),

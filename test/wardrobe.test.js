@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Group } from 'three';
 import { CHARACTERS } from '../shared/characters.js';
-import { cargo, headwear, sleeves, uniform } from '../client/src/scene/wardrobe.js';
+import { cargo, makeHand, headwear, sleeves, uniform } from '../client/src/scene/wardrobe.js';
 
 for (const def of CHARACTERS) {
   test(`Uniform von ${def.name} lässt sich für jedes Gelenk zusammenfügen`, () => {
@@ -14,6 +14,9 @@ for (const def of CHARACTERS) {
       const shoulder = new Group(), elbow = new Group(), hip = new Group(), knee = new Group();
       sleeves(def, shoulder, elbow, side);
       cargo(def, hip, knee, side);
+      const wrist = new Group();
+      makeHand(def, wrist, side);
+      joints.push(wrist);
       for (const joint of [shoulder, elbow, hip, knee]) {
         assert.equal(joint.children.length, 1);
         joints.push(joint);

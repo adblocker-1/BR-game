@@ -1,0 +1,130 @@
+/* Kumo – Charakterstudio */
+#menu {
+  --sun:#ffda75;
+  --pad:clamp(22px,4.6vw,102px);
+  --card:min(26vw,38vh,340px);
+  display:flex;
+  flex-direction:column;
+  align-items:stretch;
+  justify-content:start;
+  padding:0 var(--pad);
+  background:
+    linear-gradient(180deg,#07122fc7,transparent 23%,transparent 73%,#08112dbc),
+    linear-gradient(90deg,#081432de,#10213c54 29%,transparent 43% 58%,#10213c40 76%,#08143288);
+  color:#f8fbff;
+  font-family:"Segoe UI",Arial,sans-serif;
+}
+#menu button {
+  display:flex; align-items:center; justify-content:center;
+  gap:8px; border:0; background:none; color:inherit;
+  font-size:14px;line-height:1.1; font-family:inherit; font-weight:700;
+  cursor:pointer; padding:0;
+  transition:background .15s,filter .15s,transform .15s;
+}
+#menu button:hover {filter:brightness(1.13)}
+#menu button:active {transform:scale(.97)}
+#menu button:disabled {opacity:.55;cursor:progress}
+#menu :focus-visible {outline:3px solid #fff; outline-offset:3px}
+#menu h1,#menu h2 {margin:0; text-transform:uppercase; font-style:italic; font-weight:1000; letter-spacing:-.05em}
+.studio-bar {display:flex;align-items:center;gap:12px;min-height:clamp(72px,12vh,110px);background:linear-gradient(90deg,#ffffff3b,transparent 42% 58%,#ffffff3b) bottom /100% 1px no-repeat}
+#menu .studio-bar h1 {display:flex;align-items:center;gap:.22em; margin-right:auto; font-size:clamp(21px,2.1vw,36px);text-shadow:0 2px 6px #07183277}
+.studio-bar h1 svg {width:1.75em;margin-right:.16em}
+.studio-bar em,.eyebrow {color:var(--sun)}
+.studio-bar .conn {font-weight:600; font-size:13px; margin-right:14px}
+.conn::before {content:''; display:inline-block; width:8px;height:8px;border-radius:50%;background:var(--sun);margin-right:9px}
+.conn.ok::before {background:#6cf8c7;box-shadow:0 0 10px #41ffba99}
+.conn.bad::before {background:#ff6574}
+#menu button svg {fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;width:20px;height:20px}
+#menu .studio-bar button,#menu .studio-tools button {
+  background:#101e3c88; border:1px solid #fff5; border-radius:6px; height:40px;padding:0 15px;
+}
+#menu .studio-bar button:hover,#menu .studio-tools button:hover {background:#263f68}
+.studio-grid {flex:1;display:grid;grid-template-columns:var(--card) 1fr var(--card);align-items:center; padding:20px 0 8vh}
+.eyebrow {display:flex;align-items:center;gap:9px; font-size:12px; font-weight:800; letter-spacing:.19em; text-transform:uppercase}
+.eyebrow::before {content:'';width:8px;height:8px;transform:rotate(45deg);background:var(--sun);margin-left:2px}
+.roster .eyebrow::after {content:'';height:1px;flex:1;background:linear-gradient(90deg,#ffdc93ab,transparent)}
+#char-desc {text-shadow:0 2px 12px #0f173a66}
+#char-desc h2 {font-size:calc(var(--card)*.205);line-height:1.05; margin:12px 0 4px; font-family:Arial,sans-serif}
+#char-desc span {font-weight:600;font-size:clamp(14px,1.3vw,20px)}
+#char-list {display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:clamp(18px,4.5vh,48px)}
+#menu .char-card {
+  position:relative;border:1px solid #ffffff77; border-radius:5px; overflow:hidden;
+  aspect-ratio:.86; background:linear-gradient(145deg,#fff5,transparent 56%),linear-gradient(170deg,var(--tint),#2e4266);
+}
+#menu .char-card img {width:100%;height:100%;object-fit:cover;position:absolute;inset:0;transition:transform .25s}
+#menu .char-card:hover img {transform:scale(1.1)}
+#menu .char-card b {
+  position:absolute;bottom:0;left:0;right:0;padding:24% 0 7%;
+  background:linear-gradient(transparent,#08142dc9 60%,#08142df2);
+  font-size:clamp(11px,1vw,15px);
+}
+#menu .char-card[aria-pressed=true] {border-color:var(--sun);box-shadow:0 0 0 2px var(--sun),0 0 24px #ffdb713d}
+.char-card[aria-pressed=true] b {color:var(--sun)}
+.char-card[aria-pressed=true]::after {
+  content:'✓';position:absolute;right:0;top:0;width:25px;height:25px;
+  background:var(--sun);clip-path:polygon(0 0,100% 0,100% 100%);color:#132340;text-align:right;padding:2px 2px 0 0;
+}
+.viewer {height:100%;position:relative;display:flex;align-items:end;justify-content:center;min-height:355px}
+#turntable {position:absolute;inset:0;touch-action:pan-y;cursor:grab;user-select:none}
+#turntable:active {cursor:grabbing}
+.studio-tools {display:flex;gap:6px;position:relative;bottom:-3vh}
+#menu .studio-tools button {border-radius:24px;background:#0d183ac7}
+.launch, #menu dialog {background:linear-gradient(135deg,#20375af7,#0e1936f7);border:1px solid #ffffff45;border-radius:10px;overflow:hidden;box-shadow:0 16px 50px #0815344d}
+.stage {
+  display:flex;flex-direction:column;justify-content:end;gap:3px;
+  padding:0 7% 5%;height:clamp(92px,16vh,160px);
+  background:linear-gradient(180deg,transparent 15%,#0c1932ef),url('/bergtal.png') center 26% /cover;
+}
+#menu .stage h2 {font-size:clamp(25px,2.3vw,38px)}
+.stage .eyebrow {font-size:10px}
+.match-options {display:grid;gap:clamp(10px,1.8vh,19px);padding:7%}
+.match-options label {display:grid;gap:6px;font-size:12px;font-weight:600;color:#dfeafa}
+.match-options input {
+  min-width:0;width:100%;background:#08132bab;color:white;font:500 14px Arial,sans-serif;
+  border:1px solid #c0d8ff52;border-radius:5px;padding:10px;
+}
+.match-options input::placeholder {color:#b4c4e0}
+#menu .match-options button {
+  justify-content:space-between;text-align:left; text-transform:uppercase;
+  background:linear-gradient(105deg,#38577f,#2a4065);border:1px solid #c3d9ff6e;
+  padding:0 6%;height:clamp(54px,8.5vh,76px);border-radius:5px;
+  font-weight:900;font-size:clamp(14px,1.32vw,20px);font-style:italic;
+}
+#menu .match-options button:hover {transform:translateY(-2px)}
+.match-options small {display:block;text-transform:none;font:500 clamp(11px,.9vw,14px) Arial,sans-serif; margin-top:3px}
+#menu #btn-single {background:linear-gradient(112deg,#ffe9a7,#ffcb4b);color:#15213d;box-shadow:0 4px 20px #ffcb4b21}
+.match-options i {border:solid currentColor;border-width:2px 2px 0 0;width:10px;height:10px;transform:rotate(45deg)}
+.match-options .room {display:flex;align-items:center;justify-content:space-between}
+.room input {width:55%;padding:7px 10px}
+#menu-error {color:#ffb1b8;font-size:14px;margin:0}
+#menu-error:empty {display:none}
+#menu dialog {width:min(92vw,510px);max-height:85vh;overflow:auto;padding:28px;color:white}
+#menu dialog::backdrop {background:#081531a3;backdrop-filter:blur(8px)}
+#menu dialog form {float:right}
+#menu dialog button {font-size:24px;width:30px}
+#menu dialog h2 {margin-bottom:24px;color:var(--sun)}
+#menu dialog .muted,#menu .leaderboard li span {color:#cfddf7}
+#menu dialog input {accent-color:var(--sun)}
+@media(max-height:640px) and (min-width:761px) {
+  #menu {--card:min(26vw,250px)}
+  .studio-grid {padding:10px 0 4vh}
+  .studio-bar {min-height:56px}
+  .match-options {padding:12px;gap:8px}
+  .stage {height:75px}
+  .studio-tools {bottom:0}
+}
+@media(max-width:760px) {
+  #menu {--pad:4vw;--card:min(86vw,310px);background:linear-gradient(#0b1936bc,transparent 17% 36%,#081633ef 56%)}
+  .studio-bar {min-height:60px;gap:6px}
+  #menu .studio-bar h1 {font-size:17px}
+  #menu .studio-bar button {padding:0 8px;height:34px}
+  .studio-bar button span,.studio-bar .conn.ok {display:none}
+  .studio-bar .conn {font-size:10px;margin:0}
+  .studio-grid {display:flex;flex-direction:column;gap:28px;padding-top:0}
+  .viewer {order:-1;width:100%;height:auto;min-height:43svh}
+  .studio-tools {bottom:0}
+  .roster,.launch {width:var(--card)}
+  #char-desc h2 {font-size:36px}
+  #char-list {margin-top:16px}
+  .roster .eyebrow {font-size:10px}
+}

@@ -2,7 +2,7 @@
 // Änderungen hier wirken auf Simulation (Server) und Vorhersage (Client) gleichermaßen.
 
 export const GAME_NAME = 'Kumo Royale';
-export const PROTOCOL_VERSION = 2;
+export const PROTOCOL_VERSION = 3;
 
 // Simulation
 export const TICK_RATE = 30; // Server-Simulationsschritte pro Sekunde
@@ -11,7 +11,7 @@ export const SNAPSHOT_EVERY_TICKS = 2; // => 15 Zustands-Snapshots pro Sekunde
 
 // Arena
 export const ARENA_HALF = 300; // Arena reicht von -300 bis +300 (X und Z)
-export const WATER_LEVEL = -3.0; // flache Teiche in Senken (nur knöcheltief, rein optisch)
+export const WATER_LEVEL = -3.0; // flache Teiche in Senken (nur knöcheltief, leichtes Abbremsen)
 export const DEFAULT_MAX_PLAYERS = 12;
 export const MAX_PLAYERS_LIMIT = 12;
 
@@ -25,7 +25,7 @@ export const MAX_HP = 100;
 export const MAX_ARMOR = 100;
 export const WALK_SPEED = 6;
 export const SPRINT_SPEED = 9.5;
-export const AIR_CONTROL = 1; // volle Luftsteuerung (arcadig)
+export const AIR_ACCELERATION = 12; // m/s² während eines Sprungs
 export const JUMP_SPEED = 8;
 export const GRAVITY = 22;
 export const GLIDE_FALL_SPEED = 7;

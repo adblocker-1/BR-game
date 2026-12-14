@@ -211,7 +211,7 @@ export class Hud {
 }
 
 export class Menu {
-  constructor({ onPlay, onCharacterChange, onSensitivity, onQuality, quality }) {
+  constructor({ onPlay, onCharacterChange, onInspect, onSensitivity, onQuality, quality }) {
     this.onPlay = onPlay;
     this.onCharacterChange = onCharacterChange;
     this.selected = localStorage.getItem('kumo.char') || CHARACTERS[0].id;
@@ -224,11 +224,42 @@ export class Menu {
       b.className = 'char-card';
       b.type = 'button';
       b.dataset.id = c.id;
-      b.innerHTML = `<span class="sw" style="background:linear-gradient(135deg, ${c.colors.hair} 50%, ${c.colors.top} 50%)"></span><span><b>${c.name}</b><small>${c.gender === 'f' ? 'weiblich' : 'männlich'} · ${c.title}</small></span>`;
+      b.style.setProperty('--tint',c.colors.accent);
+      b.innerHTML = `<img src="${import.meta.env.BASE_URL}portraits/${c.id}.webp" alt="" draggable="false"><b>${c.name}</b>`;
       b.addEventListener('click', () => this.select(c.id));
       list.append(b);
     }
     this.select(this.selected);
+    for(const button of document.querySelectorAll('[data-dialog]')){
+      button.addEventListener('click',()=>{
+        if (button.dataset.dialog==='scores') this.loadLeaderboard();
+        $(button.dataset.dialog).showModal();
+      });
+    }
+    const surface=$('turntable');
+    let x=0, view=0;
+    surface.addEventListener('pointerdown', e=>{
+      if(!e.isPrimary || e.button !== 0) return;
+      surface.setPointerCapture(e.pointerId);
+      x=e.clientX;
+    });
+    surface.addEventListener('pointermove', e=>{
+      if(!surface.hasPointerCapture(e.pointerId) || !e.isPrimary) return;
+      onInspect((e.clientX-x)*5/surface.clientWidth,view);
+      x=e.clientX;
+    });
+    surface.addEventListener('keydown', e=>{
+      if (e.key==='ArrowRight' || e.key==='ArrowLeft'){
+        e.preventDefault();
+        onInspect(e.key==='ArrowRight'?0.32:-0.32,view);
+      }
+    });
+    $('rotate').addEventListener('click',()=>onInspect(Math.PI/2,view));
+    $('zoom').addEventListener('click',()=>{
+      view=(view+1)%3;
+      $('zoom').querySelector('span').textContent=['Porträt','Ganzkörper','Standard'][view];
+      onInspect(0,view);
+    });
 
     const sens = $('sens-input');
     sens.value = localStorage.getItem('kumo.sens') || '1';
@@ -255,9 +286,10 @@ export class Menu {
   select(id) {
     this.selected = id;
     localStorage.setItem('kumo.char', id);
-    for (const el of document.querySelectorAll('.char-card')) el.classList.toggle('active', el.dataset.id === id);
+    for (const el of document.querySelectorAll('.char-card')) el.setAttribute('aria-pressed',el.dataset.id === id);
     const c = getCharacter(id);
-    $('char-desc').innerHTML = `<b>${c.name}</b> – ${c.title}. Die Auswahl ist rein optisch; alle Figuren spielen sich gleich.`;
+    $('char-number').textContent = `${String(CHARACTERS.indexOf(c)+1).padStart(2,'0')} / ${String(CHARACTERS.length).padStart(2,'0')}`;
+    $('char-desc').innerHTML = `<h2>${c.name}</h2><span>${c.title}</span>`;
     this.onCharacterChange?.(id);
   }
 
@@ -299,6 +331,7 @@ export class Menu {
       const res = await fetch('/api/leaderboard', { cache: 'no-store' });
       const data = await res.json();
       const list = $('leaderboard');
+      $('my-stats').textContent = '';
       if (!data.db) {
         list.innerHTML = '<li class="muted">Datenbank nicht verfügbar – Statistiken werden nicht gespeichert.</li>';
       } else if (!data.leaderboard.length) {
