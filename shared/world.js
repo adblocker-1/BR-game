@@ -6,7 +6,7 @@ import { DISTRICTS, addDistrict } from './districts.js';
 import { mulberry32, randRange, randInt, pick } from './rng.js';
 import {
   ARENA_HALF, PLAYER_RADIUS, PLAYER_HEIGHT, STEP_HEIGHT, KEY, WATER_LEVEL,
-  WALK_SPEED, SPRINT_SPEED, JUMP_SPEED, GRAVITY, GLIDE_FALL_SPEED, GLIDE_SPEED,
+  WALK_SPEED, SPRINT_SPEED, AIR_ACCELERATION, JUMP_SPEED, GRAVITY, GLIDE_FALL_SPEED, GLIDE_SPEED,
   EYE_HEIGHT, SHOULDER_OFFSET,
 } from './constants.js';
 
@@ -212,6 +212,24 @@ export function createWorld(seed) {
   }
   for (const d of world.decor) if (d.type === 'flower') d.y0 = world.heightAt(d.x, d.z);
 
+  // Kleine Haine an Platz und Gebäuden. Separater Zufallsgenerator lässt
+  // die bestehenden Grundrisse und Beutepunkte eines Seeds unverändert.
+  const grove = mulberry32(world.seed ^ 58431);
+  const sapling = (x,z,scale) => {
+    if (!isFree(x,z,2.1) || !isDry(x,z,0.6)) return;
+    if (world.lootSpots.some(p=>Math.hypot(p.x-x,p.z-z)<1.6)) return;
+    occupy(x,z,2.1);
+    addCyl(x,z,0.45,7,{type:'tree',kind:'cherry',scale,rot:grove()*Math.PI*2});
+  };
+  for (const sign of [-1,1]) {
+    for (const z of [-11,-4,4,11]) sapling(sign*(Math.abs(z)>6?11:14),z,1.05+grove()*0.38);
+    for (const site of DISTRICTS)
+      for (const side of [-1,1]) sapling(site.x+sign*13,site.z+side*21,1.1+grove()*0.22);
+  }
+  for(const d of world.decor.filter(d=>d.type==='house')) {
+    const a=grove()*Math.PI*2;
+    sapling(d.x+Math.cos(a)*10,d.z+Math.sin(a)*10,0.77+grove()*0.46);
+  }
   buildGrid(world);
 
   // Beutepunkte bereinigen: nicht in Hindernissen, innerhalb der Arena
@@ -366,7 +384,7 @@ export function groundHeight(world, x, z, y) {
 }
 
 /**
- * Ein Bewegungsschritt. s = { x, y, z, vy, onGround, gliding }.
+ * Ein Bewegungsschritt. s = { x, y, z, vx, vy, vz, onGround, gliding }.
  * Wird identisch auf Server (maßgeblich) und Client (Vorhersage) ausgeführt.
  */
 export function stepPlayer(world, s, keys, yaw, dt) {
@@ -390,9 +408,21 @@ export function stepPlayer(world, s, keys, yaw, dt) {
   s.moving = len > 0;
   s.sprinting = sprint && len > 0;
 
+  // Beschleunigung in m/s² als Vektorbetrag begrenzen. Beim Absprung
+  // bleibt der Schwung erhalten, in der Luft ist nur eine Korrektur möglich.
+  const vx = s.vx ?? 0, vz = s.vz ?? 0;
+  const dx = mx - vx, dz = mz - vz;
+  const braking = !len || vx * mx + vz * mz < 0;
+  const water = s.onGround && s.y < WATER_LEVEL;
+  const acceleration = s.gliding ? 24 : s.onGround ? (braking ? 74 : 52) : (len ? AIR_ACCELERATION : 1.8);
+  const fraction = Math.min(1, acceleration * dt / Math.max(1e-8, Math.hypot(dx, dz)));
+  const drag = water ? Math.exp(-2.8 * dt) : 1;
+  s.vx = (vx + dx * fraction) * drag;
+  s.vz = (vz + dz * fraction) * drag;
   const prevY = s.y;
-  s.x += mx * dt;
-  s.z += mz * dt;
+  s.x += s.vx * dt;
+  s.z += s.vz * dt;
+  const freeX = s.x, freeZ = s.z;
 
   if (s.gliding) {
     // Shift beim Gleiten: schneller sinken (Sturzflug)
@@ -423,8 +453,22 @@ export function stepPlayer(world, s, keys, yaw, dt) {
   s.x = clamp(s.x, -lim, lim);
   s.z = clamp(s.z, -lim, lim);
 
+  // Nur die Geschwindigkeitskomponente in die Wand entfernen.
+  const nx = s.x - freeX, nz = s.z - freeZ;
+  const normalSq = nx * nx + nz * nz;
+  if (normalSq > 1e-10) {
+    const inward = Math.min(0, s.vx * nx + s.vz * nz) / normalSq;
+    s.vx -= inward * nx;
+    s.vz -= inward * nz;
+  }
   const g = groundHeight(world, s.x, s.z, Math.max(prevY, s.y));
   if (s.y <= g) {
+    if (s.gliding) {
+      // Bei der Landung einen Teil der horizontalen Geschwindigkeit abbauen.
+      const k = Math.min(1, SPRINT_SPEED / Math.max(0.001, Math.hypot(s.vx,s.vz)));
+      s.vx *= k;
+      s.vz *= k;
+    }
     s.y = g;
     if (s.vy < 0) s.vy = 0;
     s.onGround = true;

@@ -1,10 +1,11 @@
 // Prozedurale Anime-Figuren: geformter Kopf mit spitzem Kinn, gezeichnetes Gesicht (große Augen, Glanzlichter),
 // Haare aus einzelnen, spitz zulaufenden Strähnen, Kleidung mit Kragen/Mantel/Kapuze und Accessoires.
 // Alle Figuren sind Erwachsene in alltagstauglicher, nicht sexualisierter Kleidung.
+import { followSlope } from './stance.js';
 import { uniform, sleeves, cargo, headwear } from './wardrobe.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { mesh, addOutline, toon, canvasTexture, lighten, darken } from './toon.js';
+import { mesh, addOutline, toon, getSoftGradientMap, canvasTexture, lighten, darken } from './toon.js';
 import { createWeaponMesh } from './weapons.js';
 import { getCharacter } from '../../../shared/characters.js';
 import { WEAPON_IDS } from '../../../shared/weapons.js';
@@ -34,8 +35,9 @@ function shapeHead(geo, r) {
     const nose = gauss(x/0.014)*(0.012*gauss((y+0.032)/0.043) + 0.013*gauss((y+0.054)/0.013));
     z -= front*(0.006*cheek - 0.004*socket + nose + 0.009*gauss((y+0.084)/0.023)*gauss(x/0.046));
     pos.setXYZ(i,x,y,z);
-    const shade = 0.27*THREE.MathUtils.smoothstep(y,0.005,0.064) + 0.06*socket;
-    colors.push(1-shade*0.55,1-shade-0.19*cheek,1-shade*0.67-0.11*cheek);
+    const shade = 0.39*THREE.MathUtils.smoothstep(y,0.002,0.061) + 0.12*socket
+      + 0.18*THREE.MathUtils.smoothstep(jaw,0.66,1);
+    colors.push(1-shade*0.55,1-shade-0.245*cheek,1-shade*0.67-0.145*cheek);
   }
   geo.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
   geo.computeVertexNormals();
@@ -666,7 +668,7 @@ export class CharacterModel {
       elbow.position.y = -0.275;
       shoulder.add(elbow);
       const sleeve = sleeves(this.def,shoulder,elbow,side);
-      elbow.add(part(limb('forearm',0.046,0.034,0.27),sleeve));
+      elbow.add(part(limb('forearm',0.046,0.034,0.27),sleeve===c.skin ? toon(c.skin,{soft:true}) : sleeve));
       const hand = part(new THREE.SphereGeometry(1, 12, 10), toon(c.skin, { rim: RIM, soft: true }));
       hand.scale.set(0.034, 0.05, 0.026);
       hand.position.y = -0.29;
@@ -699,6 +701,10 @@ export class CharacterModel {
     this.torso.add(this.head);
     const skull = part(headGeometry(), toon(c.skin, { soft: true, vertexColors: true }), LINE * 0.85);
     this.head.add(skull);
+    // Ein schmaler, warmer Schlagschatten unter dem Kinn.
+    const underChin=part(new THREE.CylinderGeometry(0.044,0.047,0.062,20),darken(c.skin,0.39),false);
+    underChin.position.y=0.587;
+    this.torso.add(underChin);
     const face = new THREE.Mesh(faceGeometry(), new THREE.MeshBasicMaterial({
       map: faceTexture(this.def), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
     }));
@@ -766,6 +772,7 @@ export class CharacterModel {
 
     // Animationszustand
     this.phase = Math.random() * 10;
+    this.impactSpeed = 0;
     this.swingT = 0;
     this.recoilT = 0;
     this.deadT = 0;
@@ -782,7 +789,11 @@ export class CharacterModel {
     this.wasGrounded = true;
     this.deathSide = Math.random() < 0.5 ? -1 : 1;
     this.root.traverse((o) => {
-      if (o.isMesh && !o.userData.isOutline) o.castShadow = true;
+      if (o.isMesh && !o.userData.isOutline) {
+        o.castShadow = true;
+        // Haut behält die gemalte Schattierung auch bei grober Schattenkarte.
+        o.receiveShadow = !!o.material.isMeshToonMaterial && o.material.gradientMap !== getSoftGradientMap();
+      }
     });
     face.castShadow = false;
     // Weicher Kontaktschatten auch auf der niedrigsten Qualitätsstufe.
@@ -818,7 +829,9 @@ export class CharacterModel {
           const bright = Math.exp(-((band/0.013)**2));
           color.copy(shade).lerp(base,0.42+0.55*THREE.MathUtils.smoothstep(y,-0.128,0.09));
           color.multiplyScalar(0.84+0.23*Math.sin(index*2.68));
-          color.lerp(shine,bright*(0.37+0.18*Math.sin(index*7)));
+          const glint = Math.exp(-(((band-0.017)/0.005)**2));
+          color.lerp(shine,bright*(0.36+0.2*Math.sin(index*7))+glint*0.24);
+          color.multiplyScalar(0.97+0.064*Math.cos(x*480+50*y+index));
           tones.push(color.r,color.g,color.b);
         }
         g.setAttribute('color',new THREE.Float32BufferAttribute(tones,3));
@@ -907,7 +920,10 @@ export class CharacterModel {
     if (!m) {
       m = createWeaponMesh(id);
       m.traverse((o) => {
-        if (o.isMesh && !o.userData.isOutline) o.castShadow = true;
+        if (o.isMesh && !o.userData.isOutline) {
+          o.castShadow = true;
+          o.receiveShadow = true;
+        }
       });
       this.weaponMount.add(m);
       this.weaponMeshes.set(id, m);
@@ -944,10 +960,20 @@ export class CharacterModel {
    * Zielen mit Rückstoß, Nahkampfschwung, Waffenwechsel, Trefferreaktion, Ausscheiden.
    * @param {number} dt
    * @param {{speed:number, moveF?:number, moveR?:number, vy?:number, grounded:boolean, gliding:boolean,
-   *          alive:boolean, pitch:number, sprint:boolean, lobby?:boolean}} s
+   *          alive:boolean, pitch:number, sprint:boolean, lobby?:boolean, heightAt?:Function}} s
    */
   update(dt, s) {
     const L = this.legs;
+    // Die Bodenanpassung ist nur für das aktuelle Bild bestimmt und
+    // soll die Interpolation der nächsten Pose nicht beeinflussen.
+    for(const leg of L) {
+      if(!leg.preSlope) continue;
+      const {hip,knee,ankle}=leg;
+      hip.rotation.x=leg.preSlope.hip;
+      knee.rotation.x=leg.preSlope.knee;
+      ankle.rotation.x=leg.preSlope.ankle;
+      leg.preSlope=null;
+    }
     const A = this.arms;
     this.glider.visible = !!s.gliding && s.alive;
     this.idleT += dt;
@@ -1018,8 +1044,9 @@ export class CharacterModel {
     // Landung erkennen (federt in den Knien ab)
     if (grounded && !this.wasGrounded && this.airTime > 0.22) {
       this.landT = LAND_TIME;
-      this.landPower = clamp01(0.35 + this.airTime * 0.55);
+      this.landPower = clamp01(0.2 + this.impactSpeed / 15);
     }
+    this.impactSpeed = grounded ? 0 : Math.max(this.impactSpeed,-vy);
     this.airTime = grounded ? 0 : this.airTime + dt;
     this.wasGrounded = grounded;
     let land = 0;
@@ -1117,6 +1144,8 @@ export class CharacterModel {
     this.body.rotation.z = lerp(this.body.rotation.z, roll, dt * 8);
     this.body.rotation.x = lerp(this.body.rotation.x, s.gliding ? -0.16 - Math.min(0.2, speed * 0.015) : 0, dt * 5);
 
+    if (grounded && s.heightAt) followSlope(this,s.heightAt,cs,amp,land);
+
     let recoil = 0;
     if (this.recoilT > 0) {
       this.recoilT -= dt;
@@ -1146,7 +1175,12 @@ export class CharacterModel {
     const look = portrait ? -this.root.rotation.y*0.68 : amp < 0.1 && !armed ? Math.sin(this.idleT*0.45)*0.22 : this.turn*0.22;
     this.head.rotation.x = lerp(this.head.rotation.x, pitch * 0.55 + lean * 0.8 + 0.2 * land - 0.1 * flinch, dt * 10);
     this.head.rotation.y = lerp(this.head.rotation.y, -this.torso.rotation.y * 0.75 + look, dt * 6);
-    if (this.coatTail) this.coatTail.rotation.x = lerp(this.coatTail.rotation.x, -amp * 0.3 * Math.max(0, mf) - (grounded ? 0 : 0.35) + Math.sin(this.idleT * 2.2) * 0.02, dt * 6);
+    if (this.coatTail) {
+      this.coatTail.rotation.x = THREE.MathUtils.damp(this.coatTail.rotation.x,
+        -amp * 0.3 * Math.max(0,mf) - (grounded ? 0 : 0.35) + Math.sin(this.idleT*2.2)*0.02,6,dt);
+      this.coatTail.rotation.z = THREE.MathUtils.damp(this.coatTail.rotation.z,
+        0.16*this.turn - 0.19*mr*amp + 0.035*sn*amp,8,dt);
+    }
 
     // Haare und Schal schwingen nach hinten und pendeln nach
     for (const w of this.sway) {

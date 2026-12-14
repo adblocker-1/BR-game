@@ -10,6 +10,26 @@ const sides = [-1, 1];
 const vec = p => new T.Vector3(...p);
 const cloth = toon('#ffffff', { vertexColors:true, side:T.DoubleSide, rim:0.065, rimColor:'#abcfff' });
 
+// Das Gewebe läuft im lokalen Raum mit jedem Gelenk mit. In der Ferne
+// die feinen Fäden ausblenden, damit die Textur beim Laufen ruhig bleibt.
+const applyRim = cloth.onBeforeCompile;
+cloth.onBeforeCompile = shader => {
+  applyRim(shader);
+  shader.vertexShader = 'varying vec3 vFabric;\n'+shader.vertexShader.replace('#include <begin_vertex>', `
+    #include <begin_vertex>
+    vFabric = position;
+  `);
+  shader.fragmentShader = 'varying vec3 vFabric;\n'+shader.fragmentShader.replace('#include <color_fragment>', `
+    #include <color_fragment>
+    vec2 weave = vec2(vFabric.x + vFabric.z*0.52, vFabric.y);
+    float detail = 1.-smoothstep(0.001,0.005,length(fwidth(weave)));
+    float threads = sin(weave.x*670.) * sin(weave.y*630.);
+    float fold = sin(weave.x*81. + 2.4*sin(weave.y*24.));
+    diffuseColor.rgb *= 1.0 + 0.086*detail*threads + 0.055*fold;
+  `);
+};
+cloth.customProgramCacheKey = () => 'uniform-weave';
+
 class Panels {
   parts = [];
 
@@ -141,6 +161,11 @@ export function uniform(model) {
     // Rückenpasse
     p.cord([[s*w,0.446,0.067],[s*w*0.67,0.403,0.116],[0,0.376,0.135]],0.003,trim);
   }
+  // Dreiteilige Flügelspange passend zum Rückenwappen.
+  for(let i=0;i<3;i++) {
+    p.box([0.113+i*0.004,0.392-i*0.012,-0.116],[0.051-i*0.009,0.006,0.006],i===0?gold:steel,[0,0.41,0.19]);
+  }
+  p.box([0.097,0.38,-0.13],[0.016,0.016,0.005],trim,[0,0.34,pi/4]);
   if(officer || moon || flight) {
     const tie=officer?'#2451a3':trim;
     p.box([0,0.481,-0.106],[0.035,0.041,0.024],tie,[0,0,0.76]);

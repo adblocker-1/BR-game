@@ -74,7 +74,7 @@ function sectors(group,geometry,material,items,shadow) {
   }
 }
 
-export function plantValley(group, world, animated, low) {
+export function plantValley(group, world, animated, low, bark) {
   const rand = mulberry32(world.seed ^ 9577);
   const crowns = [], limbs = [];
   const matrix = new THREE.Object3D();
@@ -98,7 +98,7 @@ export function plantValley(group, world, animated, low) {
     const {x,z,y0,scale:s,rot} = tree;
     const cherry = tree.kind === 'cherry';
     const pine = !cherry && rand() < 0.72;
-    const tint = new THREE.Color(cherry ? (rand()<0.45 ? '#ffd4bc' : '#ff9da7') :
+    const tint = new THREE.Color(cherry ? (rand()<0.45 ? '#ffe0da' : '#ff92b0') :
       pine ? '#46836d' : (rand()<0.5 ? '#b1bb62' : '#d87f40'));
     const at = (u,v,w) => new THREE.Vector3(x+u*s,y0+v*s,z+w*s);
     const fork = at(0.18*Math.cos(rot),2.6,0.18*Math.sin(rot));
@@ -115,7 +115,7 @@ export function plantValley(group, world, animated, low) {
       const n = (pine?3:7) - (low?1:0);
       for (let j=0;j<n;j++) {
         const t = j/n, r = spread*s*0.5;
-        const c = tint.clone().multiplyScalar((0.68+f*0.95)*(0.8+rand()*0.76));
+        const c = tint.clone().multiplyScalar((0.57+f*1.24)*(0.8+rand()*0.76));
         spray(end.x+(rand()-0.5)*r,end.y+(rand()-0.5)*r,end.z+(rand()-0.5)*r,
           spread*s*(0.8+rand()*0.6),c,t*2.5);
       }
@@ -127,7 +127,7 @@ export function plantValley(group, world, animated, low) {
       spray(u,world.heightAt(u,v)+0.26,v,1.05,new THREE.Color('#718340'),rand());
     }
   }
-  const wood = new THREE.MeshLambertMaterial({color:'#563934'});
+  const wood = new THREE.MeshLambertMaterial({color:'#ac8075',map:bark});
   wood.userData.transient = true;
   sectors(group,new THREE.CylinderGeometry(0.36,1,1,8),wood,limbs,true);
   // Gewölbte Zweige behalten auch in der Seitenansicht Volumen.
@@ -152,6 +152,17 @@ export function landscapeMap(world) {
     ctx.scale(scale,scale);
     const nodes=[{x:0,z:0}];
     const houses=world.decor.filter(d=>d.type==='house'||d.type==='district');
+    // Kurze Zugangswege zu den vier Portalen jedes öffentlichen Gebäudes.
+    ctx.strokeStyle='#ffff00';
+    ctx.lineWidth=4;
+    for(const d of houses) if(d.type==='district'){
+      ctx.beginPath();
+      ctx.moveTo(d.x-23,d.z);
+      ctx.lineTo(d.x+23,d.z);
+      ctx.moveTo(d.x,d.z-21);
+      ctx.lineTo(d.x,d.z+21);
+      ctx.stroke();
+    }
     // Kürzeste Verbindung zum bisherigen Netz.
     while(houses.length) {
       let best=Infinity, start, index;
@@ -287,4 +298,102 @@ export function wildflowers(world,group,land) {
     }
   }
   sectors(group,new THREE.PlaneGeometry(),meadow,transforms,false);
+  riverbank(world,group,rand);
+}
+
+// Schilf in kleinen Gruppen und Seerosen auf dem flachen Wasser.
+function riverbank(world,group,rand) {
+  const reeds=[], pads=[];
+  const transform=new THREE.Object3D();
+  const add=(list,x,y,z,w,h,color)=>{
+    transform.position.set(x,y,z);
+    transform.scale.set(w,h,w);
+    transform.rotation.set(0,rand()*TAU,0);
+    transform.updateMatrix();
+    list.push([transform.matrix.clone(),new THREE.Color(color)]);
+  };
+  for(let i=0;i<26000;i++) {
+    const x=(rand()*2-1)*ARENA_HALF, z=(rand()*2-1)*ARENA_HALF;
+    const level=world.heightAt(x,z)-WATER_LEVEL;
+    if(level>0.14 || level< -0.29) continue;
+    for(let j=0;j<9;j++){
+      const u=x+rand()*2.9, v=z+rand()*2.9, y=world.heightAt(u,v);
+      const h=0.28+rand()*0.65;
+      if(y<WATER_LEVEL-0.16) {
+        add(pads,u,WATER_LEVEL+0.014+rand()*0.009,v,0.08+rand()*0.19,1,rand()<0.5?'#5c954d':'#3c7962');
+      } else if(y<WATER_LEVEL+0.25) add(reeds,u,y-0.03,v,h,h,rand()<0.5?'#829943':'#a3b764');
+    }
+  }
+  const geo=new THREE.BufferGeometry(), points=[], colors=[];
+  for(let i=0;i<13;i++){
+    const a=i*2.4, x=Math.sin(a), z=Math.cos(a), r=rand()*0.29;
+    const h=0.48+rand()*0.52;
+    points.push(x*r,0,z*r, x*r+z*0.06,0,z*r-x*0.06,x*(r+0.33),h,z*(r+0.33));
+    colors.push(0.19,0.27,0.35,0.24,0.34,0.36,1.5,1.2,0.74);
+  }
+  geo.setAttribute('position',new THREE.Float32BufferAttribute(points,3));
+  geo.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
+  geo.computeVertexNormals();
+  for(const [g,list,vertexColors] of [[geo,reeds,true],[new THREE.CircleGeometry(1,11,0,5.93).rotateX(-Math.PI/2),pads,false]]){
+    const material=new THREE.MeshLambertMaterial({side:THREE.DoubleSide,vertexColors});
+    material.userData.transient=true;
+    sectors(group,g,material,list,false);
+  }
+}
+
+// Seidenbanner mit handgezeichnetem Sonnensiegel. Die oberste Kante
+// bleibt am Querholz, die freie Unterkante reagiert am stärksten.
+export function shrineFlags(group, animated, world) {
+  const map=canvasTexture(192,576,ctx=>{
+    const dye=ctx.createLinearGradient(0,0,0,576);
+    dye.addColorStop(0,'#203153');
+    dye.addColorStop(0.65,'#304d75');
+    dye.addColorStop(1,'#101d49');
+    ctx.fillStyle=dye;
+    ctx.fillRect(0,0,192,576);
+    ctx.fillStyle=ctx.strokeStyle='#ffcb74';
+    ctx.lineWidth=4;
+    ctx.strokeRect(9,8,174,552);
+    ctx.beginPath();
+    ctx.arc(96,164,64,0,TAU);
+    ctx.stroke();
+    ctx.translate(96,164);
+    for(let i=0;i<8;i++){
+      ctx.rotate(TAU/8);
+      ctx.beginPath();
+      ctx.ellipse(0,31,9,23,0,0,TAU);
+      ctx.fill();
+    }
+    ctx.resetTransform();
+    for(let j=0;j<4;j++) {
+      ctx.beginPath();
+      ctx.moveTo(32,292+23*j);
+      ctx.lineTo(96,324+23*j);
+      ctx.lineTo(160,292+23*j);
+      ctx.stroke();
+    }
+    for(let i=0;i<3;i++)ctx.fillRect(87+i*8,409,3,118);
+  });
+  const time={value:0};
+  const silk=new THREE.MeshLambertMaterial({map,side:THREE.DoubleSide});
+  silk.userData={transient:true,ownMap:true};
+  silk.uniforms={uTime:time};
+  silk.onBeforeCompile=shader=>{
+    shader.uniforms.uTime=time;
+    shader.vertexShader='uniform float uTime;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+      #include <begin_vertex>
+      float freeEdge=1.-uv.y;
+      float wave=sin(uv.y*5.+uv.x*3.+modelMatrix[3].x+uTime*2.7);
+      transformed.z+=freeEdge*(0.17*wave+0.065*sin(uv.x*12.+uTime*3.1));
+      transformed.x+=freeEdge*freeEdge*(0.18+0.095*wave);
+    `);
+  };
+  animated.push(silk);
+  const geo=new THREE.PlaneGeometry(0.82,2.63,12,22);
+  for(const s of [-1,1]) {
+    const flag=new THREE.Mesh(geo,silk);
+    flag.position.set(s*4.29,world.heightAt(0,0)+3.36,0);
+    flag.receiveShadow=true;
+    group.add(flag);
+  }
 }

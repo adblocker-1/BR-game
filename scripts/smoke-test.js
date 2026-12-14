@@ -75,6 +75,8 @@ async function main() {
   solo.emit('unbekanntesEreignis', { a: 1 });
   await new Promise((r) => setTimeout(r, 400));
   const [, me2] = await waitFor(solo, 'state', 3000);
+  if ([me2.vx,me2.vy,me2.vz].every(Number.isFinite) && Math.hypot(me2.vx,me2.vz)>0) ok('Server bestätigt die Geschwindigkeit für die Bewegungsvorhersage');
+  else fail('Geschwindigkeit im Zustandspaket fehlt oder ist ungültig');
   if (me2.s >= 1) ok(`Ungültige Nachrichten ignoriert, Eingaben werden verarbeitet (bestätigte Sequenz ${me2.s})`);
   else fail('Eingaben werden nicht bestätigt');
   clearInterval(sendInputs);

@@ -1,3 +1,4 @@
+import { Reflector } from 'three/examples/jsm/objects/Reflector.js';
 import { DISTRICTS } from '../../../shared/districts.js';
 import { addInterior } from './interiors.js';
 // Sichtbare Arena im Anime-Stil, aufgebaut aus der gemeinsamen, deterministischen Weltbeschreibung:
@@ -5,7 +6,7 @@ import { addInterior } from './interiors.js';
 // Himmel mit gezeichneten Wolken und dunstigen Bergen. Gleiche Materialien werden zu wenigen Meshes zusammengefasst.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { plantValley, wildflowers, foothills, landscapeMap } from './valley.js';
+import { plantValley, wildflowers, foothills, landscapeMap, shrineFlags } from './valley.js';
 import { toon, canvasTexture } from './toon.js';
 import { ARENA_HALF, WATER_LEVEL } from '../../../shared/constants.js';
 import { mulberry32 } from '../../../shared/rng.js';
@@ -127,7 +128,7 @@ function roofMaterial(color) {
 
 // ---------- Hauptaufbau ----------
 
-export function buildWorldMesh(world, { grass = 60000 } = {}) {
+export function buildWorldMesh(world, { grass = 60000, reflections = false } = {}) {
   const group = new THREE.Group();
   const rand = mulberry32(world.seed ^ 0xabcdef);
   const b = new Batcher();
@@ -140,9 +141,11 @@ export function buildWorldMesh(world, { grass = 60000 } = {}) {
   const land = landscapeMap(world);
   group.userData.land = land;
   group.add(buildTerrain(world, land));
-  plantValley(group, world, animated, grass === 0);
+  shrineFlags(group, animated, world);
+  plantValley(group, world, animated, grass === 0, tile('bark.jpg'));
   if (grass > 0) wildflowers(world,group,land);
-  const water = buildWater(world);
+  const water = buildWater(world, reflections);
+  group.userData.water = water;
   group.add(water);
   animated.push(water.material);
   group.add(buildOuterLand(world));
@@ -158,7 +161,7 @@ export function buildWorldMesh(world, { grass = 60000 } = {}) {
 
   // Gepflasterter Platz in der Mitte (folgt dem Gelände, gemaltes Pflaster)
   {
-    const geo = new THREE.CircleGeometry(13.5, 56, 0, Math.PI * 2);
+    const geo = new THREE.RingGeometry(0, 13.5, 80, 16);
     const pos = geo.attributes.position;
     const uv = geo.attributes.uv;
     const base = world.heightAt(0, 0);
@@ -228,7 +231,7 @@ export function buildWorldMesh(world, { grass = 60000 } = {}) {
 
 const LANTERN = new THREE.MeshBasicMaterial({ color: '#ff5a4d' });
 const MARKER = new THREE.MeshBasicMaterial({ color: '#9ff4ff' });
-const GLOW = new THREE.MeshBasicMaterial({ color: '#fff0b0' });
+const GLOW = new THREE.MeshBasicMaterial({ color: new THREE.Color(3.1,1.28,0.38) });
 
 function scaleUv(geo, su, sv, swap = false) {
   const uv = geo.attributes.uv;
@@ -293,6 +296,16 @@ function addHouse(b, fine, d, shojiMat) {
     if (alongX) b.add(scaleUv(new THREE.BoxGeometry(len, 0.18, slabW), len / 3.4, slabW / 3.4), mat(d.x, cy, d.z + off, s * ang, 0, 0), roofMat);
     else b.add(scaleUv(new THREE.BoxGeometry(slabW, 0.18, len), len / 3.4, slabW / 3.4, true), mat(d.x + off, cy, d.z, 0, 0, -s * ang), roofMat);
   }
+  for(const s of [-1,1]) {
+    const y = y0+wallH-0.18;
+    const z = (sh+over)*s;
+    const off = alongX ? [d.x,y,d.z+z] : [d.x+z,y,d.z];
+    b.add(new THREE.BoxGeometry(len+0.12,0.16,0.24),mat(...off,0,alongX?0:Math.PI/2),wood);
+    for(const f of [-1,1]) {
+      fine.add(new THREE.BoxGeometry(0.15,0.2,0.27),
+        mat(off[0]+(alongX?f*len*0.47:0),y,off[2]+(alongX?0:f*len*0.47),0,alongX?0:Math.PI/2),'#c99655');
+    }
+  }
   // Firstbalken
   if (alongX) b.add(new THREE.BoxGeometry(len + 0.2, 0.24, 0.34), mat(d.x, ridgeY + 0.16, d.z), '#292c3b');
   else b.add(new THREE.BoxGeometry(0.34, 0.24, len + 0.2), mat(d.x, ridgeY + 0.16, d.z), '#292c3b');
@@ -325,7 +338,19 @@ function addHouse(b, fine, d, shojiMat) {
       const wxPos = wx ? d.x + fx * (d.hx + 0.04) : d.x + along;
       const wzPos = wx ? d.z + along : d.z + fz * (d.hz + 0.04);
       const g = wx ? new THREE.BoxGeometry(0.08, 1.0, 1.15) : new THREE.BoxGeometry(1.15, 1.0, 0.08);
-      fine.add(g, mat(wxPos, y0 + wallH * 0.6, wzPos), shojiMat);
+      const y = y0 + wallH * 0.6;
+      fine.add(g, mat(wxPos, y, wzPos), shojiMat);
+      // Schattenleiste und kleine, mit Dachziegeln gedeckte Fenstervordächer
+      const frame=(height,out,width,t,depth,col) => {
+        b.add(new THREE.BoxGeometry(width,t,depth),mat(wxPos+fx*out,y+height,wzPos+fz*out,0,wx?Math.PI/2:0),col);
+      };
+      frame(-0.54,0.08,1.46,0.095,0.24,wood);
+      frame(0.6,0.16,1.68,0.13,0.47,wood);
+      frame(0.68,0.17,1.75,0.075,0.51,roofMat);
+      for(const f of [-1,1]) {
+        fine.add(new THREE.BoxGeometry(0.075,1.12,0.13),
+          mat(wxPos+fx*0.05+(wx?0:f*0.59),y,wzPos+fz*0.05+(wx?f*0.59:0),0,wx?Math.PI/2:0),wood);
+      }
     }
   }
   // Rote Papierlaterne neben der Tür
@@ -353,7 +378,7 @@ function addRock(b, d, rand) {
 }
 
 function addGate(b, d) {
-  const red = '#b33921';
+  const red = painted('bark.jpg','#ff795d',{emissive:'#5c160f'});
   const brass = '#da9e45';
   const points = [];
   for(let i=0;i<=24;i++) {
@@ -372,6 +397,18 @@ function addGate(b, d) {
   for(const sign of [-1,1]){
     for(const y of [0.96,1.14,5.08,5.89,6.51]){
       b.add(new THREE.CylinderGeometry(0.434,0.434,0.095,20),mat(d.x+sign*(3.4-(y-3.4)*0.03),d.y0+y,d.z),brass);
+    }
+    for(let i=0;i<8;i++){
+      const a=i*Math.PI/4;
+      b.add(new THREE.SphereGeometry(0.043,7,5),mat(d.x+sign*3.4+0.57*Math.cos(a),d.y0+0.49,d.z+0.57*Math.sin(a)),brass);
+    }
+    const px=sign*3.39;
+    b.add(new THREE.BoxGeometry(1.72,0.076,0.35),mat(sign*4.07,d.y0+4.99,0),brass);
+    for(const h of [1.32,4.92]) b.add(new THREE.TorusGeometry(0.42-h*0.011,0.022,5,24),mat(sign*(3.4-(h-3.4)*0.03),d.y0+h,0,Math.PI/2),brass);
+    for (const face of [-1,1]) {
+      for(let j=-1;j<=1;j++){
+        b.add(new THREE.BoxGeometry(0.14,0.14,0.044),mat(px,d.y0+3.06+j*0.23,face*0.38,0,0,Math.PI/4),brass);
+      }
     }
     b.add(new THREE.BoxGeometry(1.95,0.105,0.89),mat(d.x+sign*4.68,d.y0+7.61,d.z,0,0,sign*0.2),brass);
   }
@@ -402,22 +439,25 @@ function getTerrainMaterial(land) {
   terrainMaterial.userData.transient = true;
   terrainMaterial.onBeforeCompile = (shader) => {
     shader.uniforms.uLand = { value: land };
+    shader.uniforms.uPaving = { value: tile('paving.jpg') };
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nattribute float aSand;\nvarying float vSand;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSand = aSand;');
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying float vSand;')
-      .replace('#include <map_pars_fragment>', '#include <map_pars_fragment>\nuniform sampler2D uLand;')
+      .replace('#include <map_pars_fragment>', '#include <map_pars_fragment>\nuniform sampler2D uLand; uniform sampler2D uPaving;')
       .replace('#include <map_fragment>', `
         #ifdef USE_MAP
           vec3 grassNear = texture2D(map, vMapUv).rgb;
           vec3 grassFar = texture2D(map, vMapUv * 0.31 + vec2(0.37, 0.11)).rgb;
-          vec2 uv = (vMapUv - 0.5) * ${(GRASS_TILE/(ARENA_HALF*2+24)).toFixed(7)} + 0.5;
-          vec2 land = texture2D(uLand,uv+(grassFar.rg-0.3)*0.004).rg;
+          vec2 uv = vMapUv * ${(GRASS_TILE/(ARENA_HALF*2+24)).toFixed(7)} + 0.5;
+          vec2 land = texture2D(uLand,uv+(grassFar.rg-0.3)*0.0016).rg;
           float grain = dot(mix(grassNear,grassFar,0.36),vec3(0.26,0.6,0.14));
           float noise = sin(vMapUv.x*0.82+sin(vMapUv.y*1.6))*cos(vMapUv.y*0.69);
-          vec3 meadow = mix(vec3(0.064,0.145,0.092),vec3(0.32,0.31,0.098),0.48+0.39*noise);
-          vec3 path = vec3(0.46,0.31,0.18);
+          vec3 meadow = mix(vec3(0.045,0.156,0.107),vec3(0.3,0.38,0.102),0.48+0.39*noise);
+          vec3 stones = texture2D(uPaving, vMapUv*1.78).rgb;
+          float wear = smoothstep(0.42,0.78,land.g + grassFar.g*0.49 - grassNear.g*0.38);
+          vec3 path = mix(vec3(0.38,0.255,0.147), stones*vec3(1.05,0.98,0.94),wear);
           diffuseColor.rgb = mix(meadow,path,smoothstep(0.16,0.83,land.g+grain*0.16)) * (0.46+grain*1.12) * land.r;
         #endif`)
       .replace('#include <color_fragment>', 'diffuseColor.rgb = mix(diffuseColor.rgb * vColor.rgb, vColor.rgb, vSand);');
@@ -469,7 +509,7 @@ function buildTerrain(world, land) {
   return m;
 }
 
-function buildWater(world) {
+function buildWater(world, reflections) {
   const size = ARENA_HALF * 2 + 24;
   const material = new THREE.ShaderMaterial({
     transparent: true,
@@ -477,12 +517,17 @@ function buildWater(world) {
     fog: true,
     uniforms: THREE.UniformsUtils.merge([
       THREE.UniformsLib.fog,
-      { uTime: { value: 0 }, uOff: { value: new THREE.Vector2(world.ox, world.oz) } },
+      { tDiffuse: { value: null }, textureMatrix: { value: new THREE.Matrix4() },
+        wake: { value: Array.from({length:6},()=>new THREE.Vector4(0,0,-10,0)) },
+        mirror: { value: 0 }, uTime: { value: 0 }, uOff: { value: new THREE.Vector2(world.ox, world.oz) } },
     ]),
     vertexShader: `
+      varying vec4 projected;
       varying vec2 vWorld;
+      uniform mat4 textureMatrix;
       #include <fog_pars_vertex>
       void main() {
+        projected = textureMatrix * vec4(position,1.);
         vec4 wp = modelMatrix * vec4(position, 1.0);
         vWorld = wp.xz;
         vec4 mvPosition = viewMatrix * wp;
@@ -491,7 +536,11 @@ function buildWater(world) {
       }`,
     fragmentShader: `
       uniform float uTime;
+      varying vec4 projected;
       varying vec2 vWorld;
+      uniform sampler2D tDiffuse;
+      uniform float mirror;
+      uniform vec4 wake[6];
       ${TERRAIN_GLSL}
       #include <fog_pars_fragment>
       void main() {
@@ -500,20 +549,76 @@ function buildWater(world) {
         vec2 p = vWorld + 0.63 * sin(vWorld.yx * 0.71 + sin(vWorld*0.37)) + 0.17 * cos(vWorld * 4.2 + uTime*0.42);
         vec2 swell = vec2(sin(dot(p,vec2(1.7,2.1))+uTime*1.2), cos(dot(p,vec2(-2.2,0.8))-uTime));
         vec2 ripples = sin(p.yx*10.0 + 2.4*swell + uTime*1.7);
+        float foam = 0.;
+        if(distance(cameraPosition.xz,vWorld)<35.){
+          for(int i=0;i<6;i++) {
+            float age = uTime-wake[i].z;
+            if(age<0. || age>1.3) continue;
+            vec2 radial = vWorld-wake[i].xy;
+            float radius = length(radial);
+            float ring = radius-0.18-age*1.5;
+            float strength = wake[i].w * (1.-age/1.3) * exp(-ring*ring*42.);
+            swell += radial/max(radius,0.01)*strength*cos(ring*36.)*2.;
+            foam += strength*smoothstep(0.38,1.,cos(ring*44.));
+          }
+        }
         vec3 normal = normalize(vec3(0.036*swell.x+0.016*ripples.x,1.,0.048*swell.y+0.015*ripples.y));
         vec3 V = normalize(cameraPosition-vec3(p.x,${WATER_LEVEL.toFixed(2)},p.y));
         vec3 R = reflect(-V,normal);
         float fresnel = pow(1.-clamp(dot(normal,V),0.,1.),3.);
         vec3 bed = mix(vec3(0.13,0.27,0.22),vec3(0.016,0.147,0.16),smoothstep(0.,0.39,depth));
         vec3 sky = mix(vec3(0.95,0.65,0.43),vec3(0.19,0.4,0.58),smoothstep(0.,0.58,R.y));
+        if (mirror > 0. && projected.w > 0.) {
+          vec2 uv = projected.xy / projected.w;
+          vec2 drift = 0.19*normal.xz;
+          vec3 reflection = texture2D(tDiffuse, clamp(uv+drift,0.002,0.998)).rgb;
+          sky = mix(sky, reflection, mirror*0.94);
+        }
         float sun = max(dot(R,normalize(vec3(-60.,48.,-50.))),0.);
         vec3 col = mix(bed,sky,0.21+0.68*fresnel)+vec3(1.,0.71,0.38)*(pow(sun,450.)*1.85+pow(sun,18.)*0.45);
+        col += vec3(0.55,0.77,0.83)*foam;
+        float bank = 1.-smoothstep(0.012,0.047,depth+0.013*swell.x);
+        col += vec3(0.33,0.49,0.47)*bank*(0.6+0.4*ripples.x);
+        col += vec3(1.7,1.28,0.7)*smoothstep(0.96,1.,ripples.y)*pow(sun,60.);
         gl_FragColor = vec4(col,0.48+0.49*smoothstep(0.,0.22,depth));
         #include <colorspace_fragment>
         #include <fog_fragment>
       }`,
   });
-  const m = new THREE.Mesh(new THREE.PlaneGeometry(size, size), material);
+  const plane = new THREE.PlaneGeometry(size, size);
+  let m;
+  if (reflections) {
+    // Die Spiegelkamera rendert nur am Ufer. Im Flug und fern vom Wasser
+    // genügt das analytische Himmelsmodell, auch auf niedrigeren Stufen.
+    m = new Reflector(plane, { textureWidth:512, textureHeight:288, multisample:0 });
+    const { textureMatrix, tDiffuse } = m.material.uniforms;
+    m.material.dispose();
+    m.material = material;
+    Object.assign(material.uniforms,{ textureMatrix, tDiffuse });
+    const reflect = m.onBeforeRender;
+    m.onBeforeRender = function(renderer, scene, camera) {
+      const {x,y,z} = camera.position;
+      let distance = 28;
+      if (y > WATER_LEVEL && y < WATER_LEVEL+17) {
+        // Weltfestes Raster verhindert Sprünge beim Überqueren der Uferlinie.
+        const cx = Math.round(x/6)*6, cz = Math.round(z/6)*6;
+        for(let i=-5;i<=5;i++) for(let j=-5;j<=5;j++) {
+          const u = cx+6*i, v = cz+6*j;
+          const d = Math.hypot(u-x,v-z);
+          if(d < distance && world.heightAt(u,v)<WATER_LEVEL) distance=d;
+        }
+      }
+      material.uniforms.mirror.value = (1-THREE.MathUtils.smoothstep(distance,12,28))
+        * (1-THREE.MathUtils.smoothstep(y-WATER_LEVEL,9,17));
+      if(material.uniforms.mirror.value>0) reflect.call(this,renderer,scene,camera);
+    };
+  } else m = new THREE.Mesh(plane, material);
+  let index=0;
+  m.userData.step=(x,z,t,force)=>{
+    const waves=material.uniforms.wake.value;
+    waves[index].set(x,z,t,force);
+    index=(index+1)%waves.length;
+  };
   m.rotation.x = -Math.PI / 2;
   m.position.y = WATER_LEVEL;
   m.renderOrder = 2;
@@ -574,10 +679,11 @@ function buildGrass(world, count, land) {
   mask.flipY = false;
 
   const material = new THREE.ShaderMaterial({
+    lights: true,
     side: THREE.DoubleSide,
     fog: true,
     uniforms: THREE.UniformsUtils.merge([
-      THREE.UniformsLib.fog,
+      THREE.UniformsLib.lights, THREE.UniformsLib.fog,
       {
         uTime: { value: 0 },
         uCam: { value: new THREE.Vector3() },
@@ -587,6 +693,8 @@ function buildGrass(world, count, land) {
       },
     ]),
     vertexShader: `
+      #include <common>
+      #include <shadowmap_pars_vertex>
       attribute vec4 aOffset;
       uniform float uTime;
       uniform vec3 uCam;
@@ -625,15 +733,23 @@ function buildGrass(world, count, land) {
         vec3 base = mix(vec3(0.027,0.078,0.052),vec3(0.17,0.20,0.052),n1*0.5+0.5);
         vec3 tip = base + vec3(0.135,0.129,0.048) * (0.25+aOffset.z);
         vColor = mix(base * 0.62, tip, position.y) * ground.r;
-        vec4 mvPosition = viewMatrix * vec4(world, 1.0);
+        vec3 transformedNormal = mat3(viewMatrix)*vec3(0.,1.,0.);
+        vec4 worldPosition = vec4(world,1.);
+        #include <shadowmap_vertex>
+        vec4 mvPosition = viewMatrix * worldPosition;
         gl_Position = projectionMatrix * mvPosition;
         #include <fog_vertex>
       }`,
     fragmentShader: `
       varying vec3 vColor;
+      #include <common>
+      #include <packing>
+      #include <lights_pars_begin>
+      #include <shadowmap_pars_fragment>
+      #include <shadowmask_pars_fragment>
       #include <fog_pars_fragment>
       void main() {
-        gl_FragColor = vec4(vColor, 1.0);
+        gl_FragColor = vec4(vColor*mix(vec3(0.28,0.4,0.54),vec3(1.12,1.14,0.94),getShadowMask()),1.);
         #include <colorspace_fragment>
         #include <fog_fragment>
       }`,
@@ -642,6 +758,7 @@ function buildGrass(world, count, land) {
   const m = new THREE.Mesh(geo, material);
   m.frustumCulled = false;
   material.uniforms.uLand = { value: land };
+  m.receiveShadow = true;
   m.name = 'grass';
   return m;
 }
@@ -802,9 +919,9 @@ export function buildSky() {
           c = mix(uBottom, c, smoothstep(-0.03, 0.02, v));
           vec3 sun = normalize(vec3(-60.,48.,-50.));
           float mu = max(0.,dot(d,sun));
-          c = mix(vec3(dot(c,vec3(0.25,0.62,0.13))),c,0.58)*vec3(0.92,0.87,0.82);
-          c = mix(vec3(1.0,0.65,0.44),c,smoothstep(-0.15,0.54,d.y));
-          c += vec3(1.,0.57,0.24)*(0.6*pow(mu,10.)+1.5*pow(mu,110.)+4.*smoothstep(0.9996,0.99985,mu));
+          c = mix(vec3(dot(c,vec3(0.25,0.62,0.13))),c,0.83)*vec3(0.95,0.96,1.0);
+          c = mix(vec3(1.0,0.72,0.61),c,smoothstep(-0.15,0.39,d.y));
+          c += vec3(1.,0.57,0.24)*(0.32*pow(mu,10.)+1.12*pow(mu,110.)+4.*smoothstep(0.9996,0.99985,mu));
           gl_FragColor = vec4(c, 1.0);
           #include <colorspace_fragment>
         }`,

@@ -9,7 +9,7 @@ Modelle, Animationen, Effekte und Sounds entstehen prozedural im Code. Die gemal
 
 ---
 
-**Update auf Protokollversion 2.** Nach dem Kopieren der neuen Dateien das Frontend neu bauen, den Server neu starten und offene Browserfenster neu laden. Client und Server müssen denselben Kartengenerator verwenden.
+**Update auf Protokollversion 3.** Nach dem Kopieren der neuen Dateien das Frontend neu bauen, den Server neu starten und offene Browserfenster neu laden. Server und Client verwenden denselben Kartengenerator und dieselbe Bewegungssimulation. Der Server bestätigt jetzt auch die horizontale Geschwindigkeit. Für eine bestehende Installation im Projektordner `npm ci` und `npm run build` ausführen und anschließend den Dienst mit `sudo systemctl restart kumo-royale` neu starten.
 
 ## 1. Überblick
 
@@ -37,7 +37,9 @@ Interpolation anderer Spieler               • Matchmaking/Lobbys (RoomManager)
 - **Anime-Grafik:** Cel-Shading mit abgestuften Schatten, warmem Sonnenlicht, blauer Luftperspektive und weichen Kontaktschatten, Randlicht, Tuschekonturen und Kantenglättung (SMAA auf Hoch); Modellierte Gesichtsprofile mit gemalten Augen, animierten Lidern und geschwungenen Haarsträhnen; gemaltes Himmels- und Bergpanorama; gemalte Texturen für Wiese, Pflaster, Hauswände, Ziegeldächer, Kisten und Felsen; Gras im Wind, Teiche, Bloom, Treffersterne und Geschwindigkeitslinien; Menü im Manga-Stil und kontrastreiches HUD
 - **Karte und Gebäude.** Die Arena misst 600 × 600 Meter. Die Minikarte markiert die Wolkenakademie im Norden, das Talarchiv im Südwesten und das Sonnenatelier im Südosten. Alle drei haben vier Räume, einen Kreuzgang, vier Zugänge, Mobiliar und Beute. Die Glasflächen sind undurchsichtig. Die normalen Dorfhäuser bleiben geschlossen.
 - **Rundenlänge.** Sieben Zonenphasen dauern zusammen 8 Minuten 45 Sekunden. Sobald nur noch eine Figur lebt, endet die Runde. Die eigene Spielzeit kann also deutlich kürzer ausfallen. Mit `node scripts/round-times.js` lassen sich zwölf Partien mit identischen Startwerten (Seeds 1 bis 12), einem passiven Spieler und elf Bots vergleichen.
-- **Bergtal:** Ein Wegenetz verbindet die Häuser mit dem zentralen Tor. Der Boden nutzt dieselbe Karte für Wegkanten, Schatten und Grasbewuchs. Baumkronen und Wildblumen entstehen aus prozeduralen Blattgruppen. Die beiden Pagoden außerhalb des Spielfelds dienen der Orientierung. Wasser simuliert Himmelsreflexe über den Blickwinkel. Es spiegelt keine einzelnen Objekte. Auf „Niedrig“ entfallen Wildblumen, Grashalme und dynamische Schlagschatten.
+- **Bergtal:** Ein Wegenetz verbindet die Häuser mit dem zentralen Tor. Der Boden nutzt dieselbe Karte für Wegkanten, Schatten und Grasbewuchs. Baumkronen und Wildblumen entstehen aus prozeduralen Blattgruppen. Die beiden Pagoden außerhalb des Spielfelds dienen der Orientierung. Kirschhaine, bewegte Stoffbanner, Schilf und Seerosen gliedern die Landschaft.
+- **Licht und Wasser.** Auf „Hoch“ berechnet das Spiel Kontaktschatten aus dem Tiefenbild. In Ufernähe rendert eine zweite Kamera die Spiegelung mit 512 × 288 Pixeln. Das erhöht die GPU-Last. In der Ferne, im Gleitflug und auf „Mittel“ oder „Niedrig“ wird eine Himmelsreflexion berechnet. Auf „Niedrig“ entfallen zusätzlich Wildblumen, Grashalme, Schilf, dynamische Schlagschatten und Bloom.
+- **Bewegung.** Die Figuren beschleunigen und bremsen, behalten beim Sprung Schwung und können in der Luft begrenzt lenken. Die Knie federn je nach Fallgeschwindigkeit ab. Auf dem Gelände passen sich die Füße der Hangneigung an. Im seichten Wasser hinterlassen Schritte Wellenringe.
 - **Animationen (prozedural, ohne Animationsdateien):** Schrittfrequenz nach Strecke, bewegliche Fußgelenke, seitliche Gewichtsverlagerung, richtungsabhängiger Lauf (vorwärts, rückwärts, seitwärts) mit Kurvenneigung und Abbremsbewegung, Sprint, Sprung, Fall und abfedernde Landung, Gleitflug mit schwenkendem Drachenflügel und weichem Kameraübergang bei der Landung, Anschlag mit Rückstoß, getragene Waffe im Sprint, Nahkampfschwung in wechselnder Richtung, Waffenwechsel, Trefferreaktion, Umfallen beim Ausscheiden; dazu mitschwingende Haare/Schals, Kameraerschütterung, weiteres Sichtfeld bei Tempo, Staub bei Landung und Sprint, Funkeln beim Aufsammeln
 - Hauptmenü mit Name (leer → automatisch `Spieler1234`), Auswahl aus **6 Figuren** (3 männlich, 3 weiblich) vor lebendigem 3D-Hintergrund (die gewählte Figur tritt nach vorn), Modus- und Raumcodewahl, Mausempfindlichkeit, **Grafikqualität (Hoch/Mittel/Niedrig)**, Rangliste
 - Lobby mit Spielerliste, Countdown und Hinweis, wenn keine anderen Menschen verbunden sind (auch im HUD während der Partie)
@@ -57,7 +59,7 @@ Interpolation anderer Spieler               • Matchmaking/Lobbys (RoomManager)
 
 - **Keine Lag-Kompensation:** Treffer werden gegen die aktuelle Serverposition geprüft. Bei hoher Latenz muss man leicht vorhalten.
 - **Keine Konten:** Statistiken werden dem *Namen* zugeordnet. Jeder kann jeden Namen benutzen.
-- Teiche sind nur knöcheltief und rein optisch (kein Schwimmen, keine Verlangsamung).
+- Die flachen Teiche bremsen am Boden leicht. Schwimmen und eine vollständige Flüssigkeitssimulation sind nicht vorgesehen. Die Fenster der öffentlichen Gebäude zeigen eine gezeichnete Spiegelung.
 - Hitscan-Waffen ohne Nachladen (Munition ist ein Vorrat). Spieler kollidieren nicht miteinander. Hindernisse sind achsenparallele Quader oder Zylinder. Die KI verwendet lokale Ausweichbewegungen und kann an verwinkelten Innenwänden hängen bleiben.
 - Ein Serverprozess hält alle Räume im Speicher (keine horizontale Skalierung). Für die Prototyp-Größenordnung von höchstens 12 Teilnehmern und einigen Dutzend Räumen reicht das.
 - Steuerung ist für Tastatur und Maus optimiert. Touch-Steuerung gibt es nicht; Menüs und HUD skalieren aber auf kleine Bildschirme.
@@ -92,6 +94,8 @@ Interpolation anderer Spieler               • Matchmaking/Lobbys (RoomManager)
 │           ├── toon.js           Cel-Shading-Material (Randlicht, weiche Hauttöne), Konturen-Shader
 │           ├── pipeline.js       Licht, Bloom, Farbstimmung, Qualitätsstufen
 │           ├── characters.js     Anime-Figuren: Kopf, gezeichnetes Gesicht, Haarsträhnen, Kleidung, Animation
+│           ├── contact.js        Kontaktschatten aus dem Tiefenbild
+│           ├── stance.js         Anpassung der Beine an die Hangneigung
 │           ├── wardrobe.js       Uniformen, Stoffbahnen und Accessoires
 │           ├── weapons.js        Waffenmodelle
 │           ├── worldMesh.js      Gelände, Wasser, Gras, Architektur, Himmel
@@ -121,6 +125,7 @@ Interpolation anderer Spieler               • Matchmaking/Lobbys (RoomManager)
 ├── test/
 │   ├── districts.test.js        Tests für die drei Gebäude und die Zonendauer
 │   ├── client.test.js            Zonenhinweise und Zurücksetzen der Steuerung
+│   ├── movement.test.js          Beschleunigung, Sprung, Wasser, Fußstellung und Modelle
 │   ├── wardrobe.test.js          Geometrie und Farbwerte aller sechs Uniformen
 │   └── simulation.test.js        Unit-Tests + komplette KI-Partie ohne Netzwerk
 └── deploy/
