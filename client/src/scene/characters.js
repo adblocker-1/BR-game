@@ -631,6 +631,20 @@ function buildWing(c) {
   }
   const cords = new THREE.BufferGeometry();
   cords.setAttribute('position', new THREE.Float32BufferAttribute(lines, 3));
+  const anchors = cords.attributes.position.setUsage(THREE.DynamicDrawUsage);
+  const grip = new THREE.Vector3();
+  // Die Hände folgen der Körperanimation, der Schirm neigt sich unabhängig.
+  // Nur die unteren Enden der vier Leinen im Schirmraum nachführen.
+  wing.userData.attach = arms => {
+    for(let i=0;i<2;i++){
+      arms[i].hand.localToWorld(grip.set(0,-0.052,0));
+      wing.worldToLocal(grip);
+      anchors.setXYZ(4*i,grip.x,grip.y,grip.z);
+      anchors.setXYZ(4*i+2,grip.x,grip.y,grip.z);
+    }
+    anchors.needsUpdate = true;
+    cords.computeBoundingSphere();
+  };
   wing.add(new THREE.LineSegments(cords, new THREE.LineBasicMaterial({ color: '#252144' })));
   return wing;
 }
@@ -1328,6 +1342,8 @@ export class CharacterModel {
     A[1].shoulder.rotation.z = lerp(A[1].shoulder.rotation.z, shR.z, dt * 20);
     A[0].elbow.rotation.x = lerp(A[0].elbow.rotation.x, elL, dt * 14);
     A[1].elbow.rotation.x = lerp(A[1].elbow.rotation.x, elR, dt * 16);
+    this.weaponMount.visible = !s.gliding;
+    if (s.gliding) this.glider.userData.attach(A);
   }
 
   dispose() {
