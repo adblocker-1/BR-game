@@ -1,5 +1,6 @@
 // Einstiegspunkt des Browser-Clients: verbindet Menüs, Netzwerk und Spielansicht.
 import './styles.css';
+import './showcase.css';
 import { Net } from './net.js';
 import { Input } from './input.js';
 import { Sfx } from './audio.js';
@@ -23,6 +24,7 @@ let lastPlay = null;
 
 const menu = new Menu({
   onPlay: (mode, values) => play(mode, values),
+  onInspect: (delta, view) => game.inspectCharacter(delta, view),
   onCharacterChange: (id) => game.showMenuScene(id),
   onSensitivity: (v) => input.setSensitivity(v),
   onQuality: (name) => game.setQuality(name),
@@ -41,8 +43,12 @@ async function play(mode, values) {
   lastPlay = { mode, values };
   phase = 'joining';
   menu.setBusy(true);
+  // Während des Beitritts den Hauptthread für die Serverantwort freihalten.
+  game.joining = true;
   const res = await net.join({ mode, name: values.name, character: values.character, code: values.code });
+  game.joining = false;
   menu.setBusy(false);
+  if (phase !== 'joining') return;
   if (!res.ok) {
     phase = 'menu';
     showScreen('menu');
@@ -77,7 +83,7 @@ function updateLockOverlay() {
 // ---------- Netzwerkereignisse ----------
 
 net.on('connect', () => {
-  menu.setConnection('ok', 'Mit Server verbunden ✓');
+  menu.setConnection('ok', 'Online');
   menu.loadLeaderboard();
 });
 net.on('connect_error', () => {

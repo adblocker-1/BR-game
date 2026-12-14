@@ -10,33 +10,65 @@
   <body>
     <canvas id="game" tabindex="-1"></canvas>
 
-    <!-- Hauptmenü (die 3D-Szene mit den Figuren läuft im Hintergrund) -->
     <section id="menu" class="screen">
-      <header class="brand">
-        <h1>Kumo <span>Royale</span></h1>
-        <p>Anime-Battle-Royale · bis zu 12 Teilnehmer · Einzel- und Mehrspieler</p>
+      <header class="studio-bar">
+        <h1>
+          <svg viewBox="0 0 76 48" aria-hidden="true">
+            <path fill="currentColor" d="M0 5 28 14 35 32 9 17ZM10 22 31 33 36 42 17 31ZM76 5 48 14 41 32 67 17ZM66 22 45 33 40 42 59 31Z"/>
+            <path fill="#ffda74" d="M38 0 45 12 38 29 31 12Z"/>
+          </svg>
+          Kumo <em>Royale</em>
+        </h1>
+        <span id="conn-status" class="conn" role="status">Verbinde …</span>
+        <button data-dialog="scores" aria-label="Rangliste">
+          <svg viewBox="0 0 24 24"><path d="M6 3H18V8C18 18 6 18 6 8ZM6 5H2Q2 12 7 12M18 5H22Q22 12 17 12M12 16V21M7 21H17"/></svg>
+          <span>Rangliste</span>
+        </button>
+        <button data-dialog="settings" aria-label="Einstellungen">
+          <svg viewBox="0 0 24 24"><path d="M2 5H8M12 5H22M2 12H14M18 12H22M2 19H6M10 19H22"/><circle cx="10" cy="5" r="2"/><circle cx="16" cy="12" r="2"/><circle cx="8" cy="19" r="2"/></svg>
+          <span>Einstellungen</span>
+        </button>
       </header>
-      <div class="menu-grid">
-        <div class="panel menu-left">
-          <h2>Deine Figur</h2>
-          <label class="field">
-            <span>Spielername</span>
-            <input id="name-input" type="text" maxlength="16" placeholder="z. B. Akira (leer = automatisch)" autocomplete="off" />
-          </label>
-          <div id="char-list" class="char-list"></div>
-          <p id="char-desc" class="char-desc"></p>
+      <div class="studio-grid">
+        <section class="roster">
+          <div class="eyebrow">Figur <span id="char-number"></span></div>
+          <div id="char-desc" aria-live="polite"></div>
+          <div id="char-list" aria-label="Charakterauswahl" role="group"></div>
+        </section>
+        <div class="viewer">
+          <div id="turntable" tabindex="0" role="group" aria-label="Figur durch Ziehen oder mit den Pfeiltasten drehen"></div>
+          <div class="studio-tools">
+            <button id="rotate" title="Figur drehen">
+              <svg viewBox="0 0 24 24"><path d="M8 16C-4 14 1 7 12 7S28 14 16 16M6 12 10 16 5 19"/></svg>
+              Drehen
+            </button>
+            <button id="zoom">
+              <svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="M15 15 22 22M7 10H13M10 7V13"/></svg>
+              <span>Porträt</span>
+            </button>
+          </div>
         </div>
-        <div class="menu-center" aria-hidden="true"></div>
-        <div class="menu-right">
-          <div class="panel">
-            <h2>Spielen</h2>
-            <button id="btn-single" class="big-btn primary">Einzelspieler <small>gegen KI-Gegner</small></button>
-            <button id="btn-multi" class="big-btn">Mehrspieler <small>öffentliches Matchmaking oder Raumcode</small></button>
-            <label class="field">
-              <span>Raumcode (optional, nur Mehrspieler)</span>
-              <input id="code-input" type="text" maxlength="8" placeholder="z. B. SAKURA1 – gleicher Code = gleicher Raum" autocomplete="off" />
+        <section class="launch">
+          <div class="stage">
+            <span class="eyebrow">Battle Royale</span>
+            <h2>Bergtal</h2>
+          </div>
+          <div class="match-options">
+            <label>Spielername
+              <input id="name-input" type="text" maxlength="16" placeholder="Zufälliger Name" autocomplete="off" />
             </label>
-            <p id="menu-error" class="error" role="alert"></p>
+            <button id="btn-single"><span>Einzelspieler<small>Gegen KI</small></span><i></i></button>
+            <button id="btn-multi"><span>Mehrspieler<small>Online mit bis zu 12 Spielern</small></span><i></i></button>
+            <label class="room">Raumcode
+              <input id="code-input" type="text" maxlength="8" placeholder="Optional" autocomplete="off" />
+            </label>
+            <p id="menu-error" role="alert"></p>
+          </div>
+        </section>
+      </div>
+      <dialog id="settings" aria-labelledby="settings-title">
+        <form method="dialog"><button aria-label="Schließen">×</button></form>
+        <h2 id="settings-title">Einstellungen</h2>
             <label class="field inline">
               <span>Maus</span>
               <input id="sens-input" type="range" min="0.3" max="2.5" step="0.1" />
@@ -60,15 +92,13 @@
                 <li>Munition, Medikits und Schilde werden beim Darüberlaufen automatisch aufgenommen.</li>
               </ul>
             </details>
-          </div>
-          <div class="panel">
-            <h2>Rangliste</h2>
-            <ol id="leaderboard" class="leaderboard"><li class="muted">wird geladen …</li></ol>
-            <div id="my-stats" class="muted"></div>
-            <p id="conn-status" class="conn">Verbinde mit Server …</p>
-          </div>
-        </div>
-      </div>
+      </dialog>
+      <dialog id="scores" aria-labelledby="scores-title">
+        <form method="dialog"><button aria-label="Schließen">×</button></form>
+        <h2 id="scores-title">Rangliste</h2>
+        <ol id="leaderboard" class="leaderboard"><li class="muted">wird geladen …</li></ol>
+        <div id="my-stats" class="muted"></div>
+      </dialog>
     </section>
 
     <!-- Lobby -->

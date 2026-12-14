@@ -287,7 +287,11 @@ export function sleeves(def,shoulder,elbow,side) {
   }
   p.finish(shoulder);
   const q=new Panels();
-  if (rolled) q.add(new T.SphereGeometry(0.049,14,10),ink);
+  if (rolled) {
+    q.add(new T.SphereGeometry(0.052,18,14),ink);
+    q.band(-0.027,0.051,0.051,0.038,ink);
+    q.band(-0.04,0.052,0.052,0.006,c.accent);
+  }
   if (!rolled) {
     q.band(-0.066,0.054,0.055,0.074,darken(fabric,0.14));
     q.band(-0.094,0.056,0.057,0.009,c.accent);
@@ -301,6 +305,37 @@ export function sleeves(def,shoulder,elbow,side) {
   }
   q.finish(elbow);
   return rolled?c.skin:fabric;
+}
+
+// Kurzfingerhandschuh in Handgelenkkoordinaten, inklusive gekrümmter
+// Fingersegmente. Sämtliche Details teilen sich einen Zeichenaufruf.
+export function makeHand(def,elbow,side) {
+  const {skin,accent,pants}=def.colors;
+  const leather=darken(pants,0.28);
+  const p=new Panels();
+  const oval=(center,size,dye,rotation)=>p.add(
+    new T.SphereGeometry(1,12,8).scale(...size),dye,center,rotation
+  );
+  p.wrap([[0.016,0.034,0.035],[0,0.036,0.037],[-0.012,0.031,0.034]],leather);
+  p.band(0.003,0.037,0.038,0.005,steel);
+  oval([0,-0.032,0],[0.026,0.042,0.041],leather);
+  oval([side*0.019,-0.032,0],[0.01,0.026,0.032],slate);
+  p.box([side*0.029,-0.032,0],[0.002,0.017,0.017],accent,[pi/4,0,0]);
+  for(let i=0;i<4;i++){
+    const z=(i-1.5)*0.018;
+    const drop=[0.06,0.065,0.062,0.054][i];
+    const radius=i===3?0.0085:0.0095;
+    oval([side*0.012,-drop+0.006,z],[0.012,0.019,radius+0.001],ink);
+    oval([side*0.007,-drop-0.012,z],[0.011,0.017,radius],skin,[0,0,-side*0.54]);
+    oval([-side*0.008,-drop-0.021,z],[0.016,0.009,radius],skin,[0,0,side*0.31]);
+    oval([-side*0.021,-drop-0.012,z],[0.008,0.014,radius*0.91],darken(skin,0.1),[0,0,side*0.48]);
+  }
+  oval([-side*0.017,-0.033,-0.024],[0.014,0.027,0.016],leather,[0.65,0,0]);
+  oval([-side*0.023,-0.053,-0.036],[0.012,0.019,0.012],skin,[-0.21,0,-side*0.24]);
+  oval([-side*0.027,-0.067,-0.023],[0.011,0.017,0.012],skin,[-1.05,0,0]);
+  const hand=p.finish(elbow);
+  hand.position.y=-0.253;
+  return hand;
 }
 
 export function cargo(def,hip,knee,side) {
