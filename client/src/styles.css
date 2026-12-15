@@ -532,7 +532,9 @@ body.touch .hud-bl .bar { height: 18px; }
 body.touch .hud-br { right: auto; left: 50%; bottom: calc(58px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); }
 body.touch .slots { pointer-events: auto; }
 body.touch .slot { min-height: 44px; width: clamp(44px, 9vw, 88px); padding: 4px 6px; }
-body.touch .slot .name { display: none; }
+/* Kurzer Waffenname auch auf Touch, damit man erkennt, welche Waffe im Feld liegt */
+body.touch .slot .name { display: block; font-size: .62rem; line-height: 1.15; max-width: 100%; }
+body.touch .slot.empty .name { display: none; }
 body.touch .hud-tl { left: calc(10px + env(safe-area-inset-left, 0px)); }
 body.touch .hud-tr { right: calc(10px + env(safe-area-inset-right, 0px)); }
 body.touch #prompt { top: 58%; font-size: .85rem; }
@@ -540,7 +542,10 @@ body.touch #spectate-bar { pointer-events: auto; }
 body.touch #scoreboard { pointer-events: auto; max-height: 80vh; overflow: auto; }
 body.touch .killfeed { max-width: 40vw; }
 body.touch .killfeed li { font-size: .72rem; padding: 3px 7px; }
-body.touch .killfeed li:nth-child(n+3) { display: none; }
+/* Nur der neueste Eintrag, damit der Killfeed nicht über den Springen-Knopf reicht */
+body.touch .killfeed li:nth-child(n+2) { display: none; }
+/* Sehr flache Handys (z. B. iPhone SE quer): kleinere Karte, damit der Killfeed über dem Springen-Knopf endet */
+@media (max-height: 340px) { body.touch #minimap { width: 84px; height: 84px; } }
 
 #rotate-hint { display: none; }
 @media (orientation: portrait) {
