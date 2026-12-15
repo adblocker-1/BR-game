@@ -106,6 +106,12 @@ export class Sfx {
     this.noise(0.12, 220, 0.8, 0.35, 'lowpass');
   }
 
+  // Doppelsprung: kurzer Luftstoß
+  airJump(volume = 1) {
+    this.noise(0.22, 900, 0.7, 0.22 * volume, 'bandpass');
+    this.tone(420, 0.16, 0.05 * volume, 'sine', 640);
+  }
+
   step(volume = 1) {
     this.noise(0.05, 700 + Math.random() * 300, 1.2, 0.06 * volume, 'bandpass');
   }

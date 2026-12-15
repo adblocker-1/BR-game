@@ -9,7 +9,7 @@ import { WEAPON_IDS, weaponIndex, weaponStats, clampRarity, BASE_WEAPONS, damage
 import { mulberry32, pick, pickWeighted, randRange } from '../../shared/rng.js';
 import {
   createWorld, stepPlayer, aimPivot, aimDirection, raycastWorld, rayCylinder,
-  hasLineOfSight, reachableLoot, bodyHeight, eyeHeight,
+  hasLineOfSight, reachableLoot, bodyHeight, eyeHeight, fallDamage,
 } from '../../shared/world.js';
 import { createDragonRoute, dragonAt, dragonYaw } from '../../shared/dragon.js';
 import { Zone } from './Zone.js';
@@ -113,6 +113,7 @@ export class Room {
     const p = {
       id, name, character, isBot, socketId: socketId || null, connected: !isBot,
       x: 0, y: 0, z: 0, vx: 0, vz: 0, vy: 0, onGround: false, gliding: false, moving: false, sprinting: false,
+      jumpHeld: false, airJumps: 0, fallTop: null, fallDrop: 0,
       yaw: 0, pitch: 0, hp: stats.hp, maxHp: stats.hp, armor: 0, alive: true, stats,
       slots: emptySlots(stats), active: 0, cooldown: 0, bloom: 0,
       queue: [], tokens: 3, lastSeq: -1, lastQueuedSeq: -1, lastInputAt: 0, prevKeys: 0,
@@ -468,7 +469,11 @@ export class Room {
       p.active = inp.w;
       p.bloom = 0;
     }
+    const airJumps = p.airJumps;
     stepPlayer(this.world, p, inp.k, inp.y, dt);
+    if (p.airJumps > airJumps) this.fx.push({ k: 'dj', s: p.id });
+    if (p.fallDrop > 0) this.applyFallDamage(p, p.fallDrop);
+    if (!p.alive) return;
     p.cooldown = Math.max(0, p.cooldown - dt);
     const held = p.slots[p.active];
     if (p.bloom) p.bloom = held ? decayBloom(weaponStats(held.w, held.r), p.bloom, dt) : 0;
@@ -661,6 +666,13 @@ export class Room {
     this.fx.push({ k: 'h', v: v.id, a: attacker ? attacker.id : 0, d: amount, hs: head ? 1 : 0 });
     if (v.brain && attacker) v.brain.onDamaged(attacker);
     if (v.hp <= 0) this.eliminate(v, attacker, weaponId);
+  }
+
+  // Harte Landung: Schaden geht am Schild vorbei (Gleiten landet immer sicher, siehe stepPlayer)
+  applyFallDamage(p, drop) {
+    if (this.finale || this.state !== 'playing') return;
+    const dmg = fallDamage(drop, p.stats);
+    if (dmg > 0) this.applyDamage(p, dmg, null, 'fall', false, 1);
   }
 
   eliminate(v, killer, cause) {
@@ -933,8 +945,8 @@ export class Room {
         x: r3(viewer.x), y: r3(viewer.y), z: r3(viewer.z), vx: r3(viewer.vx), vz: r3(viewer.vz), vy: r3(viewer.vy),
         g: viewer.onGround ? 1 : 0,
         gl: viewer.gliding ? 1 : 0,
-        // Ducken/Slide für den Abgleich der Vorhersage: [Taste gehalten, geduckt, rutscht, Slidezeit, Abklingzeit]
-        mv: [viewer.crouchHeld ? 1 : 0, viewer.crouching ? 1 : 0, viewer.sliding ? 1 : 0, r3(viewer.slideT || 0), r3(viewer.slideCd || 0), viewer.climbing ? 1 : 0],
+        // Für den Abgleich der Vorhersage: [Ducktaste gehalten, geduckt, rutscht, Slidezeit, Abklingzeit, klettert, Sprungtaste gehalten, Luftsprünge]
+        mv: [viewer.crouchHeld ? 1 : 0, viewer.crouching ? 1 : 0, viewer.sliding ? 1 : 0, r3(viewer.slideT || 0), r3(viewer.slideCd || 0), viewer.climbing ? 1 : 0, viewer.jumpHeld ? 1 : 0, viewer.airJumps || 0],
         rd: viewer.riding ? 1 : 0,
         sl: viewer.slots.map((sl) => (sl ? [WEAPON_IDS.indexOf(sl.w), sl.ammo, sl.r] : null)),
         ac: viewer.active,

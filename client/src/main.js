@@ -139,7 +139,7 @@ net.on('eliminated', (d) => {
   if (phase !== 'playing') return;
   myPlace = d.place;
   game.onEliminated();
-  const reason = d.by ? `Eliminiert von ${d.by}` : d.cause === 'zone' ? 'Die Zone hat dich erwischt' : 'Du hast die Partie verlassen';
+  const reason = d.by ? `Eliminiert von ${d.by}` : d.cause === 'zone' ? 'Die Zone hat dich erwischt' : d.cause === 'fall' ? 'Zu tief gefallen' : 'Du hast die Partie verlassen';
   hud.center(`Ausgeschieden – Platz ${d.place} von ${d.total}`, `${reason} · ${d.kills} Eliminierungen`, 6000);
 });
 

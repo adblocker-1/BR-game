@@ -140,6 +140,12 @@ export class BotBrain {
       if (this.strafeTimer <= 0) {
         this.strafeTimer = 0.8 + this.rand() * 1.6;
         this.strafeDir *= -1;
+        // Manchmal beim Richtungswechsel ausweichen: Sprung und Doppelsprung (Annahme: 20 %)
+        if (p.onGround && this.rand() < 0.2) this.hopT = 0.6;
+      }
+      if (this.hopT > 0) {
+        this.hopT -= dt;
+        if (this.hopT > 0.45 || (this.hopT > 0 && this.hopT < 0.3)) intent.keys |= KEY.JUMP;
       }
       intent.x = (hx / hd) * radial + (-hz / hd) * this.strafeDir * 0.8;
       intent.z = (hz / hd) * radial + (hx / hd) * this.strafeDir * 0.8;
@@ -220,7 +226,8 @@ export class BotBrain {
       this.unstickTimer -= dt;
       intent.x = Math.sin(this.unstickYaw);
       intent.z = Math.cos(this.unstickYaw);
-      intent.keys |= KEY.JUMP;
+      // Springen, kurz loslassen und in der Luft noch einmal drücken (Doppelsprung über höhere Hindernisse)
+      if (this.unstickTimer > 0.45 || this.unstickTimer < 0.32) intent.keys |= KEY.JUMP;
     }
   }
 

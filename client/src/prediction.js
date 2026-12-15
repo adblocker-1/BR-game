@@ -118,7 +118,8 @@ export class Predictor {
   }
 }
 
-// Ducken/Slide/Klettern und Drachenflug aus dem Snapshot übernehmen (mv = [Taste, geduckt, rutscht, Slidezeit, Abklingzeit, klettert])
+// Ducken/Slide/Klettern, Sprungzustand und Drachenflug aus dem Snapshot übernehmen
+// (mv = [Ducktaste, geduckt, rutscht, Slidezeit, Abklingzeit, klettert, Sprungtaste, Luftsprünge])
 function applyStance(L, me) {
   const mv = me.mv || [0, 0, 0, 0, 0];
   L.crouchHeld = mv[0] === 1;
@@ -127,5 +128,7 @@ function applyStance(L, me) {
   L.slideT = mv[3];
   L.slideCd = mv[4];
   L.climbing = mv[5] === 1;
+  L.jumpHeld = mv[6] === 1;
+  L.airJumps = mv[7] || 0;
   L.riding = me.rd === 1;
 }
