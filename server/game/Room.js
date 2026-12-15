@@ -21,6 +21,10 @@ const IDLE_AFTER = 0.3; // Sekunden ohne Eingabe -> Server simuliert Leerlauf (S
 const END_SCREEN_SECONDS = 12;
 const DISMOUNT_SPREAD = 7; // m: Absprungpunkte nebeneinander, damit niemand ineinander startet
 const HIT_RADIUS = 0.55;
+// Lag-Ausgleich: Treffer werden gegen die Positionen geprüft, die der Schütze beim Abdrücken sah
+// (Client zeigt Gegner um INTERP_DELAY plus Laufzeit verzögert). Höchstens so weit zurück:
+const MAX_REWIND = 0.4; // Sekunden
+const HISTORY_LEN = 16; // Positionsverlauf je Spieler (30 Hz => gut 0,5 s)
 // Sichtbarkeit in Snapshots (SEC-003)
 const VIS_NEAR = 22; // Meter: immer übertragen (verhindert Aufpoppen an Ecken)
 const VIS_FAR = 260; // Meter: darüber nie (Reichweite des Präzisionsgewehrs)
@@ -108,6 +112,7 @@ export class Room {
       slots: [{ w: 'blade', r: 0, ammo: 0 }, null, null], active: 0, cooldown: 0, bloom: 0,
       queue: [], tokens: 3, lastSeq: -1, lastQueuedSeq: -1, lastInputAt: 0, prevKeys: 0,
       kills: 0, damage: 0, place: 0, killedBy: null, zoneAcc: 0, brain: null,
+      hist: [], viewT: null,
     };
     this.players.set(id, p);
     return p;
@@ -385,6 +390,7 @@ export class Room {
 
     if (this.state !== 'playing') return;
 
+    this.recordHistory();
     this.zone.update(dt);
     const dps = this.zone.dps;
     for (const p of this.players.values()) {
@@ -426,6 +432,7 @@ export class Room {
 
   applyInput(p, inp, dt) {
     p.yaw = inp.y;
+    p.viewT = typeof inp.v === 'number' ? inp.v : null;
     p.pitch = inp.p;
     if (p.riding) {
       this.ride(p, inp);
@@ -506,16 +513,71 @@ export class Room {
     }
   }
 
+  // ---------- Lag-Ausgleich ----------
+
+  // Nach jedem Schritt: Position aller Lebenden mit Serverzeit merken (dieselbe Zeit wie im Snapshot)
+  recordHistory() {
+    for (const p of this.players.values()) {
+      if (!p.alive) continue;
+      const h = p.hist;
+      const e = h.length >= HISTORY_LEN ? h.shift() : {};
+      e.t = this.time;
+      e.x = p.x;
+      e.y = p.y;
+      e.z = p.z;
+      e.crouching = p.crouching;
+      e.gliding = p.gliding || !!p.riding;
+      h.push(e);
+    }
+  }
+
+  // Zeitpunkt, gegen den die Schüsse des Spielers geprüft werden (null = aktueller Stand).
+  // KI sieht immer den aktuellen Stand; Menschen ihre interpolierte Ansicht, begrenzt auf MAX_REWIND.
+  rewindTime(p) {
+    if (p.isBot || p.viewT === null) return null;
+    const t = Math.min(this.time, Math.max(this.time - MAX_REWIND, p.viewT));
+    return t >= this.time - 1e-6 ? null : t;
+  }
+
+  // Position eines Spielers zur Zeit t (zwischen zwei gemerkten Schritten interpoliert)
+  stateAt(q, t) {
+    const h = q.hist;
+    if (t === null || !h.length || t >= h[h.length - 1].t) return q;
+    if (t <= h[0].t) return h[0];
+    for (let i = h.length - 1; i > 0; i--) {
+      const a = h[i - 1];
+      if (a.t > t) continue;
+      const b = h[i];
+      const k = b.t > a.t ? (t - a.t) / (b.t - a.t) : 1;
+      return {
+        x: a.x + (b.x - a.x) * k,
+        y: a.y + (b.y - a.y) * k,
+        z: a.z + (b.z - a.z) * k,
+        crouching: k < 0.5 ? a.crouching : b.crouching,
+        gliding: k < 0.5 ? a.gliding : b.gliding,
+      };
+    }
+    return h[0];
+  }
+
   hitscan(p, piv, dx, dy, dz, W) {
     const worldT = raycastWorld(this.world, piv.x, piv.y, piv.z, dx, dy, dz, W.range);
     let best = worldT === Infinity ? W.range : worldT;
     let victim = null;
+    let victimY = 0;
+    let victimHeight = PLAYER_HEIGHT;
+    const rewind = this.rewindTime(p);
     for (const q of this.players.values()) {
       if (q === p || !q.alive || q.gliding) continue; // Absprungschutz: Gleitende sind nicht treffbar
-      const t = rayCylinder(piv.x, piv.y, piv.z, dx, dy, dz, q.x, q.z, HIT_RADIUS, q.y, q.y + bodyHeight(q));
+      const s = this.stateAt(q, rewind);
+      if (s.gliding) continue;
+      const height = bodyHeight(s);
+      const t = rayCylinder(piv.x, piv.y, piv.z, dx, dy, dz, s.x, s.z, HIT_RADIUS, s.y, s.y + height);
       if (t < best) {
         best = t;
         victim = q;
+        victimY = s.y;
+        victimHeight = height;
       }
     }
     const ex = piv.x + dx * best;
@@ -524,7 +586,7 @@ export class Room {
     this.fx.push({ k: 't', s: p.id, w: weaponIndex(W.id), r: W.rarity, b: [r2(ex), r2(ey), r2(ez)], h: victim ? 1 : worldT !== Infinity ? 2 : 0 });
     if (victim) {
       // Kopftreffer: oberer Teil der Figur (geduckt entsprechend tiefer)
-      const head = ey - victim.y >= HEADSHOT_HEIGHT * bodyHeight(victim) / PLAYER_HEIGHT;
+      const head = ey - victimY >= HEADSHOT_HEIGHT * victimHeight / PLAYER_HEIGHT;
       this.applyDamage(victim, damageAtDistance(W, best) * (head ? W.headshot : 1), p, W.id, head);
     }
   }
@@ -536,15 +598,17 @@ export class Room {
     const minDot = Math.cos(W.arc);
     let best = null;
     let bestD = Infinity;
+    const rewind = this.rewindTime(p);
     for (const q of this.players.values()) {
       if (q === p || !q.alive || q.gliding) continue;
-      const dx = q.x - p.x;
-      const dz = q.z - p.z;
-      if (Math.abs(q.y - p.y) > PLAYER_HEIGHT) continue;
+      const s = this.stateAt(q, rewind);
+      const dx = s.x - p.x;
+      const dz = s.z - p.z;
+      if (Math.abs(s.y - p.y) > PLAYER_HEIGHT) continue;
       const d = Math.hypot(dx, dz);
       if (d > W.range + 0.5) continue;
       if (d > 0.6 && (dx * fx + dz * fz) / d < minDot) continue;
-      if (!hasLineOfSight(this.world, p.x, p.y + 1.2, p.z, q.x, q.y + 1.2, q.z)) continue;
+      if (!hasLineOfSight(this.world, p.x, p.y + 1.2, p.z, s.x, s.y + 1.2, s.z)) continue;
       if (d < bestD) {
         bestD = d;
         best = q;

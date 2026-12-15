@@ -20,42 +20,21 @@ function makeGradient(tones) {
   return tex;
 }
 
+// Papierlook: drei helle, harte Stufen wie übereinandergeklebte Buntpapierlagen
 const TONES = {
-  anime: { hard: [0.28, 0.31, 0.36, 0.43, 0.65, 0.82, 0.94, 1.0], soft: [0.74, 0.74, 0.74, 0.8, 0.9, 1.0, 1.0, 1.0] },
-  // Papier: drei helle, harte Stufen wie übereinandergeklebte Buntpapierlagen
-  paper: { hard: [0.6, 0.6, 0.6, 0.78, 0.78, 1.0, 1.0, 1.0], soft: [0.86, 0.86, 0.86, 0.86, 1.0, 1.0, 1.0, 1.0] },
+  hard: [0.6, 0.6, 0.6, 0.78, 0.78, 1.0, 1.0, 1.0],
+  soft: [0.86, 0.86, 0.86, 0.86, 1.0, 1.0, 1.0, 1.0],
 };
-let toneTheme = 'anime';
 
 export function getGradientMap() {
-  if (!gradientMap) gradientMap = makeGradient(TONES[toneTheme].hard);
+  if (!gradientMap) gradientMap = makeGradient(TONES.hard);
   return gradientMap;
-}
-
-function writeTones(tex, tones) {
-  tones.forEach((t, i) => {
-    const v = Math.round(t * 255);
-    tex.image.data.set([v, v, v, 255], i * 4);
-  });
-  tex.needsUpdate = true;
-}
-
-// Schattierung und Umrisse aller Toon-Materialien auf einmal umstellen (geteilte Texturen und Farben)
-export function setToonTheme(name) {
-  toneTheme = TONES[name] ? name : 'anime';
-  writeTones(getGradientMap(), TONES[toneTheme].hard);
-  writeTones(getSoftGradientMap(), TONES[toneTheme].soft);
-  OUTLINE_COLOR.set(toneTheme === 'paper' ? '#3b2a1f' : '#24183a');
-  for (const [key, m] of outlineCache) {
-    m.uniforms.uThickness.value = Number(key) * (toneTheme === 'paper' ? 1.1 : 1);
-    m.uniforms.uColor.value.copy(OUTLINE_COLOR);
-  }
 }
 
 // Weicherer Verlauf für Haut: Schatten bleiben hell und freundlich (typisch für Anime-Gesichter)
 let softGradientMap = null;
 export function getSoftGradientMap() {
-  if (!softGradientMap) softGradientMap = makeGradient(TONES[toneTheme].soft);
+  if (!softGradientMap) softGradientMap = makeGradient(TONES.soft);
   return softGradientMap;
 }
 
@@ -101,7 +80,7 @@ export function toon(color, opts = {}) {
   return m;
 }
 
-export const OUTLINE_COLOR = new THREE.Color('#24183a');
+export const OUTLINE_COLOR = new THREE.Color('#3b2a1f');
 
 const outlineCache = new Map();
 
@@ -116,7 +95,7 @@ export function outlineShaderMaterial(thickness = 0.006) {
     fog: true,
     uniforms: THREE.UniformsUtils.merge([
       THREE.UniformsLib.fog,
-      { uThickness: { value: thickness * (toneTheme === 'paper' ? 1.1 : 1) }, uColor: { value: OUTLINE_COLOR } },
+      { uThickness: { value: thickness * 1.1 }, uColor: { value: OUTLINE_COLOR } },
     ]),
     vertexShader: `
       uniform float uThickness;

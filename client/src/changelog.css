@@ -1,0 +1,30 @@
+/* Neuigkeiten (Changelog) im Menü */
+#menu .studio-bar button[data-dialog="changelog"] {position:relative}
+#menu .studio-bar button.has-news::after {
+  content:''; position:absolute; top:-4px; right:-4px; width:10px; height:10px; border-radius:50%;
+  background:#ff6574; box-shadow:0 0 0 2px #101e3c;
+}
+#changelog .cl-entry h3 {display:flex;align-items:baseline;gap:10px;margin:0 0 4px;font-size:16px}
+#changelog .cl-entry time {font-size:13px;font-weight:600;opacity:.7}
+#changelog .cl-title {margin:0 0 10px;font-weight:700}
+#changelog ul {list-style:none;margin:0 0 14px;padding:0;display:grid;gap:8px;font-size:14px;line-height:1.4}
+#changelog li {display:grid;grid-template-columns:72px 1fr;align-items:start;gap:8px}
+#changelog .cl-tag {
+  font-size:11px;text-transform:uppercase;letter-spacing:.06em;text-align:center;
+  padding:3px 0;border-radius:3px;background:#ffffff22;
+}
+#changelog .cl-neu {background:#6cf8c733;color:#9dffdd}
+#changelog .cl-besser {background:#ffda7533;color:var(--sun)}
+#changelog .cl-fix {background:#ff657433;color:#ffb1b8}
+#changelog .cl-older summary {cursor:pointer;font-weight:700;margin:6px 0 12px}
+#changelog .cl-older .cl-entry {opacity:.85}
+
+/* Papier-Look */
+body.paper #menu .studio-bar button.has-news::after {background:var(--stamp);box-shadow:0 0 0 2px var(--paper-bg)}
+body.paper #changelog .cl-entry h3 {font-family:var(--type)}
+body.paper #changelog .cl-title {font-family:var(--serif);font-style:italic}
+body.paper #changelog .cl-tag {font-family:var(--type);background:none;border:1.5px solid currentColor}
+body.paper #changelog .cl-neu {color:#2e6b3a}
+body.paper #changelog .cl-besser {color:var(--ink-2)}
+body.paper #changelog .cl-fix {color:var(--stamp)}
+body.paper #changelog .cl-older summary {font-family:var(--type)}

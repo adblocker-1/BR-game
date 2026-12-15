@@ -1041,17 +1041,8 @@ export class CharacterModel {
 
   // Papierfigur: flach zur Kamera gedrückt, mit weißem Schnittrand hinter der ganzen Silhouette.
   // Die Pose bleibt erhalten – von der Seite sieht man das Profil, von hinten den Rücken.
-  paperFacing(on, cam) {
-    if (on !== this.paperOn) {
-      this.paperOn = on;
-      if (on && !this.backings) this.buildBackings();
-      for (const b of this.backings || []) b.visible = on;
-      if (!on) {
-        this.flat.matrix.identity();
-        this.flat.matrixWorldNeedsUpdate = true;
-      }
-    }
-    if (!on) return;
+  paperFacing(cam) {
+    if (!this.backings) this.buildBackings();
     const a = Math.atan2(cam.x - this.root.position.x, cam.z - this.root.position.z) - this.root.rotation.y;
     const sn = Math.sin(a), cs = Math.cos(a), k = 1 - PAPER_DEPTH;
     // M = I − (1 − Tiefe) · d dᵀ mit d = Blickrichtung im Figurenraum

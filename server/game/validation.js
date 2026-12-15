@@ -39,7 +39,8 @@ function finiteOr(v, fallback) {
   return typeof v === 'number' && Number.isFinite(v) ? v : fallback;
 }
 
-// Eingabepaket { s: seq, k: Tastenbits, y: yaw, p: pitch, w: Waffenslot }
+// Eingabepaket { s: seq, k: Tastenbits, y: yaw, p: pitch, w: Waffenslot, v: Ansichtszeit }
+// v = Serverzeit, zu der der Client die Gegner gerade darstellt (für den Lag-Ausgleich; der Raum begrenzt sie)
 export function sanitizeInput(raw) {
   if (!raw || typeof raw !== 'object') return null;
   const s = finiteOr(raw.s, NaN);
@@ -49,5 +50,6 @@ export function sanitizeInput(raw) {
   y = ((y % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
   const p = Math.max(-MAX_PITCH, Math.min(MAX_PITCH, finiteOr(raw.p, 0)));
   const w = Number.isInteger(raw.w) && raw.w >= 0 && raw.w <= 2 ? raw.w : -1;
-  return { s, k, y, p, w };
+  const v = typeof raw.v === 'number' && Number.isFinite(raw.v) && raw.v >= 0 ? raw.v : null;
+  return { s, k, y, p, w, v };
 }

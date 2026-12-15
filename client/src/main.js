@@ -2,6 +2,7 @@
 import './styles.css';
 import './showcase.css';
 import './paper.css';
+import './changelog.css';
 import { Net } from './net.js';
 import { Input } from './input.js';
 import { Sfx } from './audio.js';
@@ -10,6 +11,7 @@ import { Minimap } from './minimap.js';
 import { Hud, Menu, LobbyView, showScreen, renderResults, $ } from './ui.js';
 import { preloadTextures } from './assets.js';
 import { mountKeybindEditor, refreshKeyHints } from './keybinds.js';
+import { setupChangelog } from './changelog.js';
 
 const net = new Net();
 const canvas = $('game');
@@ -32,6 +34,7 @@ const menu = new Menu({
   onQuality: (name) => game.setQuality(name),
   quality: game.qualityName,
 });
+setupChangelog(document.querySelector('[data-dialog="changelog"]'), $('changelog'));
 const lobby = new LobbyView({
   onStartNow: () => net.startNow(),
   onLeave: () => backToMenu(),
@@ -209,17 +212,8 @@ $('slots').addEventListener('pointerdown', (e) => {
   e.preventDefault();
   input.slotRequest = [...slot.parentElement.children].indexOf(slot);
 });
-// Design: „Anime“ (Standard) oder Entwurf „Paperwork“; auch per ?design=paper
-const themeSelect = $('theme-input');
-function applyTheme(name) {
-  const theme = name === 'paper' ? 'paper' : 'anime';
-  document.body.classList.toggle('paper', theme === 'paper');
-  game.setTheme(theme);
-  themeSelect.value = theme;
-  localStorage.setItem('kumo.theme', theme);
-}
-applyTheme(new URLSearchParams(location.search).get('design') || localStorage.getItem('kumo.theme'));
-themeSelect.addEventListener('change', () => applyTheme(themeSelect.value));
+// Früher gab es eine Design-Auswahl; „Paperwork“ ist jetzt das einzige Design.
+localStorage.removeItem('kumo.theme');
 
 const touchSelect = $('touch-input');
 touchSelect.value = input.touchPref;

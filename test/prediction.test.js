@@ -123,3 +123,42 @@ test('Auf dem Drachen sagt der Client nichts voraus, nach dem Absprung wieder', 
   pr.predict(2, KEY.FWD, 0);
   assert.ok(pr.state.y < 89 && pr.state.gliding, 'gleitet');
 });
+
+test('Eigene Figur läuft bei 60+ Bildern pro Sekunde gleichmäßig (Überblendung zwischen Ticks)', () => {
+  const server = spawn();
+  const pr = new Predictor(world);
+  pr.reconcile(snap(server, 0));
+  for (const i of inputs.slice(0, 15)) pr.predict(i.s, i.k & ~KEY.JUMP, 0);
+  // 144 Hz Bildrate gegen 30 Hz Eingabe: Schritt pro Bild darf nicht zwischen 0 und vollem Tick springen
+  const frame = 1 / 144;
+  let acc = 0;
+  let seq = 15;
+  let last = pr.displayPosition({}, 0);
+  const steps = [];
+  for (let f = 0; f < 144; f++) {
+    acc += frame;
+    while (acc >= TICK_DT) {
+      acc -= TICK_DT;
+      pr.predict(++seq, KEY.FWD, 0);
+    }
+    const pos = pr.displayPosition({}, acc / TICK_DT);
+    steps.push(Math.hypot(pos.x - last.x, pos.z - last.z));
+    last = pos;
+  }
+  const mean = steps.reduce((a, b) => a + b, 0) / steps.length;
+  assert.ok(mean > 0.01, 'die Figur bewegt sich');
+  assert.ok(Math.min(...steps) > mean * 0.5 && Math.max(...steps) < mean * 1.5, 'gleichmäßige Schrittweite pro Bild');
+});
+
+test('Korrektur vom Server verschiebt auch die Überblendung (kein Sprung)', () => {
+  const server = spawn();
+  const pr = new Predictor(world);
+  pr.reconcile(snap(server, 0));
+  for (const i of inputs.slice(0, 10)) pr.predict(i.s, i.k, i.y);
+  for (const i of inputs.slice(0, 10)) stepPlayer(world, server, i.k, i.y, TICK_DT);
+  const before = pr.displayPosition({}, 0.4);
+  server.x += 1.2;
+  pr.reconcile(snap(server, 10));
+  const after = pr.displayPosition({}, 0.4);
+  assert.ok(Math.abs(after.x - before.x) < 1e-9 && Math.abs(after.z - before.z) < 1e-9);
+});
