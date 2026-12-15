@@ -1,0 +1,87 @@
+// Bewegungsvorhersage für die eigene Figur (ohne Three.js, damit in Node testbar).
+//
+// Ablauf je Eingabe-Tick (30 Hz, wie der Server):
+//   predict(): Eingabe sofort lokal mit derselben Physik (shared/world.js) anwenden und merken.
+// Bei jedem Snapshot:
+//   reconcile(): Serverzustand übernehmen, alle noch nicht bestätigten Eingaben erneut abspielen.
+//   Weicht das Ergebnis von der bisherigen Vorhersage ab, wird der Sprung nicht sofort
+//   gezeigt, sondern als Versatz (smooth) gespeichert und über decay() weich abgebaut.
+import { stepPlayer } from '../../shared/world.js';
+import { TICK_DT } from '../../shared/constants.js';
+
+export const MAX_PENDING = 120; // 4 s Eingaben; ältere gelten als verloren
+export const SNAP_DISTANCE = 5; // größere Korrekturen (Teleport, Respawn) sofort übernehmen
+export const SMOOTH_RATE = 12; // Abbau des Korrekturversatzes pro Sekunde (exponentiell)
+
+export class Predictor {
+  constructor(world) {
+    this.world = world;
+    this.reset();
+  }
+
+  reset() {
+    this.state = null;
+    this.pending = [];
+    this.smooth = { x: 0, y: 0, z: 0 };
+  }
+
+  get ready() {
+    return this.state !== null;
+  }
+
+  // Eine Eingabe lokal anwenden und für den späteren Abgleich merken
+  predict(seq, keys, yaw) {
+    if (!this.state) return;
+    stepPlayer(this.world, this.state, keys, yaw, TICK_DT);
+    this.pending.push({ s: seq, k: keys, y: yaw });
+    if (this.pending.length > MAX_PENDING) this.pending.shift();
+  }
+
+  // Serverzustand übernehmen. me: Snapshot der eigenen Figur (s = zuletzt verarbeitete Eingabe).
+  // replay = false (z. B. ausgeschieden): Serverposition ohne erneutes Abspielen übernehmen.
+  // Rückgabe: true, wenn das der erste Zustand war.
+  reconcile(me, replay = true) {
+    if (!this.state) {
+      this.state = { x: me.x, y: me.y, z: me.z, vx: me.vx, vz: me.vz, vy: me.vy, onGround: !!me.g, gliding: !!me.gl };
+      this.pending = this.pending.filter((p) => p.s > me.s);
+      return true;
+    }
+    const L = this.state;
+    const bx = L.x;
+    const by = L.y;
+    const bz = L.z;
+    L.x = me.x;
+    L.y = me.y;
+    L.z = me.z;
+    L.vx = me.vx;
+    L.vz = me.vz;
+    L.vy = me.vy;
+    L.onGround = !!me.g;
+    L.gliding = !!me.gl;
+    this.pending = this.pending.filter((p) => p.s > me.s);
+    if (replay) for (const p of this.pending) stepPlayer(this.world, L, p.k, p.y, TICK_DT);
+    const S = this.smooth;
+    S.x += bx - L.x;
+    S.y += by - L.y;
+    S.z += bz - L.z;
+    if (Math.hypot(S.x, S.y, S.z) > SNAP_DISTANCE) S.x = S.y = S.z = 0;
+    return false;
+  }
+
+  // Korrekturversatz weich abbauen (einmal pro Bild)
+  decay(dt) {
+    const k = Math.exp(-SMOOTH_RATE * dt);
+    this.smooth.x *= k;
+    this.smooth.y *= k;
+    this.smooth.z *= k;
+  }
+
+  // Dargestellte Position = Vorhersage + Restversatz
+  displayPosition(out) {
+    const L = this.state;
+    out.x = L.x + this.smooth.x;
+    out.y = L.y + this.smooth.y;
+    out.z = L.z + this.smooth.z;
+    return out;
+  }
+}

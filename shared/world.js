@@ -26,21 +26,8 @@ function clamp(v, a, b) {
   return v < a ? a : v > b ? b : v;
 }
 
-export function createWorld(seed) {
-  const rand = mulberry32(seed >>> 0);
-  const world = {
-    seed: seed >>> 0,
-    ox: rand() * 1000,
-    oz: rand() * 1000,
-    colliders: [],
-    decor: [],
-    lootSpots: [],
-    grid: new Map(),
-    _stamp: 0,
-    _query: [],
-  };
-  world.heightAt = (x, z) => terrainHeight(world, x, z);
-
+// Hilfsfunktionen zum Platzieren: Belegung (Kreise), trockener Boden, Kollider + Dekoration
+function createPlacer(world) {
   const occupied = [];
   const isFree = (x, z, r) => {
     if (Math.abs(x) > ARENA_HALF - r - 3 || Math.abs(z) > ARENA_HALF - r - 3) return false;
@@ -58,13 +45,11 @@ export function createWorld(seed) {
     world.heightAt(x, z), world.heightAt(x - r, z - r), world.heightAt(x + r, z - r),
     world.heightAt(x - r, z + r), world.heightAt(x + r, z + r),
   ) > WATER_LEVEL + 0.25;
-
   const minHeightAround = (x, z, hx, hz) => Math.min(
     world.heightAt(x, z),
     world.heightAt(x - hx, z - hz), world.heightAt(x + hx, z - hz),
     world.heightAt(x - hx, z + hz), world.heightAt(x + hx, z + hz),
   );
-
   const addBox = (x, z, hx, hz, h, extra) => {
     const y0 = minHeightAround(x, z, hx, hz) - 0.35;
     const c = { t: 'b', x, z, hx, hz, h: h + 0.35, y0 };
@@ -79,30 +64,35 @@ export function createWorld(seed) {
     if (extra) world.decor.push({ ...extra, x, z, r, h: c.h, y0 });
     return c;
   };
+  return { world, isFree, occupy, isDry, addBox, addCyl };
+}
 
-  // 1) Zentraler Platz mit Tor (Torii-ähnlicher Bogen, frei gestaltet)
-  {
-    const y0 = world.heightAt(0, 0);
-    world.decor.push({ type: 'gate', x: 0, z: 0, y0: y0 - 0.3 });
-    addCyl(-3.4, 0, 0.45, 6.5);
-    addCyl(3.4, 0, 0.45, 6.5);
-    occupy(0, 0, 7);
-    for (let i = 0; i < 4; i++) {
-      const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
-      const lx = Math.cos(a) * 11;
-      const lz = Math.sin(a) * 11;
-      addCyl(lx, lz, 0.4, 1.6, { type: 'lantern' });
-      occupy(lx, lz, 1.2);
-    }
-    world.lootSpots.push({ x: 0, z: 5, kind: 'center' }, { x: 0, z: -5, kind: 'center' }, { x: 7, z: 7, kind: 'center' });
+// count Objekte mit je bis zu attempts Versuchen platzieren; place() liefert true bei Erfolg
+function scatter(count, attempts, place) {
+  for (let i = 0; i < count; i++) {
+    for (let attempt = 0; attempt < attempts; attempt++) if (place()) break;
   }
+}
 
-  for (const site of DISTRICTS) {
-    occupy(site.x, site.z, 22);
-    addDistrict(world, site);
+// Zentraler Platz mit Tor (Torii-ähnlicher Bogen, frei gestaltet) und Laternen
+function placePlaza({ world, occupy, addCyl }) {
+  const y0 = world.heightAt(0, 0);
+  world.decor.push({ type: 'gate', x: 0, z: 0, y0: y0 - 0.3 });
+  addCyl(-3.4, 0, 0.45, 6.5);
+  addCyl(3.4, 0, 0.45, 6.5);
+  occupy(0, 0, 7);
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
+    const lx = Math.cos(a) * 11;
+    const lz = Math.sin(a) * 11;
+    addCyl(lx, lz, 0.4, 1.6, { type: 'lantern' });
+    occupy(lx, lz, 1.2);
   }
+  world.lootSpots.push({ x: 0, z: 5, kind: 'center' }, { x: 0, z: -5, kind: 'center' }, { x: 7, z: 7, kind: 'center' });
+}
 
-  // 2) Dörfer mit Häusern
+// Dörfer mit 3–5 Häusern auf drei Ringen um die Mitte
+function placeVillages({ world, isFree, occupy, isDry, addBox }, rand) {
   const villageCount = 19;
   const baseAngle = rand() * Math.PI * 2;
   for (let v = 0; v < villageCount; v++) {
@@ -110,110 +100,101 @@ export function createWorld(seed) {
     const dist = [68, 148, 240][v % 3] + randRange(rand, -17, 17);
     const vx = Math.cos(ang) * dist;
     const vz = Math.sin(ang) * dist;
-    const houses = randInt(rand, 3, 5);
-    for (let h = 0; h < houses; h++) {
-      for (let attempt = 0; attempt < 25; attempt++) {
-        const hx = randRange(rand, 3, 5);
-        const hz = randRange(rand, 3, 4.5);
-        const x = vx + randRange(rand, -18, 18);
-        const z = vz + randRange(rand, -18, 18);
-        const r = Math.hypot(hx, hz) + 2.5;
-        if (!isFree(x, z, r) || !isDry(x, z, Math.max(hx, hz) + 1)) continue;
-        occupy(x, z, r);
-        const height = randRange(rand, 4.5, 6.5);
-        addBox(x, z, hx, hz, height, {
-          type: 'house',
-          wall: pick(rand, WALL_COLORS),
-          roof: pick(rand, ROOF_COLORS),
-          door: randInt(rand, 0, 3),
-        });
-        world.lootSpots.push({ x: x + hx + 1.6, z, kind: 'house' });
-        world.lootSpots.push({ x: x - hx - 1.6, z: z + randRange(rand, -hz, hz) * 0.6, kind: 'house' });
-        if (rand() < 0.6) world.lootSpots.push({ x, z: z + hz + 1.6, kind: 'house' });
-        break;
-      }
-    }
-  }
-
-  // 3) Kistenstapel (überspringbar, Deckung)
-  for (let i = 0; i < 85; i++) {
-    for (let attempt = 0; attempt < 20; attempt++) {
-      const x = randRange(rand, -ARENA_HALF + 10, ARENA_HALF - 10);
-      const z = randRange(rand, -ARENA_HALF + 10, ARENA_HALF - 10);
-      if (!isFree(x, z, 3.5) || !isDry(x, z, 2)) continue;
-      occupy(x, z, 3.5);
-      const count = randInt(rand, 1, 4);
-      for (let k = 0; k < count; k++) {
-        const cx = x + (k % 2) * 1.45 - 0.7;
-        const cz = z + Math.floor(k / 2) * 1.45 - 0.7;
-        addBox(cx, cz, 0.65, 0.65, 1.3, { type: 'crate' });
-      }
-      world.lootSpots.push({ x: x + 2.4, z: z + 0.5, kind: 'crate' });
-      break;
-    }
-  }
-
-  // 4) Niedrige Steinmauern
-  for (let i = 0; i < 69; i++) {
-    for (let attempt = 0; attempt < 20; attempt++) {
-      const x = randRange(rand, -ARENA_HALF + 12, ARENA_HALF - 12);
-      const z = randRange(rand, -ARENA_HALF + 12, ARENA_HALF - 12);
-      const len = randRange(rand, 3, 6);
-      if (!isFree(x, z, len + 1) || !isDry(x, z, len)) continue;
-      occupy(x, z, len + 1);
-      const alongX = rand() < 0.5;
-      addBox(x, z, alongX ? len : 0.45, alongX ? 0.45 : len, 1.15, { type: 'wall' });
-      break;
-    }
-  }
-
-  // 5) Felsen
-  for (let i = 0; i < 124; i++) {
-    for (let attempt = 0; attempt < 20; attempt++) {
-      const x = randRange(rand, -ARENA_HALF + 6, ARENA_HALF - 6);
-      const z = randRange(rand, -ARENA_HALF + 6, ARENA_HALF - 6);
-      const r = randRange(rand, 1.0, 2.6);
-      if (!isFree(x, z, r + 1)) continue;
-      occupy(x, z, r + 1);
-      addCyl(x, z, r, randRange(rand, 1.6, 3.4), { type: 'rock', rot: rand() * Math.PI });
-      break;
-    }
-  }
-
-  // 6) Bäume (Kirschblüte und Kiefer)
-  for (let i = 0; i < 416; i++) {
-    for (let attempt = 0; attempt < 15; attempt++) {
-      const x = randRange(rand, -ARENA_HALF + 4, ARENA_HALF - 4);
-      const z = randRange(rand, -ARENA_HALF + 4, ARENA_HALF - 4);
-      if (!isFree(x, z, 2.2) || !isDry(x, z, 0.5)) continue;
-      occupy(x, z, 2.2);
-      addCyl(x, z, 0.45, 7, {
-        type: 'tree',
-        kind: rand() < 0.55 ? 'cherry' : 'pine',
-        scale: randRange(rand, 0.85, 1.25),
-        rot: rand() * Math.PI * 2,
+    scatter(randInt(rand, 3, 5), 25, () => {
+      const hx = randRange(rand, 3, 5);
+      const hz = randRange(rand, 3, 4.5);
+      const x = vx + randRange(rand, -18, 18);
+      const z = vz + randRange(rand, -18, 18);
+      const r = Math.hypot(hx, hz) + 2.5;
+      if (!isFree(x, z, r) || !isDry(x, z, Math.max(hx, hz) + 1)) return false;
+      occupy(x, z, r);
+      const height = randRange(rand, 4.5, 6.5);
+      addBox(x, z, hx, hz, height, {
+        type: 'house',
+        wall: pick(rand, WALL_COLORS),
+        roof: pick(rand, ROOF_COLORS),
+        door: randInt(rand, 0, 3),
       });
-      break;
-    }
+      world.lootSpots.push({ x: x + hx + 1.6, z, kind: 'house' });
+      world.lootSpots.push({ x: x - hx - 1.6, z: z + randRange(rand, -hz, hz) * 0.6, kind: 'house' });
+      if (rand() < 0.6) world.lootSpots.push({ x, z: z + hz + 1.6, kind: 'house' });
+      return true;
+    });
   }
+}
 
-  // 7) Zusätzliche Beutepunkte im offenen Gelände
+// Deckung und Natur: Kistenstapel, Steinmauern, Felsen, Bäume
+function placeCoverAndNature({ world, isFree, occupy, isDry, addBox, addCyl }, rand) {
+  // Kistenstapel (überspringbar, Deckung)
+  scatter(85, 20, () => {
+    const x = randRange(rand, -ARENA_HALF + 10, ARENA_HALF - 10);
+    const z = randRange(rand, -ARENA_HALF + 10, ARENA_HALF - 10);
+    if (!isFree(x, z, 3.5) || !isDry(x, z, 2)) return false;
+    occupy(x, z, 3.5);
+    const count = randInt(rand, 1, 4);
+    for (let k = 0; k < count; k++) {
+      const cx = x + (k % 2) * 1.45 - 0.7;
+      const cz = z + Math.floor(k / 2) * 1.45 - 0.7;
+      addBox(cx, cz, 0.65, 0.65, 1.3, { type: 'crate' });
+    }
+    world.lootSpots.push({ x: x + 2.4, z: z + 0.5, kind: 'crate' });
+    return true;
+  });
+  // Niedrige Steinmauern
+  scatter(69, 20, () => {
+    const x = randRange(rand, -ARENA_HALF + 12, ARENA_HALF - 12);
+    const z = randRange(rand, -ARENA_HALF + 12, ARENA_HALF - 12);
+    const len = randRange(rand, 3, 6);
+    if (!isFree(x, z, len + 1) || !isDry(x, z, len)) return false;
+    occupy(x, z, len + 1);
+    const alongX = rand() < 0.5;
+    addBox(x, z, alongX ? len : 0.45, alongX ? 0.45 : len, 1.15, { type: 'wall' });
+    return true;
+  });
+  // Felsen
+  scatter(124, 20, () => {
+    const x = randRange(rand, -ARENA_HALF + 6, ARENA_HALF - 6);
+    const z = randRange(rand, -ARENA_HALF + 6, ARENA_HALF - 6);
+    const r = randRange(rand, 1.0, 2.6);
+    if (!isFree(x, z, r + 1)) return false;
+    occupy(x, z, r + 1);
+    addCyl(x, z, r, randRange(rand, 1.6, 3.4), { type: 'rock', rot: rand() * Math.PI });
+    return true;
+  });
+  // Bäume (Kirschblüte und Kiefer)
+  scatter(416, 15, () => {
+    const x = randRange(rand, -ARENA_HALF + 4, ARENA_HALF - 4);
+    const z = randRange(rand, -ARENA_HALF + 4, ARENA_HALF - 4);
+    if (!isFree(x, z, 2.2) || !isDry(x, z, 0.5)) return false;
+    occupy(x, z, 2.2);
+    addCyl(x, z, 0.45, 7, {
+      type: 'tree',
+      kind: rand() < 0.55 ? 'cherry' : 'pine',
+      scale: randRange(rand, 0.85, 1.25),
+      rot: rand() * Math.PI * 2,
+    });
+    return true;
+  });
+}
+
+// Beutepunkte im offenen Gelände und Blumen/Grasbüschel ohne Kollision
+function placeOpenLootAndFlowers(world, rand) {
   for (let i = 0; i < 125; i++) {
     const x = randRange(rand, -ARENA_HALF + 8, ARENA_HALF - 8);
     const z = randRange(rand, -ARENA_HALF + 8, ARENA_HALF - 8);
     world.lootSpots.push({ x, z, kind: 'open' });
   }
-
-  // Dekoration ohne Kollision: Blumen/Grasbüschel
   for (let i = 0; i < 715; i++) {
     const x = randRange(rand, -ARENA_HALF + 2, ARENA_HALF - 2);
     const z = randRange(rand, -ARENA_HALF + 2, ARENA_HALF - 2);
     world.decor.push({ type: 'flower', x, z, y0: 0, color: rand() < 0.5 ? 0 : rand() < 0.5 ? 1 : 2, rot: rand() * 6.28 });
   }
   for (const d of world.decor) if (d.type === 'flower') d.y0 = world.heightAt(d.x, d.z);
+}
 
-  // Kleine Haine an Platz und Gebäuden. Separater Zufallsgenerator lässt
-  // die bestehenden Grundrisse und Beutepunkte eines Seeds unverändert.
+// Kleine Haine an Platz und Gebäuden. Separater Zufallsgenerator lässt
+// die bestehenden Grundrisse und Beutepunkte eines Seeds unverändert.
+function placeGroves({ world, isFree, occupy, isDry, addCyl }) {
   const grove = mulberry32(world.seed ^ 58431);
   const sapling = (x,z,scale) => {
     if (!isFree(x,z,2.1) || !isDry(x,z,0.6)) return;
@@ -230,6 +211,34 @@ export function createWorld(seed) {
     const a=grove()*Math.PI*2;
     sapling(d.x+Math.cos(a)*10,d.z+Math.sin(a)*10,0.77+grove()*0.46);
   }
+}
+
+// Deterministische Arena aus einem Startwert (Server und Client erzeugen dieselbe Welt)
+export function createWorld(seed) {
+  const rand = mulberry32(seed >>> 0);
+  const world = {
+    seed: seed >>> 0,
+    ox: rand() * 1000,
+    oz: rand() * 1000,
+    colliders: [],
+    decor: [],
+    lootSpots: [],
+    grid: new Map(),
+    _stamp: 0,
+    _query: [],
+  };
+  world.heightAt = (x, z) => terrainHeight(world, x, z);
+  const placer = createPlacer(world);
+
+  placePlaza(placer);
+  for (const site of DISTRICTS) {
+    placer.occupy(site.x, site.z, 22);
+    addDistrict(world, site);
+  }
+  placeVillages(placer, rand);
+  placeCoverAndNature(placer, rand);
+  placeOpenLootAndFlowers(world, rand);
+  placeGroves(placer);
   buildGrid(world);
 
   // Beutepunkte bereinigen: nicht in Hindernissen, innerhalb der Arena

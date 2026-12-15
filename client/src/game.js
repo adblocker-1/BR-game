@@ -1,12 +1,13 @@
 // Spielansicht: Three.js-Szene, Client-Vorhersage mit Server-Abgleich, Interpolation, Kamera, Effekte.
 import * as THREE from 'three';
-import { createWorld, groundHeight, reachableLoot, stepPlayer, aimPivot, aimDirection, raycastWorld } from '../../shared/world.js';
+import { createWorld, groundHeight, reachableLoot, aimPivot, aimDirection, raycastWorld } from '../../shared/world.js';
 import { TICK_DT, FLAG, WATER_LEVEL, PICKUP_RANGE, KEY, MAX_PITCH } from '../../shared/constants.js';
 import { WEAPONS, WEAPON_IDS, addBloom, decayBloom } from '../../shared/weapons.js';
 import { buildWorldMesh, buildSky } from './scene/worldMesh.js';
 import { CharacterModel } from './scene/characters.js';
 import { Effects, createZoneMesh, createLootMesh, disposeObject } from './scene/effects.js';
 import { createRenderPipeline, setupLights, QUALITY } from './scene/pipeline.js';
+import { Predictor } from './prediction.js';
 
 const sunOffset = new THREE.Vector3(-60,48,-50);
 const lightRight = new THREE.Vector3(0,1,0).cross(sunOffset).normalize();
@@ -24,6 +25,11 @@ function lerpAngle(a, b, t) {
 }
 
 export class Game {
+  // Vorhergesagter Zustand der eigenen Figur (null vor dem ersten Snapshot)
+  get local() {
+    return this.prediction?.state ?? null;
+  }
+
   constructor({ canvas, input, net, hud, sfx, minimap }) {
     this.canvas = canvas;
     this.input = input;
@@ -220,9 +226,7 @@ export class Game {
 
     this.snapshots = [];
     this.timeOffset = null;
-    this.local = null;
-    this.smooth = new THREE.Vector3();
-    this.pending = [];
+    this.prediction = new Predictor(this.world);
     this.seq = 0;
     this.inputAcc = 0;
     this.me = null;
@@ -338,30 +342,10 @@ export class Game {
       const countAmmo = (m) => m.sl.reduce((a, s) => a + (s ? s[1] : 0), 0);
       if (me.hp > prevMe.hp || me.ar > prevMe.ar || countAmmo(me) > countAmmo(prevMe) || me.sl.filter(Boolean).length > prevMe.sl.filter(Boolean).length) this.sfx.pickup();
     }
-    if (!this.local) {
-      this.local = { x: me.x, y: me.y, z: me.z, vx: me.vx, vz: me.vz, vy: me.vy, onGround: !!me.g, gliding: !!me.gl };
+    if (this.prediction.reconcile(me, this.myAlive)) {
       this.input.yaw = Math.atan2(me.x, me.z);
       this.input.pitch = -0.25;
-      return;
     }
-    const L = this.local;
-    const bx = L.x;
-    const by = L.y;
-    const bz = L.z;
-    L.x = me.x;
-    L.y = me.y;
-    L.z = me.z;
-    L.vx = me.vx;
-    L.vz = me.vz;
-    L.vy = me.vy;
-    L.onGround = !!me.g;
-    L.gliding = !!me.gl;
-    this.pending = this.pending.filter((p) => p.s > me.s);
-    if (this.myAlive) for (const p of this.pending) stepPlayer(this.world, L, p.k, p.y, TICK_DT);
-    this.smooth.x += bx - L.x;
-    this.smooth.y += by - L.y;
-    this.smooth.z += bz - L.z;
-    if (this.smooth.length() > 5) this.smooth.set(0, 0, 0);
   }
 
   handleFx(f) {
@@ -456,9 +440,7 @@ export class Game {
     const inp = { s: ++this.seq, k: keys, y: yaw, p: Math.max(-MAX_PITCH, Math.min(MAX_PITCH, this.input.pitch)), w };
     this.net.sendInput(inp);
     if (this.local && this.myAlive && !this.ended) {
-      stepPlayer(this.world, this.local, keys, yaw, TICK_DT);
-      this.pending.push({ s: inp.s, k: keys, y: yaw });
-      if (this.pending.length > 120) this.pending.shift();
+      this.prediction.predict(inp.s, keys, yaw);
       this.predictFire(keys);
     }
   }
@@ -520,7 +502,7 @@ export class Game {
       this.inputAcc -= TICK_DT;
       this.tickInput();
     }
-    this.smooth.multiplyScalar(Math.exp(-12 * dt));
+    this.prediction.decay(dt);
 
     this.updatePlayers(dt);
     this.updateCamera(dt);
@@ -568,7 +550,7 @@ export class Game {
       let grounded;
       let sprint;
       if (p.id === this.myId && this.local && this.myAlive) {
-        p.pos.set(this.local.x + this.smooth.x, this.local.y + this.smooth.y, this.local.z + this.smooth.z);
+        this.prediction.displayPosition(p.pos);
         p.yaw = this.input.yaw;
         p.pitch = this.input.pitch;
         gliding = this.local.gliding;
