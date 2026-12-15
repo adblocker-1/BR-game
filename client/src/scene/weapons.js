@@ -14,6 +14,7 @@ const gold = '#ffc273', midnight = '#202b45';
 const BARREL = {
   pistol: [0.02,-0.17,0.042], revolver: [0.045,-0.24,0.032], smg: [0.03,-0.36,0.028], shotgun: [0.03,-0.52,0.04],
   autoshotgun: [0.035,-0.45,0.044], rifle: [0.04,-0.6,0.028], lmg: [0.04,-0.66,0.036], dmr: [0.04,-0.66,0.026], sniper: [0.04,-0.85,0.028],
+  rocket: [0,-0.52,0.072],
 };
 
 function part(parts, geometry, color, x,y,z, rx=0, glow=false) {
@@ -131,6 +132,26 @@ export function createWeaponMesh(id, rarity = 0) {
       part(g, box(0.07, 0.14, 0.28), '#6e4a33', 0, -0.03, 0.3, -0.12);
       part(g, box(0.09, 0.03, 0.42), accent, 0, 0.088, -0.12);
       break;
+    case 'rocket': {
+      // Phönix-Panzerfaust: Rohr über der Schulter, Gefechtskopf vorn, Griffe und Klappvisier.
+      // Das Rohr ragt nach hinten über die Schulter hinaus (z > 0).
+      part(g, cyl(0.062, 1.05, 14), '#3a4a3c', 0, 0.02, -0.18, Math.PI / 2);
+      part(g, cyl(0.07, 0.07, 14), '#262b24', 0, 0.02, 0.33, Math.PI / 2); // hinterer Trichter
+      part(g, new THREE.CylinderGeometry(0.085, 0.07, 0.12, 14), '#262b24', 0, 0.02, 0.41, Math.PI / 2);
+      part(g, cyl(0.068, 0.05, 14), '#262b24', 0, 0.02, -0.7, Math.PI / 2); // Mündung
+      // Gefechtskopf: rote Spitze mit goldenem Ring
+      part(g, new THREE.CylinderGeometry(0.095, 0.06, 0.16, 14), '#b8382a', 0, 0.02, -0.8, -Math.PI / 2);
+      part(g, new THREE.ConeGeometry(0.095, 0.22, 14), '#d94a2b', 0, 0.02, -0.99, -Math.PI / 2);
+      part(g, cyl(0.098, 0.025, 14), gold, 0, 0.02, -0.865, Math.PI / 2);
+      // Griffe, Abzug und Schulterpolster
+      part(g, box(0.05, 0.15, 0.065), '#2a2b38', 0, -0.1, 0.0, 0.25);
+      part(g, box(0.045, 0.13, 0.06), '#2a2b38', 0, -0.09, -0.3, 0.1);
+      part(g, box(0.09, 0.05, 0.22), '#6e4a33', 0, -0.045, 0.16);
+      // Klappvisier und Seltenheitsstreifen
+      part(g, box(0.02, 0.05, 0.02), '#1c1e29', 0, 0.095, -0.38);
+      part(g, box(0.05, 0.018, 0.5), accent, 0, 0.082, -0.1);
+      break;
+    }
     default:
       part(g, box(0.08, 0.1, 0.3), '#555', 0, 0, 0);
   }
@@ -139,7 +160,7 @@ export function createWeaponMesh(id, rarity = 0) {
     const size = id==='pistol' || id==='revolver' ? 0.65 : 1;
     const glow = new THREE.Color(accent).multiplyScalar(2.2);
     for (const sign of [-1,1]) {
-      const x=sign*0.047;
+      const x=sign*(id==='rocket' ? 0.066 : 0.047);
       part(g,box(0.013,0.087*size,0.24*size),midnight,x,0.023,-0.063);
       part(g,box(0.014,0.01,0.225*size),gold,x,0.058*size,-0.064);
       part(g,new THREE.BoxGeometry(0.012,0.045*size,0.045*size),gold,x*1.12,0.021,-0.042,Math.PI/4);
@@ -154,8 +175,10 @@ export function createWeaponMesh(id, rarity = 0) {
     const [y,z,r]=BARREL[id]||[0.04,-0.3,0.03];
     for (let j=0;j<tier;j++) part(g,cyl(r,0.012,10),glow,0,y,z-0.045*j,Math.PI/2,true);
     if (tier===3) {
-      part(g,box(0.03,0.03,0.03),gold,0,0.12,-0.02);
-      part(g,new THREE.OctahedronGeometry(0.03),glow,0,0.155,-0.02,0,true);
+      // Panzerfaust: Kristall rechts am Rohr (oben läge er im Blickfeld des Visiers)
+      const [cx,cy,cz] = id==='rocket' ? [0.085,0.03,0.12] : [0,0.12,-0.02];
+      part(g,box(0.03,0.03,0.03),gold,cx,cy,cz);
+      part(g,new THREE.OctahedronGeometry(0.03),glow,cx+(id==='rocket'?0.03:0),cy+(id==='rocket'?0:0.035),cz,0,true);
     }
   }
   const group = new THREE.Group();

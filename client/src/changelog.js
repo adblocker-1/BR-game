@@ -6,6 +6,20 @@
 
 export const CHANGELOG = [
   {
+    version: '1.13.0',
+    date: '2026-12-15',
+    title: 'Legendäre Panzerfaust',
+    changes: [
+      { type: 'neu', text: 'Neue Waffe, nur in Legendär: die Phönix-Panzerfaust. Sie verschießt Raketen, die sichtbar fliegen, leicht absinken und beim Aufschlag explodieren. Die Explosion trifft alle im Umkreis von 5 m (in der Mitte 120 Schaden, am Rand weniger), Wände schützen.' },
+      { type: 'neu', text: 'Sehr selten: höchstens 2 (Kirschhof), 3 (Bergtal) bzw. 6 (Tokio) Panzerfäuste je Partie, am ehesten in Zentren und Türmen. 3 Raketen beim Fund, höchstens 6, Munitionskisten füllen keine Raketen nach.' },
+      { type: 'neu', text: 'Auch gegen Fahrzeuge: Ein Volltreffer zerstört ein Motorrad, ein Auto braucht zwei. Wer im Auto sitzt, ist durch die Karosserie geschützt, bis es explodiert.' },
+      { type: 'neu', text: 'Eigenes Modell mit Gefechtskopf, Klappvisier mit Marken für 50 und 100 m beim Zielen, Abschuss- und Explosionsgeräusch (räumlich wie alle Sounds), Rauchspur.' },
+      { type: 'neu', text: 'Kein Eigenbeschuss im Team. Wer zu nah an der eigenen Explosion steht, bekommt aber selbst die Hälfte ab.' },
+      { type: 'besser', text: 'Die KI nimmt die Panzerfaust auf und setzt sie auf mittlere Entfernung ein (zielt auf die Füße, hält bei Bewegung vor), aus der Nähe wechselt sie die Waffe.' },
+      { type: 'fix', text: 'Wer ohne Gegner durch eine Explosion oder einen Unfall ausscheidet, sieht jetzt den richtigen Grund statt „Du hast die Partie verlassen“.' },
+    ],
+  },
+  {
     version: '1.12.0',
     date: '2026-12-15',
     title: 'Lebendigere Karten',

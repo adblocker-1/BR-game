@@ -16,7 +16,7 @@ const MUSIC_FADE_IN = 2.5; // s
 const MUSIC_FADE_OUT = 1.2; // s
 
 // Hörweite der Schüsse anderer Figuren (m)
-export const SHOT_RANGE = { blade: 40, pistol: 90, revolver: 110, smg: 90, rifle: 120, dmr: 140, lmg: 130, shotgun: 100, autoshotgun: 100, sniper: 180 };
+export const SHOT_RANGE = { blade: 40, pistol: 90, revolver: 110, smg: 90, rifle: 120, dmr: 140, lmg: 130, shotgun: 100, autoshotgun: 100, sniper: 180, rocket: 160 };
 
 // Schussklang je Waffe:
 // crack = Knall (Rauschen über 3 kHz), body = [Filter von, Filter bis, Dauer, Pegel],
@@ -394,6 +394,10 @@ export class Sfx {
       this.swing(spot);
       return;
     }
+    if (weaponId === 'rocket') {
+      this.rocketLaunch(spot);
+      return;
+    }
     const G = GUNS[weaponId] || GUNS.pistol;
     const v = this.voice(spot, G.tail[0] + 0.2, 0.18);
     if (!v) return;
@@ -409,6 +413,20 @@ export class Sfx {
       this.layerNoise(out, t + G.mech, { dur: 0.04, f: 2600, q: 4, gain: 0.16 });
       this.layerNoise(out, t + G.mech + 0.11, { dur: 0.05, f: 1900, q: 4, gain: 0.2 });
     }
+  }
+
+  // Panzerfaust: dumpfer Ausstoß, Druckwelle nach hinten, dann das Fauchen des Treibsatzes, das sich entfernt
+  rocketLaunch(spot = 1) {
+    const v = this.voice(spot, 1.6, 0.22);
+    if (!v) return;
+    const { out, t } = v;
+    const p = vary(1, 0.05);
+    this.layerNoise(out, t, { dur: 0.05, type: 'highpass', f: 2400, gain: 0.4 });
+    this.layerTone(out, t, { f: 110 * p, f2: 38, dur: 0.32, gain: 0.7 });
+    this.layerNoise(out, t, { dur: 0.4, type: 'lowpass', f: 900 * p, f2: 120, q: 0.6, gain: 0.85, attack: 0.003, brown: true });
+    // Treibsatz: zischendes Rauschen, das heller wird und dann verklingt
+    this.layerNoise(out, t + 0.05, { dur: 1.2, f: 1800 * p, f2: 3600, q: 0.7, gain: 0.32, attack: 0.06 });
+    this.layerTone(out, t + 0.06, { f: 520 * p, f2: 260, dur: 1.0, gain: 0.04, type: 'sawtooth', lp: 1800 });
   }
 
   // Klinge: Luftzug mit hellem Schliff

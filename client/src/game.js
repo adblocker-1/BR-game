@@ -16,6 +16,8 @@ import { characterStats } from '../../shared/characters.js';
 import { VEHICLE_KINDS, ENTER_RANGE, vehicleStats, vehicleDistance, rayVehicle } from '../../shared/vehicles.js';
 import { VehicleModel } from './scene/vehicles.js';
 import { MateMarker } from './scene/mateMarker.js';
+import { RocketView } from './scene/rockets.js';
+import { dropAngle } from '../../shared/rocket.js';
 import { MATE_COLORS } from './ui.js';
 import { riverZ, CROSSING } from '../../shared/city.js';
 
@@ -41,7 +43,7 @@ function lerpAngle(a, b, t) {
 }
 
 // Bildschirmwackeln je Waffe beim eigenen Schuss
-const TRAUMA = { sniper: 0.4, dmr: 0.2, shotgun: 0.34, autoshotgun: 0.22, revolver: 0.2, rifle: 0.12, lmg: 0.1 };
+const TRAUMA = { sniper: 0.4, dmr: 0.2, shotgun: 0.34, autoshotgun: 0.22, revolver: 0.2, rifle: 0.12, lmg: 0.1, rocket: 0.5 };
 // Leuchtspur: Grundton je Waffe, Legendär golden, Episch violett
 function tracerColor(id, r) {
   if (r === 3) return '#ffd36b';
@@ -75,6 +77,7 @@ export class Game {
     this.hemi = lights.hemi;
     applyPaperScene(this);
     this.effects = new Effects(this.scene);
+    this.rockets = new RocketView(this.scene, this.effects);
     this.menu = null;
     this.joining = false;
     // Handys und Tablets starten auf „Niedrig“, solange nichts anderes gespeichert ist
@@ -392,6 +395,7 @@ export class Game {
     this.sfx.stopAmbience();
     this.vehicles = null;
     this.effects.clear();
+    this.rockets.clear();
     this.players = null;
     this.loot = null;
     this.worldGroup = null;
@@ -586,6 +590,10 @@ export class Game {
       }
       return;
     }
+    if (f.k === 'rl' || f.k === 'rx') {
+      this.handleRocketFx(f);
+      return;
+    }
     if (f.k === 'vd') {
       // Treffer auf eine Karosserie
       const at = this.tmpV.set(f.x, f.y, f.z);
@@ -650,6 +658,31 @@ export class Game {
         if (sp.z < 1) this.hud.damageNumber((sp.x * 0.5 + 0.5) * window.innerWidth, (-sp.y * 0.5 + 0.5) * window.innerHeight, f.d, !!f.hs);
       }
     }
+  }
+
+  // Panzerfaust: Rakete gestartet (rl) bzw. explodiert (rx)
+  handleRocketFx(f) {
+    if (f.k === 'rl') {
+      // Eigene Raketen sind schon beim Abdrücken gestartet, sie bekommen hier nur ihre ID
+      if (f.s === this.myId && this.rockets.confirm(f.s, f.i)) return;
+      const p = this.players.get(f.s);
+      const origin = new THREE.Vector3(f.x, f.y, f.z);
+      const muzzle = p && p.inView ? p.model.muzzleWorldPosition(new THREE.Vector3()) : null;
+      this.rockets.launch(f.i, f.s, origin, new THREE.Vector3(f.d[0], f.d[1], f.d[2]), weaponStats('rocket', 3).range, muzzle);
+      if (p && p.inView && f.s !== this.myId) {
+        this.effects.muzzle(muzzle);
+        p.model.recoil();
+      }
+      if (f.s !== this.myId) this.sfx.shotAt('rocket', f.x, f.z, 0.9);
+      return;
+    }
+    this.rockets.remove(f.i);
+    const at = new THREE.Vector3(f.x, f.y, f.z);
+    this.effects.explosion(at, 0.85);
+    const vol = this.volumeAt(f.x, f.z, 150);
+    this.sfx.explosion(this.sfx.spot(f.x, f.z, 200, 0.85, f.y));
+    this.trauma = Math.min(1, this.trauma + 0.7 * vol * vol);
+    if (vol > 0.7) this.input.vibrate(90);
   }
 
   // Teams: niedergeschlagen (dn), Wiederbeleben beginnt (rs) bzw. geschafft (rv)
@@ -894,6 +927,19 @@ export class Game {
     this.localBloom = addBloom(W, this.localBloom || 0);
     const piv = aimPivot(this.local, this.input.yaw);
     const dir = aimDirection(this.input.yaw, this.input.pitch);
+    if (W.rocket) {
+      // Rakete sofort zeigen; der Server bestätigt sie (rl) und meldet die Explosion (rx)
+      const vm = this.viewModel?.group.visible ? this.viewModel : null;
+      const from = me ? (vm ? vm.group.localToWorld(vm.muzzle.clone()) : me.model.muzzleWorldPosition(new THREE.Vector3())) : null;
+      this.rockets.launch(null, this.myId, new THREE.Vector3(piv.x, piv.y, piv.z), new THREE.Vector3(dir.x, dir.y, dir.z), W.range, from);
+      if (vm) this.vmKick = 1;
+      if (from) this.effects.muzzle(from);
+      me?.model.recoil();
+      this.sfx.shot(id);
+      this.trauma = Math.min(1, this.trauma + TRAUMA.rocket);
+      this.input.vibrate(40);
+      return;
+    }
     let t = raycastWorld(this.world, piv.x, piv.y, piv.z, dir.x, dir.y, dir.z, W.range);
     if (t === Infinity) t = W.range;
     // Leuchtspur endet an einer Karosserie (wie auf dem Server)
@@ -1450,12 +1496,27 @@ export class Game {
       hud?.classList.toggle('aiming', shown > 0.5);
       hud?.classList.toggle('scoped', shown > 0.5 && document.getElementById('scope')?.dataset.sight === 'scope');
     }
+    if (W?.aim?.sight === 'rocket' && shown > 0) this.updateRocketMarks();
     this.scopeState = { canScope, scoped: want };
     // Einmal pro Partie erklären, wie das Zielen geht
     if (canScope && !this.scopeHinted) {
       this.scopeHinted = true;
       this.hud.toast(this.input.touchMode ? 'Zielen: Knopf „Zielen“ antippen (weniger Streuung)' : `Zielen: ${this.input.binds.label('aim')} gedrückt halten (weniger Streuung)`);
     }
+  }
+
+  // Panzerfaust-Visier: Marken dort, wo die Rakete nach 50 bzw. 100 m ankommt (sie sinkt leicht ab)
+  updateRocketMarks() {
+    const half = Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2));
+    const h = window.innerHeight / 2;
+    const m50 = Math.round((Math.tan(dropAngle(50)) / half) * h);
+    const m100 = Math.round((Math.tan(dropAngle(100)) / half) * h);
+    const key = m50 * 10000 + m100;
+    if (key === this.rocketMarks) return;
+    this.rocketMarks = key;
+    const el = document.getElementById('scope');
+    el?.style.setProperty('--m50', `${m50}px`);
+    el?.style.setProperty('--m100', `${m100}px`);
   }
 
   // Waffe in der Ich-Sicht: hebt sich beim Zielen aus der Hüfte vor das Auge, Visierlinie in der Bildmitte.
@@ -1482,7 +1543,7 @@ export class Game {
     const e = THREE.MathUtils.smoothstep(this.scopeT, 0.25, 1);
     const back = vm.rear + 0.3;
     vm.group.position.set(
-      THREE.MathUtils.lerp(0.2, 0, e),
+      THREE.MathUtils.lerp(0.2, 0, e) - vm.side * e,
       THREE.MathUtils.lerp(-0.2, 0, e) - vm.line,
       -back - THREE.MathUtils.lerp(0.12, 0, e) + this.vmKick * 0.04,
     ).multiplyScalar(k);
@@ -1491,6 +1552,7 @@ export class Game {
   }
 
   updateWorldFx(dt) {
+    this.rockets.update(dt, this.world);
     this.effects.update(dt, this.camera.position, this.time);
     this.animateWorld(this.worldGroup);
     this.updateAmbienceSound(dt);
