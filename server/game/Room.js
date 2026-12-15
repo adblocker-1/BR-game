@@ -13,6 +13,7 @@ import {
 } from '../../shared/world.js';
 import { createDragonRoute, dragonAt, dragonYaw } from '../../shared/dragon.js';
 import { Zone } from './Zone.js';
+import { getMap } from '../../shared/maps.js';
 import { BotBrain } from './Bot.js';
 
 const MAX_QUEUE = 12;
@@ -45,6 +46,7 @@ export class Room {
    * @param {object} opts.db
    * @param {object} opts.log
    * @param {number} [opts.seed]
+   * @param {string} [opts.map] Karten-ID aus shared/maps.js (Standard: Bergtal)
    * @param {boolean} [opts.fillBots]
    */
   constructor(opts) {
@@ -58,6 +60,7 @@ export class Room {
     this.log = opts.log || console;
     this.fillBots = opts.fillBots !== false;
     this.seed = (opts.seed ?? Math.floor(Math.random() * 2 ** 31)) >>> 0;
+    this.map = getMap(opts.map);
     this.rand = mulberry32(this.seed ^ 0x5bd1e995);
 
     this.state = 'lobby';
@@ -192,6 +195,7 @@ export class Room {
       room: this.id,
       code: this.code,
       mode: this.mode,
+      map: this.map.id,
       state: this.state,
       countdown: Math.ceil(this.countdown),
       lobbyTimer: Math.ceil(Math.max(0, this.lobbyTimer)),
@@ -259,8 +263,8 @@ export class Room {
   }
 
   startMatch() {
-    this.world = createWorld(this.seed);
-    this.zone = new Zone(mulberry32(this.seed ^ 0x2545f491));
+    this.world = createWorld(this.seed, this.map.id);
+    this.zone = new Zone(mulberry32(this.seed ^ 0x2545f491), this.map.zone.phases, this.map.zone.move, this.map);
     this.time = 0;
     this.startedAt = new Date();
 
@@ -276,7 +280,9 @@ export class Room {
     }
 
     // Alle starten auf dem Drachen, der in gerader Linie über die Karte fliegt (Leertaste: abspringen)
-    this.dragon = createDragonRoute(mulberry32(this.seed ^ 0x6d2b79f5));
+    this.dragon = createDragonRoute(mulberry32(this.seed ^ 0x6d2b79f5), this.map.half, this.map.dragon?.offset);
+    // Schnelle Karten: alle starten mit einer Pistole im zweiten Feld
+    const startWeapon = this.map.fast?.startWeapon;
     const seat = dragonAt(this.dragon, 0);
     for (const p of this.players.values()) {
       p.x = seat.x;
@@ -288,6 +294,7 @@ export class Room {
       p.onGround = false;
       p.yaw = dragonYaw(this.dragon);
       p.lastInputAt = 0;
+      if (startWeapon && !p.slots[1]) p.slots[1] = { w: startWeapon, r: 0, ammo: BASE_WEAPONS[startWeapon].ammoPickup };
     }
 
     this.spawnLoot();
@@ -300,6 +307,7 @@ export class Room {
       if (!p.socketId) continue;
       this.transport.toSocket(p.socketId, 'matchStart', {
         seed: this.seed,
+        map: this.map.id,
         room: this.id,
         mode: this.mode,
         you: p.id,
@@ -317,12 +325,13 @@ export class Room {
   spawnLoot() {
     const chance = { district: 1, center: 1, tower: 1, shrine: 0.9, house: 0.85, crate: 0.8, well: 0.6, open: 0.45 };
     let weapons = 0;
+    const fast = this.map.fast;
     for (const spot of this.world.lootSpots) {
-      if (this.rand() > (chance[spot.kind] ?? 0.5)) continue;
+      if (this.rand() > (chance[spot.kind] ?? 0.5) * (fast?.lootChance ?? 1)) continue;
       const type = pickWeighted(this.rand, [['weapon', 42], ['ammo', 24], ['medkit', 18], ['armor', 16]]);
       if (type === 'weapon') {
         weapons++;
-        const rich = spot.kind === 'center' || spot.kind === 'tower';
+        const rich = spot.kind === 'center' || spot.kind === 'tower' || (fast?.richLoot && this.rand() < 0.5);
         this.addLoot({ t: 'weapon', ...this.randomWeapon(rich), x: spot.x, y: spot.y, z: spot.z }, false);
       } else {
         this.addLoot({ t: type, x: spot.x, y: spot.y, z: spot.z }, false);

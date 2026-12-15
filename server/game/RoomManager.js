@@ -2,7 +2,8 @@
 import { randomBytes } from 'node:crypto';
 import { TICK_DT, SINGLE_PLAYER_COUNT } from '../../shared/constants.js';
 import { Room } from './Room.js';
-import { sanitizeCharacter, sanitizeMode, sanitizeName, sanitizeRoomCode } from './validation.js';
+import { sanitizeCharacter, sanitizeMode, sanitizeName, sanitizeRoomCode, sanitizeMap } from './validation.js';
+import { getMap } from '../../shared/maps.js';
 import { sanitizeDeviceKey, hashDeviceKey } from '../security.js';
 
 export class RoomManager {
@@ -88,13 +89,17 @@ export class RoomManager {
     return null;
   }
 
-  createRoom(mode, code, ip = null) {
+  createRoom(mode, code, ip = null, mapId = undefined) {
     const id = `${mode === 'single' ? 'S' : 'M'}-${randomBytes(4).toString('hex')}`;
+    const map = getMap(mapId);
+    // Einzelspieler: so viele Teilnehmende, wie die Karte vorsieht; Mehrspieler: Servereinstellung, höchstens Kartengrenze
+    const single = map.id === 'bergtal' ? Math.max(this.config.maxPlayers, SINGLE_PLAYER_COUNT) : map.singlePlayers;
     const room = new Room({
       id,
       mode,
       code,
-      maxPlayers: mode === 'single' ? Math.max(this.config.maxPlayers, SINGLE_PLAYER_COUNT) : this.config.maxPlayers,
+      map: map.id,
+      maxPlayers: mode === 'single' ? single : Math.min(this.config.maxPlayers, map.maxPlayers),
       lobbyWait: this.config.lobbyWaitSeconds,
       transport: this.transport,
       db: this.db,
@@ -103,7 +108,7 @@ export class RoomManager {
     });
     room.creatorIp = ip;
     this.rooms.set(id, room);
-    this.log.info(`[Raum ${id}] erstellt (${mode}${code ? `, Code ${code}` : ''})`);
+    this.log.info(`[Raum ${id}] erstellt (${mode}, ${map.name}${code ? `, Code ${code}` : ''})`);
     return room;
   }
 
@@ -115,6 +120,7 @@ export class RoomManager {
     const mode = sanitizeMode(data.mode);
     const name = sanitizeName(data.name);
     const character = sanitizeCharacter(data.character);
+    const mapId = sanitizeMap(data.map);
     const code = mode === 'multi' ? sanitizeRoomCode(data.code) : null;
     if (mode === 'multi' && typeof data.code === 'string' && data.code.trim() !== '' && !code) {
       return { ok: false, error: 'Ungültiger Raumcode (4–8 Zeichen, Buchstaben A–Z und Ziffern).' };
@@ -134,7 +140,7 @@ export class RoomManager {
     if (mode === 'single') {
       const refused = this.canCreateRoom(ip);
       if (refused) return { ok: false, error: refused };
-      room = this.createRoom('single', null, ip);
+      room = this.createRoom('single', null, ip, mapId);
     } else if (code) {
       room = [...this.rooms.values()].find((r) => r.mode === 'multi' && r.code === code && r.state !== 'closed');
       if (room && !room.canJoin()) {
@@ -148,14 +154,15 @@ export class RoomManager {
       if (!room) {
         const refused = this.canCreateRoom(ip);
         if (refused) return { ok: false, error: refused };
-        room = this.createRoom('multi', code, ip);
+        room = this.createRoom('multi', code, ip, mapId);
       }
     } else {
-      room = [...this.rooms.values()].find((r) => r.mode === 'multi' && !r.code && r.canJoin());
+      // Öffentliches Matchmaking getrennt nach Karte
+      room = [...this.rooms.values()].find((r) => r.mode === 'multi' && !r.code && r.map.id === mapId && r.canJoin());
       if (!room) {
         const refused = this.canCreateRoom(ip);
         if (refused) return { ok: false, error: refused };
-        room = this.createRoom('multi', null, ip);
+        room = this.createRoom('multi', null, ip, mapId);
       }
     }
 
@@ -169,6 +176,7 @@ export class RoomManager {
       room: room.id,
       code: room.code,
       mode: room.mode,
+      map: room.map.id,
       playerId: player.id,
       name: player.name,
       character: player.character,

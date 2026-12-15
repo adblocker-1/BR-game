@@ -242,3 +242,14 @@ body.paper #rotate-hint svg { stroke: var(--stamp); }
   body.paper #menu { background: linear-gradient(transparent 50%, #f4ecd9cc 60%); }
   body.paper .roster, body.paper .launch { transform: none; }
 }
+/* Kartenwahl auf dem Startzettel: drei kleine Karteikarten */
+body.paper .stage { background-image: var(--map-img, url('/bergtal.png')); background-size: cover; background-position: center 26%; }
+body.paper .map-tagline { color: #fffdf6; font-family: var(--type); text-shadow: 0 1px 4px #000a; }
+body.paper #menu .map-list .map-card {
+  -webkit-mask: none; color: var(--ink); background: var(--paper-bg); border: 2px solid var(--ink); border-radius: 3px;
+  font-family: var(--serif); box-shadow: 2px 3px 0 #2a211840;
+}
+body.paper #menu .map-list .map-card small { font-family: var(--type); color: var(--ink-2); }
+body.paper #menu .map-list .map-card[aria-checked="true"] {
+  background: linear-gradient(transparent 12%, #ffd95ad9 12% 88%, transparent 88%), var(--paper-bg); transform: rotate(-1.5deg);
+}

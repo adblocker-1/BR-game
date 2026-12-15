@@ -242,7 +242,7 @@ export class Game {
     this.myId = data.you;
     this.mode = data.mode;
     this.roster = data.players;
-    this.world = createWorld(data.seed);
+    this.world = createWorld(data.seed, data.map);
     this.worldGroup = buildWorldMesh(this.world, this.quality);
     this.scene.add(this.worldGroup);
     this.zoneMesh = createZoneMesh();

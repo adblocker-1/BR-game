@@ -46,7 +46,7 @@ async function play(mode, values) {
   menu.setBusy(true);
   // Während des Beitritts den Hauptthread für die Serverantwort freihalten.
   game.joining = true;
-  const res = await net.join({ mode, name: values.name, character: values.character, code: values.code });
+  const res = await net.join({ mode, name: values.name, character: values.character, code: values.code, map: values.map });
   game.joining = false;
   menu.setBusy(false);
   if (phase !== 'joining') return;

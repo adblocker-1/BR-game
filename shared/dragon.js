@@ -13,20 +13,20 @@ const EXIT_TAIL = 220; // so weit fliegt der Drache nach dem Kartenrand noch sic
  * @returns {{x0:number,z0:number,dx:number,dz:number,y:number,speed:number,sStart:number,
  *            open:number,forced:number,end:number}} Zeiten in Sekunden seit Partiestart
  */
-export function createDragonRoute(rand) {
+export function createDragonRoute(rand, half = ARENA_HALF, routeOffset = ROUTE_OFFSET) {
   const angle = rand() * Math.PI * 2;
   const dx = Math.sin(angle);
   const dz = Math.cos(angle);
-  const offset = (rand() * 2 - 1) * ROUTE_OFFSET;
+  const offset = (rand() * 2 - 1) * routeOffset;
   const x0 = -dz * offset;
   const z0 = dx * offset;
-  // Ein- und Austritt der Geraden x0 + dx*s, z0 + dz*s aus dem Quadrat [-ARENA_HALF, ARENA_HALF]²
+  // Ein- und Austritt der Geraden x0 + dx*s, z0 + dz*s aus dem Quadrat [-half, half]²
   let enter = -Infinity;
   let exit = Infinity;
   for (const [p, d] of [[x0, dx], [z0, dz]]) {
     if (Math.abs(d) < 1e-9) continue;
-    const a = (-ARENA_HALF - p) / d;
-    const b = (ARENA_HALF - p) / d;
+    const a = (-half - p) / d;
+    const b = (half - p) / d;
     enter = Math.max(enter, Math.min(a, b));
     exit = Math.min(exit, Math.max(a, b));
   }
