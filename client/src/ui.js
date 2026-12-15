@@ -16,7 +16,10 @@ function fmtTime(s) {
   return `${m}:${String(r).padStart(2, '0')}`;
 }
 
-const CAUSE_TEXT = { zone: 'die Zone', fall: 'einen Sturz', disconnect: 'Verbindungsabbruch', leave: 'Verlassen' };
+const CAUSE_TEXT = {
+  zone: 'die Zone', fall: 'einen Sturz', disconnect: 'Verbindungsabbruch', leave: 'Verlassen',
+  car: 'Auto', moto: 'Motorrad', crash: 'einen Unfall', explosion: 'eine Explosion',
+};
 
 // Winkel relativ zur Kamera. Bei akutem Schaden zählt der aktuelle Ring.
 export function zoneGuide(z, pos, yaw, outside) {
@@ -121,6 +124,21 @@ export class Hud {
 
   setGliding(active) {
     this.root.classList.toggle('gliding', active);
+  }
+
+  // Fahrzeuganzeige am Steuer: null blendet sie aus, sonst { name, hp (0…1), kmh, hint }
+  setVehicle(info) {
+    const key = info ? `${info.name}|${Math.round(info.hp * 100)}|${info.kmh}|${info.hint}` : '';
+    if (this.cache.vehicle === key) return;
+    this.cache.vehicle = key;
+    this.root.classList.toggle('driving', !!info);
+    $('vehicle-panel').classList.toggle('hidden', !info);
+    if (!info) return;
+    $('vehicle-name').textContent = info.name;
+    $('vehicle-fill').style.width = `${Math.max(0, Math.min(100, info.hp * 100))}%`;
+    $('vehicle-fill').parentElement.classList.toggle('low', info.hp < 0.3);
+    $('vehicle-speed').textContent = `${info.kmh} km/h`;
+    $('vehicle-hint').innerHTML = info.hint;
   }
 
   setGlideTip(html) {
