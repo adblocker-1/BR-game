@@ -2,12 +2,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DISTRICTS } from '../shared/districts.js';
 import { createWorld, stepPlayer, reachableLoot, raycastWorld } from '../shared/world.js';
-import { KEY, TICK_DT, ZONE_PHASES, ARENA_HALF, ZONE_START_RADIUS } from '../shared/constants.js';
+import { KEY, TICK_DT, ZONE_PHASES, ZONE_MOVE, ARENA_HALF, ZONE_START_RADIUS } from '../shared/constants.js';
 
-test('Der Startring deckt die ganze Karte ab und die Zone schließt nach knapp zehn Minuten', () => {
+test('Der Startring deckt die ganze Karte ab, Phasen werden immer schneller, Schluss nach rund acht Minuten', () => {
   assert.ok(ZONE_START_RADIUS >= Math.SQRT2 * ARENA_HALF);
-  const duration = ZONE_PHASES.reduce((n, p) => n+p.wait+p.shrink,0);
-  assert.ok(duration > 560 && duration < 620, `Zonendauer ${duration} s`);
+  const duration = ZONE_PHASES.reduce((n, p) => n+p.wait+p.shrink,0) + ZONE_MOVE.time;
+  assert.ok(duration > 440 && duration < 540, `Zonendauer ${duration} s`);
+  for (let i = 1; i < ZONE_PHASES.length; i++) {
+    assert.ok(ZONE_PHASES[i].wait < ZONE_PHASES[i - 1].wait && ZONE_PHASES[i].shrink < ZONE_PHASES[i - 1].shrink);
+  }
 });
 
 for (const site of DISTRICTS) {

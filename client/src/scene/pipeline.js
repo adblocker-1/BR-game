@@ -9,6 +9,7 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { SMAAPass } from 'three/examples/jsm/postprocessing/SMAAPass.js';
+import { PaperShader } from './paper.js';
 
 export const QUALITY = {
   high: { label: 'Hoch', pixelRatio: 2, shadows: 2048, reflections: true, bloom: true, grass: 110000, lod: [24, 65], terrainStep: 1.75, lootRange: [145, 55], viewRange: 1 },
@@ -69,13 +70,14 @@ const GradeShader = {
 /**
  * Erstellt die Render-Pipeline. Bei niedriger Qualität wird direkt gerendert.
  */
-export function createRenderPipeline(renderer, scene, camera, qualityName) {
+export function createRenderPipeline(renderer, scene, camera, qualityName, theme = 'anime') {
   const q = getQuality(qualityName);
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, q.pixelRatio));
   renderer.shadowMap.enabled = q.shadows > 0;
   renderer.shadowMap.type = THREE.PCFShadowMap;
   let composer = null;
   let bloom = null;
+  let paper = null;
   if (q.bloom) {
     composer = new EffectComposer(renderer);
     composer.addPass(new RenderPass(scene, camera));
@@ -83,7 +85,11 @@ export function createRenderPipeline(renderer, scene, camera, qualityName) {
     const size = renderer.getSize(new THREE.Vector2());
     bloom = new UnrealBloomPass(new THREE.Vector2(size.x / 2, size.y / 2), 0.23, 0.46, 1.04);
     composer.addPass(bloom);
-    composer.addPass(new ShaderPass(GradeShader));
+    // Papier: eigene Farbkorrektur mit feiner Papierstruktur statt der Anime-Korrektur
+    if (theme === 'paper') {
+      paper = new ShaderPass(PaperShader);
+      composer.addPass(paper);
+    } else composer.addPass(new ShaderPass(GradeShader));
     composer.addPass(new OutputPass());
     if (qualityName === 'high') composer.addPass(new SMAAPass());
   }
@@ -95,8 +101,10 @@ export function createRenderPipeline(renderer, scene, camera, qualityName) {
         composer.setPixelRatio(renderer.getPixelRatio());
         composer.setSize(w, h);
       }
+      paper?.uniforms.uRes.value.set(w * renderer.getPixelRatio(), h * renderer.getPixelRatio());
     },
     render() {
+      if (paper) paper.uniforms.uTime.value = performance.now() / 1000;
       if (composer) composer.render();
       else renderer.render(scene, camera);
     },

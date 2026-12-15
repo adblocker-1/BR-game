@@ -3,13 +3,18 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { addOutline } from './toon.js';
-import { RARITY_COLORS, WEAPONS } from '../../../shared/weapons.js';
+import { RARITY_COLORS, weaponStats } from '../../../shared/weapons.js';
 
 const box = (w,h,d) => new RoundedBoxGeometry(w,h,d,1,Math.min(w,h,d)*0.16);
 const cyl = (r,h,s=12) => new THREE.CylinderGeometry(r,r,h,s);
 const enamel = new THREE.MeshStandardMaterial({vertexColors:true,metalness:0.22,roughness:0.38});
 const luminous = new THREE.MeshBasicMaterial({vertexColors:true,side:THREE.DoubleSide});
 const gold = '#ffc273', midnight = '#202b45';
+// Lauf je Waffe: [Höhe, Mitte der Leuchtringe, Ringradius]
+const BARREL = {
+  pistol: [0.02,-0.17,0.042], revolver: [0.045,-0.24,0.032], smg: [0.03,-0.36,0.028], shotgun: [0.03,-0.52,0.04],
+  autoshotgun: [0.035,-0.45,0.044], rifle: [0.04,-0.6,0.028], lmg: [0.04,-0.66,0.036], dmr: [0.04,-0.66,0.026], sniper: [0.04,-0.85,0.028],
+};
 
 function part(parts, geometry, color, x,y,z, rx=0, glow=false) {
   const geo=geometry.index ? geometry.toNonIndexed() : geometry;
@@ -52,9 +57,10 @@ function prism(parts) {
   parts[1].push(geo);
 }
 
-export function createWeaponMesh(id) {
+export function createWeaponMesh(id, rarity = 0) {
   const g = [[],[]];
-  const accent = RARITY_COLORS[WEAPONS[id]?.rarity ?? 0];
+  const tier = weaponStats(id, rarity).rarity;
+  const accent = RARITY_COLORS[tier];
   switch (id) {
     case 'blade':
       prism(g);
@@ -92,12 +98,45 @@ export function createWeaponMesh(id) {
       part(g, box(0.07, 0.14, 0.3), '#3b3350', 0, -0.02, 0.32, -0.15);
       part(g, box(0.095, 0.03, 0.5), accent, 0, 0.09, -0.1);
       break;
+    case 'revolver':
+      part(g, cyl(0.026, 0.26), '#2c2a36', 0, 0.045, -0.2, Math.PI / 2);
+      part(g, cyl(0.05, 0.09, 8), '#3d3b4c', 0, 0.03, -0.04, Math.PI / 2);
+      part(g, box(0.06, 0.08, 0.1), '#3d3b4c', 0, 0.035, 0.03);
+      part(g, box(0.055, 0.15, 0.07), '#7a4a32', 0, -0.07, 0.07, 0.35);
+      part(g, box(0.065, 0.025, 0.18), accent, 0, 0.08, -0.14);
+      break;
+    case 'autoshotgun':
+      part(g, cyl(0.038, 0.55), '#2f3040', 0, 0.035, -0.34, Math.PI / 2);
+      part(g, box(0.1, 0.13, 0.36), '#383a4e', 0, 0, -0.02);
+      part(g, cyl(0.065, 0.08, 14), '#20212b', 0, -0.12, -0.1, 0);
+      part(g, box(0.06, 0.12, 0.07), '#2a2b38', 0, -0.08, 0.13, 0.25);
+      part(g, box(0.07, 0.11, 0.2), '#383a4e', 0, -0.01, 0.3);
+      part(g, box(0.105, 0.03, 0.32), accent, 0, 0.08, -0.04);
+      break;
+    case 'lmg':
+      part(g, box(0.11, 0.15, 0.6), '#2e3445', 0, 0.02, -0.1);
+      part(g, cyl(0.03, 0.45), '#1b1f2a', 0, 0.04, -0.62, Math.PI / 2);
+      part(g, cyl(0.05, 0.2, 10), '#3a4152', 0, 0.04, -0.5, Math.PI / 2);
+      part(g, box(0.16, 0.14, 0.16), '#4a3b2a', 0.04, -0.09, -0.08);
+      part(g, box(0.012, 0.22, 0.012), '#1b1f2a', 0.03, -0.16, -0.72, 0.35);
+      part(g, box(0.012, 0.22, 0.012), '#1b1f2a', -0.03, -0.16, -0.72, 0.35);
+      part(g, box(0.08, 0.15, 0.25), '#2e3445', 0, -0.02, 0.3);
+      part(g, box(0.115, 0.03, 0.5), accent, 0, 0.105, -0.1);
+      break;
+    case 'dmr':
+      part(g, box(0.085, 0.12, 0.58), '#3a3346', 0, 0.02, -0.1);
+      part(g, cyl(0.02, 0.5), '#1d1a28', 0, 0.04, -0.62, Math.PI / 2);
+      part(g, cyl(0.032, 0.22), '#1d1a28', 0, 0.13, -0.1, Math.PI / 2);
+      part(g, box(0.05, 0.15, 0.08), '#1d1a28', 0, -0.11, -0.12, 0.15);
+      part(g, box(0.07, 0.14, 0.28), '#6e4a33', 0, -0.03, 0.3, -0.12);
+      part(g, box(0.09, 0.03, 0.42), accent, 0, 0.088, -0.12);
+      break;
     default:
       part(g, box(0.08, 0.1, 0.3), '#555', 0, 0, 0);
   }
   if(id!=='blade') {
     // Lackierte Flanken mit Sternmotiv und leuchtender Seltenheitsfarbe.
-    const size = id==='pistol' ? 0.65 : 1;
+    const size = id==='pistol' || id==='revolver' ? 0.65 : 1;
     const glow = new THREE.Color(accent).multiplyScalar(2.2);
     for (const sign of [-1,1]) {
       const x=sign*0.047;
@@ -109,7 +148,18 @@ export function createWeaponMesh(id) {
         x*1.17,0.014,-0.061-(0.045+0.022*j)*size,-0.36,true);
     }
   }
+  // Ab Episch: leuchtende Kerben am Lauf; Legendär zusätzlich goldene Zierringe.
+  if (id!=='blade' && tier>=2) {
+    const glow = new THREE.Color(accent).multiplyScalar(tier===3 ? 2.6 : 2);
+    const [y,z,r]=BARREL[id]||[0.04,-0.3,0.03];
+    for (let j=0;j<tier;j++) part(g,cyl(r,0.012,10),glow,0,y,z-0.045*j,Math.PI/2,true);
+    if (tier===3) {
+      part(g,box(0.03,0.03,0.03),gold,0,0.12,-0.02);
+      part(g,new THREE.OctahedronGeometry(0.03),glow,0,0.155,-0.02,0,true);
+    }
+  }
   const group = new THREE.Group();
+  group.userData.rarity = tier;
   g.forEach((list,i)=>{
     if (!list.length) return;
     const geometry=mergeGeometries(list);

@@ -13,8 +13,11 @@ import { mulberry32 } from '../../../shared/rng.js';
 import { HILL_START, HILL_FULL, HILL_BASE, HILL_VAR } from '../../../shared/world.js';
 
 // GLSL-Portierung von shared/world.js -> terrainHeight (für Gras und Wasser)
+const MAX_HILLS = 24;
 const TERRAIN_GLSL = `
   uniform vec2 uOff;
+  uniform vec4 uHills[${MAX_HILLS}];
+  uniform float uHillTop[${MAX_HILLS}];
   float terrainH(vec2 p) {
     float X = p.x + uOff.x;
     float Z = p.y + uOff.y;
@@ -30,11 +33,26 @@ const TERRAIN_GLSL = `
       hills *= smoothstep(0.,80.,edge);
     `).join('\n')}
     v += hills;
+    for (int i = 0; i < ${MAX_HILLS}; i++) {
+      vec4 k = uHills[i];
+      if (k.z <= 0.0) break;
+      float d = length(p - k.xy);
+      if (d < k.z) v += k.w * smoothstep(k.z, k.z * uHillTop[i], d);
+    }
     float f = ${(WATER_LEVEL - 0.05).toFixed(3)};
     if (v < f) v = f - 0.45 * (1.0 - exp((v - f) * 1.5));
     return v;
   }
 `;
+
+// Kuppen der Welt als Shader-Uniforms (gleiche Formel wie shared/world.js -> terrainHeight)
+function hillUniforms(world) {
+  const hills = (world.hills || []).slice(0, MAX_HILLS);
+  return {
+    uHills: { value: Array.from({ length: MAX_HILLS }, (_, i) => hills[i] ? new THREE.Vector4(hills[i].x, hills[i].z, hills[i].r, hills[i].h) : new THREE.Vector4(0, 0, 0, 0)) },
+    uHillTop: { value: Array.from({ length: MAX_HILLS }, (_, i) => hills[i]?.top ?? 0) },
+  };
+}
 
 // Fasst Geometrie je Material zusammen. Mit `tile` zusätzlich nach Kartenkacheln getrennt (Kantenlänge
 // in Metern), damit Three.js Kacheln außerhalb des Sichtfelds auslässt; `range` blendet Kacheln jenseits
@@ -253,6 +271,17 @@ export function buildWorldMesh(world, { grass = 60000, reflections = false, terr
         break;
       case 'cart':
         addCart(b, fine, d);
+        break;
+      case 'stall':
+        addStall(b, fine, d);
+        break;
+      case 'tent':
+        addTent(b, d);
+        break;
+      case 'hay':
+        b.add(new THREE.CylinderGeometry(d.r, d.r, d.h - 0.3, 14), mat(d.x, d.y0 + 0.3 + (d.h - 0.3) / 2, d.z), '#e3c068');
+        fine.add(new THREE.TorusGeometry(d.r * 0.98, 0.04, 4, 18), mat(d.x, d.y0 + 0.3 + (d.h - 0.3) * 0.65, d.z, Math.PI / 2), '#9c6b34');
+        fine.add(new THREE.TorusGeometry(d.r * 0.98, 0.04, 4, 18), mat(d.x, d.y0 + 0.3 + (d.h - 0.3) * 0.3, d.z, Math.PI / 2), '#9c6b34');
         break;
       default:
         break;
@@ -587,6 +616,36 @@ function addCart(b, fine, d) {
   fine.add(new THREE.SphereGeometry(1, 8, 6), mat(d.x + (alongX ? 0.35 : 0), y + 1.28, d.z + (alongX ? 0 : 0.35), 0, rot, 0, 0.55, 0.22, 0.38), '#efcf72');
 }
 
+// Marktstand: Theke (Kollision), vier Pfosten und ein gestreiftes Sonnendach
+function addStall(b, fine, d) {
+  const y = d.y0 + 0.35;
+  b.add(new THREE.BoxGeometry(d.hx * 2, d.h - 0.35, d.hz * 2), mat(d.x, y + (d.h - 0.35) / 2, d.z), WOOD);
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+    fine.add(new THREE.BoxGeometry(0.1, 2.5, 0.1), mat(d.x + sx * (d.hx - 0.08), y + 1.25, d.z + sz * (d.hz + 0.6)), DARK_WOOD);
+  }
+  // Dach als Streifen in zwei Farben, zur Gasse hin geneigt
+  const stripes = 5;
+  const along = d.hx > d.hz;
+  for (let i = 0; i < stripes; i++) {
+    const t = (i + 0.5) / stripes - 0.5;
+    const w = (along ? d.hx : d.hz) * 2 / stripes;
+    const color = i % 2 ? '#fff6e8' : d.color;
+    const ox = along ? t * d.hx * 2 : 0, oz = along ? 0 : t * d.hz * 2;
+    b.add(new THREE.BoxGeometry(along ? w : d.hx * 2 + 1.4, 0.06, along ? d.hz * 2 + 1.4 : w),
+      mat(d.x + ox, y + 2.5, d.z + oz, along ? 0.18 * (d.facing || 1) : 0, 0, along ? 0 : -0.18 * (d.facing || 1)), color);
+  }
+  fine.add(new THREE.BoxGeometry(0.5, 0.3, 0.4), mat(d.x - d.hx * 0.4, y + d.h - 0.2, d.z), '#e8623d');
+  fine.add(new THREE.SphereGeometry(0.18, 8, 6), mat(d.x + d.hx * 0.3, y + d.h - 0.18, d.z), '#f2c14e');
+}
+
+// Zelt: Satteldach aus Stoff über der Kollisionsbox
+function addTent(b, d) {
+  const along = d.hx > d.hz;
+  const L = (along ? d.hx : d.hz) * 2, W = (along ? d.hz : d.hx) * 2;
+  const geo = new THREE.CylinderGeometry(W * 0.62, W * 0.62, L, 3, 1);
+  b.add(geo, mat(d.x, d.y0 + 0.35 + W * 0.3, d.z, along ? 0 : Math.PI / 2, 0, along ? Math.PI / 2 : 0, 1, 1, 1), d.color);
+}
+
 // ---------- Gelände ----------
 
 const GRASS_TILE = 9; // Kantenlänge einer Texturkachel in Metern
@@ -697,7 +756,7 @@ function buildWater(world, reflections) {
       THREE.UniformsLib.fog,
       { tDiffuse: { value: null }, textureMatrix: { value: new THREE.Matrix4() },
         wake: { value: Array.from({length:6},()=>new THREE.Vector4(0,0,-10,0)) },
-        mirror: { value: 0 }, uTime: { value: 0 }, uOff: { value: new THREE.Vector2(world.ox, world.oz) } },
+        mirror: { value: 0 }, uTime: { value: 0 }, uOff: { value: new THREE.Vector2(world.ox, world.oz) }, ...hillUniforms(world) },
     ]),
     vertexShader: `
       varying vec4 projected;
@@ -866,6 +925,7 @@ function buildGrass(world, count, land) {
         uTime: { value: 0 },
         uCam: { value: new THREE.Vector3() },
         uOff: { value: new THREE.Vector2(world.ox, world.oz) },
+        ...hillUniforms(world),
         uArea: { value: AREA },
         uMaskSize: { value: size + 16 },
       },

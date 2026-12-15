@@ -1,6 +1,6 @@
 // Matchmaking, Raumverwaltung und feste Simulationsschleife.
 import { randomBytes } from 'node:crypto';
-import { TICK_DT } from '../../shared/constants.js';
+import { TICK_DT, SINGLE_PLAYER_COUNT } from '../../shared/constants.js';
 import { Room } from './Room.js';
 import { sanitizeCharacter, sanitizeMode, sanitizeName, sanitizeRoomCode } from './validation.js';
 import { sanitizeDeviceKey, hashDeviceKey } from '../security.js';
@@ -94,7 +94,7 @@ export class RoomManager {
       id,
       mode,
       code,
-      maxPlayers: this.config.maxPlayers,
+      maxPlayers: mode === 'single' ? Math.max(this.config.maxPlayers, SINGLE_PLAYER_COUNT) : this.config.maxPlayers,
       lobbyWait: this.config.lobbyWaitSeconds,
       transport: this.transport,
       db: this.db,

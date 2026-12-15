@@ -1,6 +1,6 @@
 // DOM-Oberfläche: Menüs, Lobby, HUD und Ergebnisanzeige.
 import { CHARACTERS, getCharacter } from '../../shared/characters.js';
-import { WEAPONS, WEAPON_IDS, RARITY_COLORS } from '../../shared/weapons.js';
+import { WEAPONS, WEAPON_IDS, RARITY_COLORS, RARITY_NAMES, weaponStats } from '../../shared/weapons.js';
 import { MAX_HP, MAX_ARMOR } from '../../shared/constants.js';
 
 const $ = (id) => document.getElementById(id);
@@ -72,9 +72,10 @@ export class Hud {
   setSlots(slots, active, predictedAmmo) {
     const parts = slots.map((s, i) => {
       if (!s) return `<div class="slot empty"><span class="key">${i + 1}</span><span class="name">leer</span><span class="ammo">–</span></div>`;
-      const W = WEAPONS[WEAPON_IDS[s[0]]];
+      const W = weaponStats(WEAPON_IDS[s[0]], s[2]);
       const ammo = W.type === 'melee' ? '∞' : i === active ? predictedAmmo : s[1];
-      return `<div class="slot ${i === active ? 'active' : ''}" style="border-color:${RARITY_COLORS[W.rarity]}"><span class="key">${i + 1}</span> <span class="name">${W.name}</span><span class="ammo">${ammo}</span></div>`;
+      const tier = W.type === 'melee' ? '' : `<span class="tier">${RARITY_NAMES[W.rarity]}</span>`;
+      return `<div class="slot r${W.rarity} ${i === active ? 'active' : ''}" style="--rc:${RARITY_COLORS[W.rarity]};border-color:${RARITY_COLORS[W.rarity]}"><span class="key">${i + 1}</span> <span class="name">${W.name}</span>${tier}<span class="ammo">${ammo}</span></div>`;
     });
     this.set('slots', parts.join(''));
   }
@@ -84,6 +85,7 @@ export class Hud {
     let text;
     if (z.st === 'wait') text = `Zone ${z.ph}/${z.n} · schrumpft in ${fmtTime(z.t)}`;
     else if (z.st === 'shrink') text = `⚠ Zone ${z.ph}/${z.n} schrumpft! ${fmtTime(z.t)}`;
+    else if (z.st === 'move') text = `⚠ Endzone wandert! ${fmtTime(z.t)}`;
     else text = '⚠ Zone geschlossen';
     this.set('zone-info', text);
   }
@@ -124,6 +126,12 @@ export class Hud {
     if (this.cache.glideTip === html) return;
     this.cache.glideTip = html;
     $('glide-tip').innerHTML = html;
+  }
+
+  setPromptColor(color) {
+    if (this.cache.promptColor === color) return;
+    this.cache.promptColor = color;
+    $('prompt').style.setProperty('--rc', color);
   }
 
   setPrompt(text) {
@@ -196,6 +204,7 @@ export class Hud {
   toggleScoreboard(show) {
     this.scoreboardVisible = show;
     $('scoreboard').classList.toggle('hidden', !show);
+    document.getElementById('t-board')?.classList.toggle('active', show);
   }
 
   renderScoreboard(rows, myId) {
@@ -206,7 +215,7 @@ export class Hud {
       .map((r) => `<tr class="${r.alive ? '' : 'dead'} ${r.id === myId ? 'me' : ''}"><td>${escapeHtml(r.name)}${r.bot ? ' <span class="muted">(KI)</span>' : ''}</td><td>${r.alive ? 'im Spiel' : 'raus'}</td><td>${r.kills}</td></tr>`)
       .join('')}</tbody></table>`;
     const alive = rows.filter((r) => r.alive).length;
-    const html = `<h2>Teilnehmer <span class="muted">${alive} von ${rows.length} im Spiel</span></h2><div class="score-cols">${columns.map(table).join('')}</div>`;
+    const html = `<h2>Teilnehmer <span class="muted">${alive} von ${rows.length} im Spiel</span><button class="score-close mob" aria-label="Übersicht schließen">×</button></h2><div class="score-cols">${columns.map(table).join('')}</div>`;
     $('scoreboard').classList.toggle('wide', columns.length > 1);
     this.set('scoreboard', html);
   }

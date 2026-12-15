@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { mesh, toon, canvasTexture } from './toon.js';
 import { HEX_GLSL } from './worldMesh.js';
 import { createWeaponMesh } from './weapons.js';
-import { RARITY_COLORS, WEAPONS } from '../../../shared/weapons.js';
+import { RARITY_COLORS, weaponStats } from '../../../shared/weapons.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
 
@@ -289,11 +289,11 @@ export function createLootMesh(item) {
   g.add(holder);
   let color = '#ffffff';
   if (item.t === 'weapon') {
-    const w = createWeaponMesh(item.w);
+    const w = createWeaponMesh(item.w, item.r);
     w.scale.setScalar(1.6);
     w.rotation.y = Math.PI / 2;
     holder.add(w);
-    color = RARITY_COLORS[WEAPONS[item.w]?.rarity ?? 0];
+    color = RARITY_COLORS[weaponStats(item.w, item.r).rarity];
   } else if (item.t === 'ammo') {
     holder.add(mesh(new THREE.BoxGeometry(0.45, 0.3, 0.32), '#e8b23a'));
     const band = mesh(new THREE.BoxGeometry(0.47, 0.08, 0.34), '#5b3d16', { outline: false });

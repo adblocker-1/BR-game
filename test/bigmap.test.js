@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {
   createWorld, stepPlayer, raycastWorld, raycastWorldBrute, pointInsideCollider, TERRAIN_SLOPE_LIMIT,
 } from '../shared/world.js';
-import { KEY, TICK_DT, ARENA_HALF, DEFAULT_MAX_PLAYERS, MAX_PLAYERS_LIMIT } from '../shared/constants.js';
+import { KEY, TICK_DT, ARENA_HALF, DEFAULT_MAX_PLAYERS, MAX_PLAYERS_LIMIT, SINGLE_PLAYER_COUNT } from '../shared/constants.js';
 import { BOT_NAMES, CHARACTERS } from '../shared/characters.js';
 import { Room } from '../server/game/Room.js';
 import { mulberry32 } from '../shared/rng.js';
@@ -85,16 +85,16 @@ test('Im Gleitflug landet man auf der Plattform eines Wachturms', () => {
   assert.ok(s.onGround && s.y < tower.y0 + 3, 'wieder am Boden');
 });
 
-test('Standard 24 Teilnehmende, bis 32 möglich, genug eindeutige KI-Namen', () => {
+test('Standard 24 Teilnehmende, bis 40 möglich (Einzelspieler), genug eindeutige KI-Namen', () => {
   assert.ok(DEFAULT_MAX_PLAYERS >= 24);
-  assert.ok(MAX_PLAYERS_LIMIT >= 32);
+  assert.ok(MAX_PLAYERS_LIMIT >= SINGLE_PLAYER_COUNT && SINGLE_PLAYER_COUNT >= 40);
   assert.ok(BOT_NAMES.length >= MAX_PLAYERS_LIMIT);
   assert.equal(new Set(BOT_NAMES).size, BOT_NAMES.length);
   const ids = new Set(CHARACTERS.map((c) => c.id));
   for (const n of BOT_NAMES) assert.ok(!ids.has(n.toLowerCase()));
 });
 
-for (const size of [24, 32]) {
+for (const size of [24, 40]) {
   test(`Komplette Partie mit ${size} Teilnehmenden endet mit genau einem Sieger`, () => {
     const sent = [];
     const transport = {

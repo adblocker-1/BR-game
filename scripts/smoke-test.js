@@ -106,7 +106,8 @@ async function main() {
   b.emit('startNow'); // Nicht-Host: wird ignoriert
   a.emit('startNow'); // Host startet
   const [[sa], [sb]] = await Promise.all([startA, startB]);
-  if (sa.seed === sb.seed && sa.humans === 2 && sa.players.length === total) ok(`Mehrspieler-Partie gestartet: gleiche Arena, 2 Menschen + ${total - 2} KI`);
+  const mTotal = sa.players.length;
+  if (sa.seed === sb.seed && sa.humans === 2 && sb.players.length === mTotal && mTotal >= 2) ok(`Mehrspieler-Partie gestartet: gleiche Arena, 2 Menschen + ${mTotal - 2} KI`);
   else fail('Mehrspieler-Start inkonsistent');
   const late = await connect();
   const rl = await join(late, { mode: 'multi', name: 'Spät', code });
@@ -119,7 +120,7 @@ async function main() {
   if (feed.cause === 'disconnect') ok(`Verbindungsabbruch sauber behandelt („${feed.victim}“ ausgeschieden)`);
   else fail('Kein Abbruch-Ereignis erhalten');
   const [st] = await waitFor(b, 'state', 3000);
-  if (st.r.length === total) ok(`Partie läuft nach dem Abbruch weiter (${st.a} von ${total} im Spiel)`);
+  if (st.r.length === mTotal) ok(`Partie läuft nach dem Abbruch weiter (${st.a} von ${mTotal} im Spiel)`);
   else fail('Partie nach dem Abbruch unvollständig');
   b.disconnect();
 

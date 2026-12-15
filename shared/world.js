@@ -6,14 +6,14 @@ import { DISTRICTS, addDistrict } from './districts.js';
 import { mulberry32, randRange, randInt, pick } from './rng.js';
 import {
   ARENA_HALF, PLAYER_RADIUS, PLAYER_HEIGHT, STEP_HEIGHT, KEY, WATER_LEVEL,
-  WALK_SPEED, SPRINT_SPEED, AIR_ACCELERATION, JUMP_SPEED, GRAVITY, GLIDE_FALL_SPEED, GLIDE_SPEED,
+  WALK_SPEED, SPRINT_SPEED, AIR_ACCELERATION, JUMP_SPEED, CLIMB_SPEED, GRAVITY, GLIDE_FALL_SPEED, GLIDE_SPEED,
   EYE_HEIGHT, SHOULDER_OFFSET, CROUCH_HEIGHT, CROUCH_EYE_HEIGHT, CROUCH_SPEED, SLIDE_MIN_SPEED,
   SLIDE_BOOST_SPEED, SLIDE_FRICTION, SLIDE_SLOPE_GRAVITY, SLIDE_END_SPEED, SLIDE_MAX_TIME, SLIDE_COOLDOWN, SLIDE_STEER,
 } from './constants.js';
 
 const CELL = 16;
 const GRID_OFFSET = 256;
-const MAX_TERRAIN = 15; // höchster Geländepunkt (Wellen + Hügel) für Strahltests
+const MAX_TERRAIN = 32; // höchster Geländepunkt (Wellen + Hügel + Kuppen) für Strahltests
 
 const WALL_COLORS = ['#fff4e0', '#f6e7d8', '#e8f1f2', '#fdebd3'];
 const ROOF_COLORS = ['#d94f5c', '#3a7ca5', '#5c946e', '#8a5cc2', '#e07a3f'];
@@ -34,8 +34,8 @@ const VILLAGE_RINGS = [0.2, 0.42, 0.64, 0.86];
 // Dörfer je Ring (34 insgesamt): außen mehr, damit der Abstand zwischen Dörfern ähnlich bleibt
 const VILLAGE_RING_COUNTS = [4, 7, 10, 13];
 const VILLAGE_EDGE = ARENA_HALF - 45;
-const CRATE_COUNT = 190;
-const WALL_COUNT = 155;
+const CRATE_COUNT = 260;
+const WALL_COUNT = 240;
 const ROCK_COUNT = 280;
 const TREE_COUNT = 940;
 const OPEN_LOOT_COUNT = 280;
@@ -44,6 +44,14 @@ const TOWER_COUNT = 12;
 const TOWER_DECK = 6.2; // Höhe der Turmplattform über dem Boden
 const SHRINE_COUNT = 28;
 const CART_COUNT = 48;
+export const HILL_COUNT = 16; // Kuppen mit flacher Spitze (Aussicht, Deckung hinter der Kante)
+const COVER_CLUSTER_COUNT = 70; // Deckungsnester im offenen Gelände (Mauerecken, Heuballen, Kisten)
+// Benannte Hotspots mit dichter Beute und viel Deckung
+const HOTSPOT_TYPES = [
+  { kind: 'fort', label: 'Burgruine' }, { kind: 'market', label: 'Markt' }, { kind: 'quarry', label: 'Steinbruch' },
+  { kind: 'camp', label: 'Lager' }, { kind: 'fort', label: 'Nordwacht' }, { kind: 'market', label: 'Basar' },
+  { kind: 'quarry', label: 'Mine' }, { kind: 'camp', label: 'Rastplatz' },
+];
 
 // Hilfsfunktionen zum Platzieren: Belegung (Kreise), trockener Boden, Kollider + Dekoration
 function createPlacer(world) {
@@ -160,7 +168,8 @@ function placeLandmarks({ world, isFree, occupy, isDry, addBox, addCyl }, rand) 
     if (Math.hypot(x, z) < 60 || !isFree(x, z, 5) || !isDry(x, z, 3)) return false;
     occupy(x, z, 5);
     const base = Math.min(world.heightAt(x - 2, z - 2), world.heightAt(x + 2, z - 2), world.heightAt(x - 2, z + 2), world.heightAt(x + 2, z + 2));
-    for (const [px, pz] of [[-1.8, -1.8], [1.8, -1.8], [-1.8, 1.8], [1.8, 1.8]]) addCyl(x + px, z + pz, 0.22, TOWER_DECK + 2.6);
+    // Turmbeine sind kletterbar bis zur Plattform
+    for (const [px, pz] of [[-1.8, -1.8], [1.8, -1.8], [-1.8, 1.8], [1.8, 1.8]]) addCyl(x + px, z + pz, 0.22, TOWER_DECK + 2.6).climbTop = base + TOWER_DECK + 0.3;
     // Plattform: man kann im Gleitflug darauf landen (Aussichtspunkt), darunter liegt Beute
     world.colliders.push({ t: 'b', x, z, hx: 2.3, hz: 2.3, h: 0.3, y0: base + TOWER_DECK, type: 'roof' });
     world.decor.push({ type: 'tower', x, z, y0: base, deck: TOWER_DECK, rot: rand() < 0.5 ? 0 : Math.PI / 2 });
@@ -278,6 +287,153 @@ function placeGroves({ world, isFree, occupy, isDry, addCyl }) {
   }
 }
 
+const EMPTY = [];
+
+// Kuppen: nicht im Zentrum, nicht an den großen Gebäuden; Hotspot-Burgen bekommen eine eigene Kuppe
+function createHills(world, sites) {
+  const rand = mulberry32(world.seed ^ 0x4111);
+  const hills = [];
+  const clear = (x, z, r) => Math.hypot(x, z) > r + 45
+    && DISTRICTS.every((d) => Math.hypot(x - d.x, z - d.z) > r + 45)
+    && sites.every((s) => s.kind === 'fort' || Math.hypot(x - s.x, z - s.z) > r + 30)
+    && hills.every((h) => Math.hypot(x - h.x, z - h.z) > r + h.r * 0.6);
+  for (const s of sites) if (s.kind === 'fort') hills.push({ x: s.x, z: s.z, r: 46, h: 8, top: 0.48 });
+  for (let i = 0, tries = 0; i < HILL_COUNT && tries < 400; tries++) {
+    const r = randRange(rand, 22, 42);
+    const x = randRange(rand, -ARENA_HALF + r, ARENA_HALF - r);
+    const z = randRange(rand, -ARENA_HALF + r, ARENA_HALF - r);
+    if (!clear(x, z, r)) continue;
+    hills.push({ x, z, r, h: randRange(rand, 5, Math.min(12, r * 0.3)), top: randRange(rand, 0.2, 0.4) });
+    i++;
+  }
+  return hills;
+}
+
+// Lage der Hotspots: auf einem Ring zwischen den großen Gebäuden verteilt
+function hotspotSites(world) {
+  const rand = mulberry32(world.seed ^ 0x51a7);
+  const sites = [];
+  const start = rand() * Math.PI * 2;
+  HOTSPOT_TYPES.forEach((t, i) => {
+    for (let tries = 0; tries < 40; tries++) {
+      const a = start + (i / HOTSPOT_TYPES.length) * Math.PI * 2 + randRange(rand, -0.25, 0.25);
+      const d = randRange(rand, 150, 340);
+      const x = clamp(Math.cos(a) * d, -ARENA_HALF + 50, ARENA_HALF - 50);
+      const z = clamp(Math.sin(a) * d, -ARENA_HALF + 50, ARENA_HALF - 50);
+      if (DISTRICTS.some((s) => Math.hypot(x - s.x, z - s.z) < 85)) continue;
+      if (sites.some((s) => Math.hypot(x - s.x, z - s.z) < 110)) continue;
+      sites.push({ ...t, x, z });
+      break;
+    }
+  });
+  return sites;
+}
+
+// Hotspot bauen: Burgruine (Mauerring mit Toren und Bergfried), Markt (Stände), Steinbruch (Felsen, Karren),
+// Lager (Sandsack-Ring, Heuballen, Zelte). Alles mit Deckung und dichter, besserer Beute.
+function placeHotspot(placer, site, rand) {
+  const { world, occupy, addBox, addCyl } = placer;
+  const { x, z } = site;
+  const loot = (dx, dz, kind = 'center') => world.lootSpots.push({ x: x + dx, z: z + dz, kind });
+  const rot = rand() < 0.5;
+  const P = (u, v) => (rot ? [v, u] : [u, v]);
+  const box = (u, v, hu, hv, h, extra) => {
+    const [px, pz] = P(u, v);
+    const [hx, hz] = rot ? [hv, hu] : [hu, hv];
+    return addBox(x + px, z + pz, hx, hz, h, extra);
+  };
+  if (site.kind === 'fort') {
+    occupy(x, z, 26);
+    // Mauerring 26 × 26 m mit einem Tor je Seite, Zinnen als niedrige Brüstung obendrauf
+    for (const s of [-1, 1]) {
+      for (const w of [-1, 1]) {
+        box(s * 13, w * 7.5, 0.6, 5.5, 3.4, { type: 'wall' });
+        box(w * 7.5, s * 13, 5.5, 0.6, 3.4, { type: 'wall' });
+      }
+      loot(s * 9, s * -9);
+      loot(s * 4, s * 9, 'tower');
+    }
+    // Bergfried in der Mitte: kletterbar, oben flach (Aussichtspunkt)
+    box(0, 0, 3.5, 3.5, 7.5, { type: 'house', wall: '#e8e0d0', roof: '#6c5a7a', door: 0 });
+    loot(0, 5.2);
+    for (const [u, v] of [[-8, 4], [8, -4], [4, 8]]) box(u, v, 0.65, 0.65, 1.3, { type: 'crate' });
+  } else if (site.kind === 'market') {
+    occupy(x, z, 20);
+    // zwei Reihen Marktstände, dazwischen eine Gasse
+    for (const row of [-1, 1]) {
+      for (let i = -2; i <= 2; i++) {
+        box(i * 5.5, row * 5, 1.9, 0.9, 1.05, { type: 'stall', color: STALL_COLORS[(i + 2 + (row > 0 ? 2 : 0)) % STALL_COLORS.length], facing: row, rotated: rot });
+        if (i % 2 === 0) loot(i * 5.5, row * 2.6, 'house');
+      }
+    }
+    for (const [u, v] of [[-14, 0], [14, 1.5]]) box(u, v, 0.65, 0.65, 1.3, { type: 'crate' });
+    const [cx, cz] = P(0, 11);
+    addBox(x + cx, z + cz, rot ? 0.8 : 1.3, rot ? 1.3 : 0.8, 1.25, { type: 'cart', alongX: !rot });
+  } else if (site.kind === 'quarry') {
+    occupy(x, z, 22);
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2 + rand() * 0.3;
+      const d = randRange(rand, 9, 17);
+      addCyl(x + Math.cos(a) * d, z + Math.sin(a) * d, randRange(rand, 1.8, 3.2), randRange(rand, 2.6, 4.8), { type: 'rock', rot: rand() * Math.PI });
+    }
+    for (const [u, v] of [[-4, -3], [3, 4], [5, -5]]) {
+      box(u, v, 0.65, 0.65, 1.3, { type: 'crate' });
+      box(u + 1.4, v, 0.65, 0.65, 1.3, { type: 'crate' });
+      loot(u + 0.7, v + 1.8, 'crate');
+    }
+    const [cx, cz] = P(-2, 6);
+    addBox(x + cx, z + cz, rot ? 0.8 : 1.3, rot ? 1.3 : 0.8, 1.25, { type: 'cart', alongX: !rot });
+    loot(0, 0);
+  } else {
+    occupy(x, z, 16);
+    // Ring aus Sandsackmauern mit Lücken, Heuballen und Zelten
+    for (let i = 0; i < 8; i++) {
+      if (i % 2) continue;
+      const a = (i / 8) * Math.PI * 2;
+      const along = Math.abs(Math.cos(a)) < 0.5;
+      addBox(x + Math.cos(a) * 11, z + Math.sin(a) * 11, along ? 3.2 : 0.55, along ? 0.55 : 3.2, 1.2, { type: 'wall' });
+    }
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * Math.PI * 2 + 0.6;
+      addCyl(x + Math.cos(a) * 6.5, z + Math.sin(a) * 6.5, 0.85, 1.25, { type: 'hay' });
+    }
+    for (const s of [-1, 1]) {
+      box(s * 4, -1, 1.6, 1.3, 2.1, { type: 'tent', color: s > 0 ? '#c8553d' : '#3f7cac', rotated: rot });
+      loot(s * 4, 1.8, 'house');
+    }
+    loot(0, 0);
+  }
+  world.hotspots.push({ x, z, label: site.label, kind: site.kind });
+}
+
+const STALL_COLORS = ['#d94f5c', '#f2b134', '#3a7ca5', '#5c946e', '#8a5cc2'];
+
+// Deckungsnester im offenen Gelände: L-förmige Mauerecken, Heuballen, Kistenpaare
+function placeCoverNests({ world, isFree, occupy, isDry, addBox, addCyl }, rand) {
+  scatter(COVER_CLUSTER_COUNT, 20, () => {
+    const x = randRange(rand, -ARENA_HALF + 20, ARENA_HALF - 20);
+    const z = randRange(rand, -ARENA_HALF + 20, ARENA_HALF - 20);
+    if (Math.hypot(x, z) < 30 || !isFree(x, z, 6) || !isDry(x, z, 4)) return false;
+    occupy(x, z, 6);
+    const v = randInt(rand, 0, 2);
+    const sx = rand() < 0.5 ? -1 : 1, sz = rand() < 0.5 ? -1 : 1;
+    if (v === 0) {
+      addBox(x, z + sz * 2.4, 3, 0.45, 1.35, { type: 'wall' });
+      addBox(x + sx * 2.6, z, 0.45, 2.4, 1.35, { type: 'wall' });
+    } else if (v === 1) {
+      addCyl(x - 1.1, z, 0.85, 1.25, { type: 'hay' });
+      addCyl(x + 1.1, z + 0.3, 0.85, 1.25, { type: 'hay' });
+      addCyl(x, z + sz * 1.9, 0.85, 1.25, { type: 'hay' });
+    } else {
+      addBox(x - 0.7, z, 0.65, 0.65, 1.3, { type: 'crate' });
+      addBox(x + 0.7, z, 0.65, 0.65, 1.3, { type: 'crate' });
+      addBox(x, z + sz * 2.2, 2.5, 0.45, 1.35, { type: 'wall' });
+    }
+    world.lootSpots.push({ x: x - sx * 1.5, z: z - sz * 1.5, kind: 'crate' });
+    return true;
+  });
+}
+
 // Deterministische Arena aus einem Startwert (Server und Client erzeugen dieselbe Welt)
 export function createWorld(seed) {
   const rand = mulberry32(seed >>> 0);
@@ -288,11 +444,15 @@ export function createWorld(seed) {
     colliders: [],
     decor: [],
     lootSpots: [],
+    hotspots: [],
+    hills: [],
     grid: new Map(),
     _stamp: 0,
     _query: [],
   };
   world.heightAt = (x, z) => terrainHeight(world, x, z);
+  const sites = hotspotSites(world);
+  world.hills = createHills(world, sites);
   const placer = createPlacer(world);
 
   placePlaza(placer);
@@ -300,8 +460,11 @@ export function createWorld(seed) {
     placer.occupy(site.x, site.z, 22);
     addDistrict(world, site);
   }
+  const hotRand = mulberry32(world.seed ^ 0x7e57);
+  for (const site of sites) placeHotspot(placer, site, hotRand);
   placeVillages(placer, rand);
   placeLandmarks(placer, rand);
+  placeCoverNests(placer, mulberry32(world.seed ^ 0xc0e5));
   placeCoverAndNature(placer, rand);
   placeOpenLootAndFlowers(world, rand);
   placeGroves(placer);
@@ -334,6 +497,13 @@ export function terrainHeight(world, x, z) {
     if (edge < 80) hills *= smoothstep(0, 80, edge);
   }
   v += hills;
+  // Einzelne Kuppen mit flacher Spitze (deterministisch aus dem Startwert, siehe createHills)
+  for (const k of world.hills || EMPTY) {
+    const dx = x - k.x, dz = z - k.z;
+    const d2 = dx * dx + dz * dz;
+    if (d2 >= k.r * k.r) continue;
+    v += k.h * smoothstep(k.r, k.r * k.top, Math.sqrt(d2));
+  }
   // Senken auslaufen lassen: unterhalb der Wasserlinie wird der Boden flach (Teiche bleiben knöcheltief)
   if (v < TERRAIN_FLOOR_START) v = TERRAIN_FLOOR_START - 0.45 * (1 - Math.exp((v - TERRAIN_FLOOR_START) * 1.5));
   return v;
@@ -473,6 +643,33 @@ export function resolveCollisions(world, s) {
   }
 }
 
+// Kletterbar: Gebäude, Mauern, Kisten, Karren, Turmplattform und -beine; nicht Bäume, Felsen, Laternen
+// und nicht die Innenwände und Möbel der großen Gebäude (dort gibt es eine Decke).
+const NO_CLIMB = new Set(['inner', 'desk', 'shelf']);
+function climbable(c) {
+  if (c.t === 'c') return c.climbTop !== undefined;
+  return !NO_CLIMB.has(c.type);
+}
+
+// Wand vor der Figur, an der sie hochklettern kann (berührt nach der Kollisionsauflösung)
+function climbWall(world, s) {
+  const R = PLAYER_RADIUS + 0.06;
+  let best = null;
+  for (const c of collidersNear(world, s.x, s.z, R)) {
+    if (!climbable(c)) continue;
+    const top = c.climbTop ?? c.y0 + c.h;
+    if (top - s.y <= STEP_HEIGHT || s.y + bodyHeight(s) <= c.y0) continue;
+    let touching;
+    if (c.t === 'b') {
+      const dx = s.x - clamp(s.x, c.x - c.hx, c.x + c.hx);
+      const dz = s.z - clamp(s.z, c.z - c.hz, c.z + c.hz);
+      touching = dx * dx + dz * dz <= R * R;
+    } else touching = Math.hypot(s.x - c.x, s.z - c.z) <= c.r + R;
+    if (touching && (!best || top > best.top)) best = { c, top };
+  }
+  return best;
+}
+
 export function groundHeight(world, x, z, y) {
   let g = world.heightAt(x, z);
   const m = 0.25;
@@ -563,6 +760,14 @@ export function stepPlayer(world, s, keys, yaw, dt) {
     // Shift beim Gleiten: schneller sinken (Sturzflug)
     const maxFall = (keys & KEY.SPRINT) ? GLIDE_FALL_SPEED * 2.6 : GLIDE_FALL_SPEED;
     s.vy = Math.max(s.vy - GRAVITY * 0.5 * dt, -maxFall);
+  } else if (s.climbing) {
+    // Klettern: gleichmäßig nach oben, solange vorwärts gedrückt wird; Springen stößt sich ab
+    if (keys & KEY.JUMP) {
+      s.climbing = false;
+      s.vy = JUMP_SPEED * 0.7;
+      s.vx = Math.sin(yaw) * 4;
+      s.vz = Math.cos(yaw) * 4;
+    } else s.vy = f > 0 ? CLIMB_SPEED : Math.max(s.vy - GRAVITY * dt, -45);
   } else {
     // Springen: aus dem Slide mit vollem Schwung, geduckt nur, wenn über einem Platz ist
     if ((keys & KEY.JUMP) && s.onGround && (!s.crouching || s.sliding || canStand(world, s))) {
@@ -576,10 +781,12 @@ export function stepPlayer(world, s, keys, yaw, dt) {
   s.y += s.vy * dt;
 
   // Unter dem Dach bleibt ein Sprung im Raum, auch von einem Regal aus.
+  // Beim Klettern zählt nur die eigentliche Dachfläche (außen an der Wand geht es am Dachrand vorbei).
   if (s.vy > 0) {
+    const reach = s.climbing ? 0 : PLAYER_RADIUS;
     for (const c of collidersNear(world, s.x, s.z, PLAYER_RADIUS)) {
       if (c.type !== 'roof' || prevY + bodyHeight(s) > c.y0) continue;
-      if (Math.abs(s.x-c.x) > c.hx+PLAYER_RADIUS || Math.abs(s.z-c.z) > c.hz+PLAYER_RADIUS) continue;
+      if (Math.abs(s.x-c.x) > c.hx+reach || Math.abs(s.z-c.z) > c.hz+reach) continue;
       if (s.y + bodyHeight(s) > c.y0) {
         s.y = c.y0 - bodyHeight(s);
         s.vy = 0;
@@ -598,6 +805,29 @@ export function stepPlayer(world, s, keys, yaw, dt) {
     const inward = Math.min(0, s.vx * nx + s.vz * nz) / normalSq;
     s.vx -= inward * nx;
     s.vz -= inward * nz;
+  }
+  // Klettern beginnt bzw. läuft weiter, wenn man vorwärts gegen eine kletterbare Wand drückt.
+  // Oben angekommen trägt der restliche Schwung über die Kante.
+  const wall = !s.gliding && !s.crouching && f > 0 && !(keys & KEY.JUMP) ? climbWall(world, s) : null;
+  // Beginnen nur, wenn man frontal gegen die Wand läuft (nicht beim seitlichen Entlangstreifen)
+  const facing = normalSq > 1e-10 && (nx * -sin + nz * -cos) / Math.sqrt(normalSq) < -0.55;
+  if (wall && (s.climbing || facing)) {
+    s.climbing = true;
+    s.onGround = false;
+    if (s.vy < CLIMB_SPEED) s.vy = CLIMB_SPEED;
+    // an der Wand halten (kein Wegdriften), Vorwärtsdruck bleibt für das Übersteigen
+    s.vx = -sin * f * 2;
+    s.vz = -cos * f * 2;
+    return s;
+  }
+  if (s.climbing && !wall) {
+    s.climbing = false;
+    if (f > 0) {
+      // Kante erreicht: kleiner Schub nach oben und vorn auf das Dach
+      s.vy = Math.max(s.vy, 3.2);
+      s.vx = -sin * 3;
+      s.vz = -cos * 3;
+    }
   }
   const g = groundHeight(world, s.x, s.z, Math.max(prevY, s.y));
   if (s.y <= g) {

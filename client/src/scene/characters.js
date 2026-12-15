@@ -6,7 +6,7 @@ import { followSlope, footPose } from './stance.js';
 import { uniform, sleeves, cargo, headwear, makeHand } from './wardrobe.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { mesh, addOutline, toon, getSoftGradientMap, canvasTexture, lighten, darken } from './toon.js';
+import { mesh, addOutline, toon, getSoftGradientMap, canvasTexture, lighten, darken, paperBackingMaterial } from './toon.js';
 import { createWeaponMesh } from './weapons.js';
 import { getCharacter } from '../../../shared/characters.js';
 import { WEAPON_IDS } from '../../../shared/weapons.js';
@@ -14,6 +14,7 @@ import { WEAPON_IDS } from '../../../shared/weapons.js';
 const HEAD_R = 0.128;
 const RIM = 0.28;
 const LINE = 0.0032; // Umrissstärke der Figuren
+const PAPER_DEPTH = 0.12; // Dicke der Papierfigur relativ zur echten Tiefe
 const HEAD_SCALE = 0.905; // schlanke Silhouette mit rund acht Kopfhöhen
 
 // ---------- Kopf ----------
@@ -663,7 +664,11 @@ export class CharacterModel {
 
     this.root = new THREE.Group();
     this.body = new THREE.Group();
-    this.root.add(this.body);
+    // Zwischenebene für den Papierlook: drückt die Figur entlang der Blickrichtung flach (Pappfigur)
+    this.flat = new THREE.Group();
+    this.flat.matrixAutoUpdate = false;
+    this.root.add(this.flat);
+    this.flat.add(this.body);
     this.body.scale.setScalar(fem ? 0.965 : 1.0);
     this.sway = [];
     this.turn = 0;
@@ -960,15 +965,18 @@ export class CharacterModel {
     headwear(this);
   }
 
-  setWeapon(index) {
-    if (index === this.currentWeapon) return;
+  // code = Waffenindex | Seltenheit << 4
+  setWeapon(code) {
+    if (code === this.currentWeapon) return;
     if (this.currentWeapon >= 0) this.equipT = 0.24;
-    this.currentWeapon = index;
+    this.currentWeapon = code;
     for (const m of this.weaponMeshes.values()) m.visible = false;
-    const id = WEAPON_IDS[index] || 'blade';
-    let m = this.weaponMeshes.get(id);
+    const id = WEAPON_IDS[code & 15] || 'blade';
+    const rarity = code >> 4;
+    const key = id + rarity;
+    let m = this.weaponMeshes.get(key);
     if (!m) {
-      m = createWeaponMesh(id);
+      m = createWeaponMesh(id, rarity);
       m.traverse((o) => {
         if (o.isMesh && !o.userData.isOutline) {
           o.castShadow = true;
@@ -976,7 +984,7 @@ export class CharacterModel {
         }
       });
       this.weaponMount.add(m);
-      this.weaponMeshes.set(id, m);
+      this.weaponMeshes.set(key, m);
     }
     m.visible = true;
     this.isGun = id !== 'blade';
@@ -998,7 +1006,7 @@ export class CharacterModel {
   }
 
   muzzleWorldPosition(target = new THREE.Vector3()) {
-    const m = this.weaponMeshes.get(WEAPON_IDS[this.currentWeapon]);
+    const m = this.weaponMeshes.get((WEAPON_IDS[this.currentWeapon & 15] || 'blade') + (this.currentWeapon >> 4));
     this.root.updateMatrixWorld(true);
     if (!m) return this.root.getWorldPosition(target).add(new THREE.Vector3(0, 1.4, 0));
     return m.localToWorld(target.set(0, 0.03, -0.6));
@@ -1029,6 +1037,46 @@ export class CharacterModel {
       const outline = o.children.find((c) => c.userData.isOutline) || null;
       this.lodParts.push({ o, outline, r });
     });
+  }
+
+  // Papierfigur: flach zur Kamera gedrückt, mit weißem Schnittrand hinter der ganzen Silhouette.
+  // Die Pose bleibt erhalten – von der Seite sieht man das Profil, von hinten den Rücken.
+  paperFacing(on, cam) {
+    if (on !== this.paperOn) {
+      this.paperOn = on;
+      if (on && !this.backings) this.buildBackings();
+      for (const b of this.backings || []) b.visible = on;
+      if (!on) {
+        this.flat.matrix.identity();
+        this.flat.matrixWorldNeedsUpdate = true;
+      }
+    }
+    if (!on) return;
+    const a = Math.atan2(cam.x - this.root.position.x, cam.z - this.root.position.z) - this.root.rotation.y;
+    const sn = Math.sin(a), cs = Math.cos(a), k = 1 - PAPER_DEPTH;
+    // M = I − (1 − Tiefe) · d dᵀ mit d = Blickrichtung im Figurenraum
+    this.flat.matrix.set(
+      1 - k * sn * sn, 0, -k * sn * cs, 0,
+      0, 1, 0, 0,
+      -k * sn * cs, 0, 1 - k * cs * cs, 0,
+      0, 0, 0, 1,
+    );
+    this.flat.matrixWorldNeedsUpdate = true;
+  }
+
+  buildBackings() {
+    if (!this.lodParts) this.buildLod();
+    this.backings = [];
+    const mat = paperBackingMaterial();
+    for (const { o, r } of this.lodParts) {
+      if (r < 0.06 || o.parent?.userData?.weapon) continue;
+      const b = new THREE.Mesh(o.geometry, mat);
+      b.userData.isOutline = true;
+      b.raycast = () => {};
+      b.castShadow = false;
+      o.add(b);
+      this.backings.push(b);
+    }
   }
 
   // level 0 = alles, 1 = mittlere Entfernung, 2 = weit entfernt
@@ -1114,7 +1162,12 @@ export class CharacterModel {
     const amp = grounded ? this.gait : 0;
     const fast = grounded ? clamp01((speed - 6.4) / 2.6) : 0;
     const armed = this.isGun;
-    const ninja = fast > 0.4 && !armed && s.sprint; // Anime-Sprint mit nach hinten gestreckten Armen
+    const climbing = !!s.climb && s.alive && !riding;
+    if (climbing) this.climbPhase = (this.climbPhase || 0) + dt * 6.5;
+    this.climbK = THREE.MathUtils.damp(this.climbK ?? 0, climbing ? 1 : 0, 14, dt);
+    // Eigener Sprintzyklus: hohe Knie, Fersen zum Gesäß, kräftiger Armeinsatz, kurze Flugphase
+    this.sprintK = THREE.MathUtils.damp(this.sprintK ?? 0, grounded && s.sprint && speed > 7 && mf > 0.3 ? 1 : 0, 9, dt);
+    const sprintK = this.sprintK;
 
     // Kurvenneigung und verzögerte Gegenbewegung beim Abbremsen.
     const delta = this.root.rotation.y - (this.lastYaw ?? this.root.rotation.y);
@@ -1146,7 +1199,7 @@ export class CharacterModel {
 
     // ---------- Gangzyklus ----------
     // Distanz statt Zeit bestimmt den Schritt. Lange Sprints verlängern den Schritt.
-    const cycle = 2.45 + fast * 1.18;
+    const cycle = 2.45 + fast * 1.18 + sprintK * 0.55;
     if (grounded) this.phase += Math.min(speed,10) * dt * 2 * Math.PI / cycle;
     const sn = Math.sin(this.phase);
     const cs = Math.cos(this.phase);
@@ -1158,7 +1211,14 @@ export class CharacterModel {
     let hipRz = 0;
     let kneeL;
     let kneeR;
-    if (s.gliding) {
+    if (climbing) {
+      // Klettern: Beine steigen abwechselnd, Knie stark gebeugt
+      const c = Math.sin(this.climbPhase);
+      hipLx = 0.75 + c * 0.45;
+      hipRx = 0.75 - c * 0.45;
+      kneeL = -1.25 - Math.max(0, c) * 0.5;
+      kneeR = -1.25 - Math.max(0, -c) * 0.5;
+    } else if (s.gliding) {
       const swayG = Math.sin(this.idleT * 1.4) * 0.07;
       hipLx = -0.22 + swayG;
       hipRx = -0.36 - swayG;
@@ -1193,6 +1253,16 @@ export class CharacterModel {
       kneeL -= (1 - amp) * 0.12;
       hipLz -= (1 - amp) * 0.075;
       hipRz += (1 - amp) * 0.045;
+      if (sprintK > 0.01) {
+        // Sprint: Oberschenkel weit nach vorn, Unterschenkel in der Rückholphase fast waagerecht
+        const k = sprintK;
+        hipLx = lerp(hipLx, 0.28 + 0.95 * sn, k);
+        hipRx = lerp(hipRx, 0.28 - 0.95 * sn, k);
+        kneeL = lerp(kneeL, -(0.28 + 1.75 * Math.max(0, cs) + 0.35 * Math.max(0, -sn)), k);
+        kneeR = lerp(kneeR, -(0.28 + 1.75 * Math.max(0, -cs) + 0.35 * Math.max(0, sn)), k);
+        hipLz = lerp(hipLz, 0, k);
+        hipRz = lerp(hipRz, 0, k);
+      }
     }
     // Geduckt: Hüfte tiefer, Füße bleiben am Boden (Beinkette neu lösen), kürzere Schritte
     const crouchDrop = 0.36 * this.crouchK;
@@ -1259,7 +1329,8 @@ export class CharacterModel {
       this.hitT -= dt;
       flinch = Math.sin(clamp01(this.hitT / 0.24) * Math.PI);
     }
-    const bob = grounded ? -(0.048 + Math.cos(this.phase * 2)*0.033)*amp : 0;
+    // Sprint: tiefer Bodenkontakt und deutliche Flugphase zwischen den Schritten
+    const bob = grounded ? lerp(-(0.048 + Math.cos(this.phase * 2)*0.033)*amp, -0.075 - Math.cos(this.phase * 2) * 0.06, sprintK) : 0;
     // Seitliche Gewichtsverlagerung auf das Standbein und ruhiger Leerlauf.
     this.body.position.x = cs*0.032*amp + Math.sin(this.idleT*1.35)*0.009*(1-amp);
     this.body.position.y = bob * (1 - this.crouchK * 0.5) * (1 - this.slideK) - 0.15 * land - crouchDrop - slideDrop - 0.82 * this.rideK
@@ -1287,9 +1358,9 @@ export class CharacterModel {
       equip = Math.sin(clamp01(this.equipT / 0.24) * Math.PI);
     }
 
-    const lean = grounded ? (0.09 * amp + (ninja ? 0.36 : 0.22 * fast)) * (mf >= -0.2 ? 1 : -0.5) : !s.gliding && vy < -2 ? 0.1 : 0;
+    const lean = climbing ? 0.12 : grounded ? (0.09 * amp + 0.22 * fast + 0.16 * sprintK) * (mf >= -0.2 ? 1 : -0.5) : !s.gliding && vy < -2 ? 0.1 : 0;
     const swingEase = swing >= 0 ? swing * swing * (3 - 2 * swing) : 0;
-    const twist = swing >= 0 ? this.swingDir * (0.55 - swingEase * 1.1) : sn * 0.15 * amp * (mf >= 0 ? 1 : -1);
+    const twist = swing >= 0 ? this.swingDir * (0.55 - swingEase * 1.1) : sn * (0.15 + 0.12 * sprintK) * amp * (mf >= 0 ? 1 : -1);
     // geduckt leicht nach vorn, im Slide zurückgelehnt
     const posture = -0.24 * this.crouchK + 0.42 * this.slideK + 0.05 * this.rideK;
     this.torso.rotation.x = lerp(this.torso.rotation.x, -lean * (1 - this.slideK) - 0.19 * impulse - 0.28 * land + 0.2 * flinch + 0.045 * recoil - (swing >= 0 ? 0.18 : 0) + posture, dt * 10);
@@ -1343,7 +1414,14 @@ export class CharacterModel {
     let shR;
     let elL;
     let elR;
-    if (s.gliding) {
+    if (climbing) {
+      // Klettern: Hände greifen abwechselnd nach oben
+      const c = Math.sin(this.climbPhase);
+      shL = { x: Math.PI - 0.55 + c * 0.45, z: -0.22 };
+      shR = { x: Math.PI - 0.55 - c * 0.45, z: 0.22 };
+      elL = 0.55 - c * 0.4;
+      elR = 0.55 + c * 0.4;
+    } else if (s.gliding) {
       shL = { x: Math.PI - 0.15, z: -0.35 };
       shR = { x: Math.PI - 0.15, z: 0.35 };
       elL = 0.1;
@@ -1370,11 +1448,11 @@ export class CharacterModel {
     } else if (armed) {
       const carry = fast > 0.5 && this.fireHoldT <= 0 && grounded;
       if (carry) {
-        // Sprint mit Waffe: vor der Brust getragen, Arme pumpen leicht mit
-        shR = { x: 0.78 + sn * 0.12, z: -0.42 };
-        elR = 1.25;
-        shL = { x: 0.95 - sn * 0.12, z: 0.62 };
-        elL = 1.15;
+        // Sprint mit Waffe: Waffe in der rechten Hand schräg vor der Brust, freie Hand pumpt kräftig mit
+        shR = { x: 0.62 + sn * 0.2, z: -0.3 };
+        elR = 1.35 + cs * 0.1;
+        shL = { x: 0.15 - sn * 0.95 * sprintK + (1 - sprintK) * 0.8, z: -0.16 };
+        elL = 1.5 + cs * 0.2;
       } else {
         // Anschlag: Lauf bleibt auf der Ziellinie, leichtes Mitwippen beim Gehen
         const aimBob = cs * 0.025 * amp;
@@ -1390,11 +1468,12 @@ export class CharacterModel {
       shR = { x: -0.15, z: up * 0.85 };
       elL = 0.55;
       elR = 0.5;
-    } else if (ninja) {
-      shL = { x: -1.2 + sn * 0.05, z: -0.3 };
-      shR = { x: -1.1 - sn * 0.05, z: 0.3 };
-      elL = 0.12;
-      elR = 0.12;
+    } else if (sprintK > 0.3) {
+      // Sprint ohne Waffe: Arme rechtwinklig gebeugt, schwingen weit gegengleich zu den Beinen
+      shL = { x: 0.12 - sn * 1.0, z: -0.16 };
+      shR = { x: 0.12 + sn * 1.0, z: 0.16 };
+      elL = 1.45 + Math.max(0, -sn) * 0.35;
+      elR = 1.45 + Math.max(0, sn) * 0.35;
     } else {
       const swingArm = (0.55 + fast * 0.3) * amp * (mf >= 0 ? 1 : -0.7);
       shL = { x: -sn * swingArm + idleSway - 0.12*(1-amp), z: -0.13 - 0.05 * amp };

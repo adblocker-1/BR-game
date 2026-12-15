@@ -66,8 +66,8 @@ test('Beinwinkel erreichen den Aufsetzpunkt ohne Überstreckung',()=>{
 });
 
 test('Alle Ausrüstungsmodelle besitzen vollständige Flächen und Farbwerte',()=>{
-  for(const id of WEAPON_IDS) {
-    const group=createWeaponMesh(id);
+  for(const id of WEAPON_IDS) for(let r=0;r<4;r++) {
+    const group=createWeaponMesh(id,r);
     assert.equal(group.children.length,2);
     for(const mesh of group.children) {
       const {color,normal,position}=mesh.geometry.attributes;

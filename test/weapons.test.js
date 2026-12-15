@@ -1,28 +1,28 @@
 // Waffenbalance: jede Waffe hat ihren Entfernungsbereich, Dauerfeuer streut, Klinge durchschlägt Schilde
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { WEAPONS, GUN_IDS, falloffFactor, damageAtDistance, addBloom, decayBloom } from '../shared/weapons.js';
+import { WEAPONS, GUN_IDS, WEAPON_IDS, RARITY_COUNT, weaponStats, clampRarity, falloffFactor, damageAtDistance, addBloom, decayBloom } from '../shared/weapons.js';
 import { TICK_DT } from '../shared/constants.js';
 import { Room } from '../server/game/Room.js';
 
 const silent = { info() {}, warn() {}, error() {} };
 
 // Erwarteter Körperschaden pro Sekunde bei perfektem Zielen (Streuung vernachlässigt)
-const dps = (id, d) => {
-  const W = WEAPONS[id];
+const dps = (id, d, r = 1) => {
+  const W = weaponStats(id, r);
   return d > W.range ? 0 : (damageAtDistance(W, d) * W.pellets) / W.cooldown;
 };
 // Zeit bis zum Ausschalten von 100 LP (erster Schuss bei t = 0, alle Treffer am Körper)
-const ttk = (id, d) => {
-  const W = WEAPONS[id];
+const ttk = (id, d, r = 1) => {
+  const W = typeof id === 'string' ? weaponStats(id, r) : id;
   if (d > W.range) return Infinity;
   const perShot = Math.round(damageAtDistance(W, d)) * W.pellets;
   return (Math.ceil(100 / perShot) - 1) * W.cooldown;
 };
 
 test('Schadensabfall: voller Schaden nah, linear fallend, nie unter dem Restfaktor', () => {
-  for (const id of GUN_IDS) {
-    const W = WEAPONS[id];
+  for (const id of GUN_IDS) for (let r = 0; r < RARITY_COUNT; r++) {
+    const W = weaponStats(id, r);
     let prev = Infinity;
     for (let d = 0; d <= W.range; d += 1) {
       const f = falloffFactor(W, d);
@@ -33,6 +33,34 @@ test('Schadensabfall: voller Schaden nah, linear fallend, nie unter dem Restfakt
     }
     assert.equal(falloffFactor(W, 0), 1);
   }
+});
+
+test('Seltenheit: jede Stufe hat ein eigenes, besseres Schadensmodell', () => {
+  for (const id of GUN_IDS) {
+    let prev = null;
+    for (let r = 0; r < RARITY_COUNT; r++) {
+      const W = weaponStats(id, r);
+      if (W.rarity !== r) continue; // Waffe gibt es in dieser Stufe nicht
+      if (prev) {
+        assert.ok(W.damage > prev.damage, `${id}: Schaden steigt von Stufe ${prev.rarity} auf ${r}`);
+        assert.ok(W.spread <= prev.spread && W.cooldown <= prev.cooldown && W.range >= prev.range, `${id}: Stufe ${r} nicht schlechter`);
+        for (let d = 0; d <= W.range; d += 5) assert.ok(ttk(W, d) <= ttk(prev, d) + 1e-9, `${id} r${r}: langsamer auf ${d} m`);
+      }
+      prev = W;
+    }
+  }
+  // Nicht vorhandene Stufen werden auf die nächste gültige gezogen
+  assert.equal(clampRarity('sniper', 0), 1);
+  assert.equal(clampRarity('pistol', 3), 2);
+  assert.equal(clampRarity('blade', 3), 0);
+  assert.equal(clampRarity('rifle', 'x'), 0);
+  // Legendär darf nicht mit einem Körpertreffer aus voller Gesundheit ausschalten
+  for (const id of GUN_IDS) {
+    const W = weaponStats(id, 3);
+    assert.ok(W.damage * W.pellets < 130 || W.pellets > 1, `${id}: ${W.damage}`);
+    if (W.pellets === 1) assert.ok(W.damage < 100, `${id} legendär: ${W.damage} schaltet mit einem Körpertreffer aus`);
+  }
+  assert.equal(WEAPON_IDS.length, 10);
 });
 
 test('Keine Waffe ist auf allen Entfernungen die beste', () => {
@@ -63,8 +91,8 @@ test('Server: Dauerfeuer erhöht die Streuung, Waffenwechsel setzt sie zurück',
   const p = room.addHuman('s', 'Tester', 'aiko');
   for (let i = 0; i < 4 * 30; i++) room.tick(TICK_DT);
   assert.equal(room.state, 'playing');
-  p.slots[1] = { w: 'rifle', ammo: 50 };
-  p.slots[2] = { w: 'smg', ammo: 50 };
+  p.slots[1] = { w: 'rifle', r: 1, ammo: 50 };
+  p.slots[2] = { w: 'smg', r: 1, ammo: 50 };
   p.gliding = false;
   p.riding = false;
   p.onGround = true;
@@ -96,4 +124,32 @@ test('Server: Klinge geht zur Hälfte am Schild vorbei, Schüsse nicht', () => {
   room.applyDamage(v, 20, a, 'rifle', false);
   assert.equal(v.hp, 100);
   assert.equal(v.armor, 30);
+});
+
+test('Server: Beute hat Seltenheiten, gleiche Waffe mit besserer Stufe wird aufgewertet', () => {
+  const transport = { toRoom() {}, toSocket() {}, leaveRoom() {} };
+  const room = new Room({ id: 'W-3', mode: 'single', code: null, maxPlayers: 2, lobbyWait: 30, transport, db: null, log: silent, seed: 9 });
+  const p = room.addHuman('s', 'Sammler', 'aiko');
+  for (let i = 0; i < 4 * 30; i++) room.tick(TICK_DT);
+  const counts = [0, 0, 0, 0];
+  for (const it of room.loot.values()) if (it.t === 'weapon') {
+    assert.equal(it.r, clampRarity(it.w, it.r));
+    counts[it.r]++;
+  }
+  assert.ok(counts.every((c) => c > 0), `alle Stufen kommen vor: ${counts}`);
+  assert.ok(counts[3] < counts[2] && counts[2] < counts[1], `Legendär am seltensten: ${counts}`);
+
+  p.gliding = false;
+  p.riding = false;
+  p.slots[1] = { w: 'rifle', r: 0, ammo: 10 };
+  const spot = room.world.lootSpots.find((l) => l.kind === 'open') || room.world.lootSpots[0];
+  p.x = spot.x;
+  p.z = spot.z;
+  p.y = room.world.heightAt(p.x, p.z);
+  for (const l of [...room.loot.values()]) room.loot.delete(l.id);
+  const it = room.addLoot({ t: 'weapon', w: 'rifle', r: 3, x: p.x, z: p.z });
+  room.autoPickups();
+  assert.ok(!room.loot.has(it.id));
+  assert.equal(p.slots[1].r, 3, 'Legendär ersetzt Standard');
+  assert.equal(p.slots[1].ammo, 10 + it.a);
 });

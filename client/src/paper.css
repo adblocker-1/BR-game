@@ -1,0 +1,244 @@
+/* Kumo Royale – Entwurf „Paperwork“: Papier, Tusche, Klebeband, Stempel und Karteikarten.
+   Gilt nur, wenn <body> die Klasse „paper“ trägt (Einstellungen → Design). */
+body.paper {
+  --pp: #f4ecd9;           /* Papier */
+  --pp-2: #e8dcc0;         /* älteres Papier */
+  --kraft: #c9a670;
+  --ink: #2a2118;
+  --ink-2: #5b4a36;
+  --stamp: #c4392f;
+  --indigo: #2e4a7d;
+  --tape: #f3d47ccc;
+  --tape-2: #f1b2c3cc;
+  --note: #fbe9a3;
+  --grain: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 .17 0 0 0 0 .13 0 0 0 0 .08 0 0 0 .11 0'/></filter><rect width='100%25' height='100%25' filter='url(%23n)'/></svg>");
+  --fibers: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='300' height='300'><filter id='f'><feTurbulence type='fractalNoise' baseFrequency='.012 .09' numOctaves='3' seed='4'/><feColorMatrix values='0 0 0 0 .4 0 0 0 0 .3 0 0 0 0 .18 0 0 0 .14 0'/></filter><rect width='100%25' height='100%25' filter='url(%23f)'/></svg>");
+  --paper-bg: var(--grain), var(--fibers), var(--pp);
+  --type: "Courier New", "Courier Prime", ui-monospace, monospace;
+  --serif: Georgia, "Noto Serif", "Times New Roman", serif;
+  --torn: polygon(0 0, 100% 0, 100% 84%, 96% 100%, 91% 88%, 86% 97%, 80% 86%, 74% 99%, 68% 89%, 61% 98%, 55% 87%, 48% 100%, 42% 88%, 36% 97%, 29% 86%, 23% 99%, 16% 88%, 10% 97%, 4% 87%, 0 96%);
+}
+
+/* Papierkorn und vergilbte Ränder über der 3D-Szene (unter dem HUD) */
+body.paper::after {
+  content: ''; position: fixed; inset: 0; pointer-events: none; z-index: 4;
+  background: var(--grain), radial-gradient(ellipse at center, transparent 58%, #7a5a2a38 100%);
+  mix-blend-mode: multiply; opacity: .75;
+}
+
+/* ---------- Gemeinsame Bausteine ---------- */
+body.paper .panel,
+body.paper #menu dialog,
+body.paper .launch,
+body.paper #scoreboard {
+  color: var(--ink);
+  background:
+    linear-gradient(90deg, transparent 38px, #d9817e88 38px 40px, transparent 40px),
+    repeating-linear-gradient(180deg, transparent 0 27px, #8fa9cf55 27px 28px),
+    var(--paper-bg);
+  border: 0; border-radius: 2px;
+  box-shadow: 0 1px 0 #fff8 inset, 3px 5px 0 #2a211833, 0 18px 40px #1a10063d;
+}
+body.paper .panel { padding-left: 54px; transform: rotate(-.6deg); }
+body.paper .panel::before,
+body.paper .launch::before,
+body.paper #menu dialog::before {
+  content: ''; position: absolute; top: -9px; left: 50%; width: 96px; height: 24px; z-index: 2;
+  transform: translateX(-50%) rotate(-3deg); background: var(--tape);
+  clip-path: polygon(3% 0, 97% 4%, 100% 30%, 96% 55%, 100% 100%, 2% 96%, 0 65%, 4% 40%);
+  box-shadow: 0 1px 2px #0002;
+}
+body.paper .panel h2, body.paper #menu dialog h2 {
+  font-family: var(--serif); font-style: italic; color: var(--ink); text-transform: none; letter-spacing: 0;
+  background: linear-gradient(transparent 58%, #ffd95a99 58% 88%, transparent 88%);
+  display: inline-block; padding: 0 6px;
+}
+body.paper .panel .muted, body.paper #menu dialog .muted, body.paper #menu .leaderboard li span { color: var(--ink-2); }
+body.paper .panel .notice { color: var(--stamp); }
+body.paper .big-btn, body.paper .small-btn {
+  color: var(--ink); background: var(--paper-bg); border: 2px dashed var(--ink); border-radius: 3px;
+  font-family: var(--type); text-transform: uppercase; letter-spacing: .04em; box-shadow: 2px 3px 0 #2a211840;
+}
+body.paper .big-btn.primary {
+  background: linear-gradient(transparent 12%, #ffd95acc 12% 86%, transparent 86%), var(--paper-bg);
+  border-style: solid;
+}
+body.paper .standings td, body.paper .standings th, body.paper #scoreboard td, body.paper #scoreboard th { border-bottom-color: #2a211826; }
+body.paper .standings th, body.paper #scoreboard th { font-family: var(--type); text-transform: uppercase; font-size: .75rem; }
+body.paper .panel .standings .me, body.paper #scoreboard tr.me { color: var(--stamp); background: #c4392f12; }
+body.paper #scoreboard tr.dead td { text-decoration: line-through; text-decoration-color: #2a211888; color: var(--ink-2); }
+
+/* ---------- HUD ---------- */
+body.paper #hud .pill, body.paper #hud .killfeed li {
+  color: var(--ink); background: var(--paper-bg); border: 1.5px solid var(--ink); border-radius: 1px;
+  font-family: var(--type); font-weight: 700; letter-spacing: .02em; box-shadow: 2px 3px 0 #2a211840; text-shadow: none;
+}
+body.paper #hud .hud-tl .pill:nth-child(odd) { transform: rotate(-1.2deg); }
+body.paper #hud .hud-tl .pill:nth-child(even) { transform: rotate(.8deg); }
+/* Zonenhinweis als Stempel */
+body.paper #hud #zone-info {
+  color: var(--stamp); background: #f4ecd9e6; border: 2.5px double var(--stamp); border-left-width: 2.5px;
+  text-transform: uppercase; letter-spacing: .06em; transform: rotate(-2deg);
+  -webkit-mask: var(--grain), linear-gradient(#000, #000); -webkit-mask-composite: xor; mask-composite: exclude;
+}
+body.paper #hud #match-info.danger { color: #fff; background: var(--stamp); border-color: var(--stamp); }
+body.paper #hud #zone-arrow { background: var(--ink); color: var(--pp); }
+body.paper #hud #ai-notice { background: var(--pp-2); font-size: .7rem; }
+/* Minikarte als eingeklebte Karte */
+body.paper .hud-tr { position: absolute; }
+body.paper .hud-tr::before {
+  content: ''; position: absolute; top: -7px; right: 30%; width: 64px; height: 20px; z-index: 2;
+  transform: rotate(4deg); background: var(--tape-2);
+  clip-path: polygon(4% 0, 96% 6%, 100% 50%, 96% 100%, 3% 94%, 0 50%);
+}
+body.paper #hud #minimap {
+  border: 6px solid var(--pp); border-bottom-width: 14px; border-radius: 1px;
+  box-shadow: 2px 4px 0 #2a211840, 0 8px 18px #1a10063d; transform: rotate(1.6deg);
+  filter: sepia(.45) saturate(.85) contrast(1.05);
+}
+body.paper #hud #alive-info { transform: rotate(-1deg); }
+body.paper #hud .killfeed li { clip-path: var(--torn); padding-bottom: 7px; border-bottom: 0; }
+body.paper .killfeed li b.me { color: var(--stamp); }
+body.paper .killfeed li i { color: var(--indigo); }
+/* Lebens- und Schildbalken: gezeichneter Kasten mit Schraffur */
+body.paper #hud .bar { background: var(--paper-bg); border: 2px solid var(--ink); border-radius: 1px; box-shadow: 2px 3px 0 #2a211840; }
+body.paper #hud .bar.hp:not(.low) div { background: repeating-linear-gradient(-45deg, #2f8a64 0 5px, #4cae86 5px 8px); }
+body.paper #hud .bar.hp.low div { background: repeating-linear-gradient(-45deg, var(--stamp) 0 5px, #e0685c 5px 8px); }
+body.paper #hud .bar.armor div { background: repeating-linear-gradient(-45deg, var(--indigo) 0 5px, #5b7bb5 5px 8px); }
+body.paper #hud .bar span { color: var(--ink); font-family: var(--type); text-shadow: 0 0 3px var(--pp), 0 0 3px var(--pp), 0 0 3px var(--pp); }
+body.paper .hud-bl, body.paper .slots { transform: none; }
+body.paper.touch .hud-bl { transform: translateX(-50%) rotate(-.5deg); }
+/* Waffen als Karteikarten */
+body.paper #hud .slot {
+  color: var(--ink); background: linear-gradient(180deg, transparent 22px, #8fa9cf44 22px 23px, transparent 23px), var(--paper-bg);
+  border-width: 4px 1.5px 1.5px; border-radius: 1px; font-family: var(--type); box-shadow: 2px 3px 0 #2a211840;
+}
+body.paper #hud .slot:nth-child(2) { transform: rotate(1.2deg); }
+body.paper #hud .slot:nth-child(3) { transform: rotate(-1deg); }
+body.paper #hud .slot.active { background: linear-gradient(transparent 55%, #ffd95ab3 55% 90%, transparent 90%), var(--paper-bg); transform: translateY(-7px) rotate(-2deg); box-shadow: 3px 6px 0 #2a211855; }
+body.paper .slot .ammo { font-family: var(--serif); }
+/* Fadenkreuz und Treffer in Tusche */
+body.paper #crosshair i { background: var(--ink); box-shadow: 0 0 0 1.5px var(--pp); }
+body.paper #hitmarker { filter: grayscale(1) brightness(.25); }
+/* Hinweise als Haftnotizen */
+body.paper #hud #prompt, body.paper #hud #glide-tip {
+  color: var(--ink); background: var(--grain), var(--note); border: 0; border-radius: 1px;
+  font-family: var(--type); font-weight: 700; box-shadow: 2px 4px 0 #2a211833, 0 10px 18px #1a10062e; transform: translateX(-50%) rotate(-1.2deg);
+}
+body.paper #glide-tip kbd, body.paper #prompt kbd { color: var(--stamp); background: transparent; border: 1.5px solid var(--stamp); }
+/* Große Meldungen als Gummistempel */
+body.paper #center-msg {
+  color: var(--stamp); font-family: var(--serif); text-transform: uppercase; letter-spacing: .04em; text-shadow: none;
+  width: max-content; max-width: 90vw; left: 50%; transform: translateX(-50%) rotate(-4deg);
+  border: 5px double var(--stamp); padding: 4px 22px; background: #f4ecd9b3;
+  -webkit-mask: var(--grain), linear-gradient(#000, #000); -webkit-mask-composite: xor; mask-composite: exclude;
+}
+body.paper #center-msg:empty { display: none; }
+body.paper #sub-msg { color: var(--ink); font-family: var(--type); text-shadow: 0 0 4px var(--pp), 0 0 4px var(--pp), 0 0 8px var(--pp); }
+body.paper .dmg { color: var(--ink); font-family: var(--serif); text-shadow: 0 0 3px var(--pp), 0 0 3px var(--pp); }
+body.paper .dmg.head { color: var(--stamp); }
+body.paper #toast { color: var(--ink); background: var(--note); border: 0; font-family: var(--type); box-shadow: 2px 4px 0 #2a211840; transform: translateX(-50%) rotate(-1deg); }
+body.paper #spectate-bar { color: var(--ink); background: var(--paper-bg); border: 1.5px solid var(--ink); }
+
+/* Touch-Tasten als Papier-Sticker */
+body.paper #touch-ui .tbtn { color: var(--ink); background: var(--paper-bg); border: 2.5px solid var(--ink); box-shadow: 2px 3px 0 #2a211855; font-family: var(--type); }
+body.paper #touch-ui .t-fire, body.paper #touch-ui .t-fire2 { color: var(--stamp); border-color: var(--stamp); }
+body.paper #touch-ui .tbtn.down { background: var(--note); transform: scale(.9) rotate(-4deg); }
+body.paper #touch-ui.riding .t-jump { background: linear-gradient(transparent 20%, #ffd95acc 20% 80%, transparent 80%), var(--paper-bg); color: var(--ink); }
+body.paper #touch-ui .touch-top button { color: var(--ink); background: var(--paper-bg); border: 1.5px solid var(--ink); border-radius: 2px; }
+body.paper #touch-ui .joy { border: 2px dashed var(--ink); background: #f4ecd955; }
+body.paper #touch-ui .joy i { background: var(--paper-bg); border: 2px solid var(--ink); }
+
+/* ---------- Menü ---------- */
+body.paper #menu {
+  --sun: var(--stamp);
+  color: var(--ink);
+  background:
+    linear-gradient(180deg, #2a211814, transparent 30%),
+    linear-gradient(90deg, #f4ecd9cc, #f4ecd955 24%, transparent 36% 64%, #f4ecd944 80%, #f4ecd9aa);
+}
+body.paper .studio-bar {
+  margin: 0 calc(var(--pad) * -1); padding: 0 var(--pad) 10px;
+  background: var(--paper-bg); clip-path: var(--torn); box-shadow: none;
+}
+body.paper #menu .studio-bar h1 { color: var(--ink); font-family: var(--serif); text-shadow: none; letter-spacing: -.02em; }
+body.paper .studio-bar em { color: var(--stamp); }
+body.paper .studio-bar .conn { font-family: var(--type); color: var(--ink-2); }
+body.paper #menu .studio-bar button, body.paper #menu .studio-tools button {
+  color: var(--ink); background: var(--paper-bg); border: 1.5px solid var(--ink); border-radius: 2px;
+  font-family: var(--type); text-transform: uppercase; font-size: 12px; box-shadow: 2px 3px 0 #2a211840;
+}
+body.paper #menu .studio-bar button:hover, body.paper #menu .studio-tools button:hover { background: var(--note); }
+body.paper .eyebrow { color: var(--stamp); font-family: var(--type); }
+body.paper .eyebrow::before { background: var(--stamp); }
+body.paper .roster .eyebrow::after { background: linear-gradient(90deg, #c4392f88, transparent); }
+/* Akte links: Figurenbeschreibung auf einem Blatt, Figuren als Polaroids */
+body.paper .roster {
+  position: relative; padding: 22px 20px 20px; transform: rotate(-1deg);
+  background: var(--paper-bg); box-shadow: 3px 5px 0 #2a211833, 0 18px 40px #1a10063d;
+}
+body.paper .roster::before {
+  content: 'AKTE'; position: absolute; right: 14px; bottom: 10px; color: var(--stamp); font: 700 13px var(--type);
+  border: 2px solid var(--stamp); padding: 1px 6px; transform: rotate(8deg); letter-spacing: .2em;
+}
+body.paper #char-desc { text-shadow: none; }
+body.paper #char-desc h2 { font-family: var(--serif); color: var(--ink); text-transform: none; letter-spacing: -.01em; }
+body.paper #char-desc span { font-family: var(--type); color: var(--ink-2); }
+body.paper #menu .char-card {
+  border: 0; border-radius: 1px; overflow: visible; background: #fffdf6;
+  padding: 5px 5px 20px; box-shadow: 1px 2px 0 #2a211840, 0 4px 10px #1a100622;
+}
+body.paper #menu .char-card:nth-child(odd) { transform: rotate(-2.4deg); }
+body.paper #menu .char-card:nth-child(even) { transform: rotate(1.8deg); }
+body.paper #menu .char-card img { position: absolute; inset: 5px 5px 20px; width: calc(100% - 10px); height: calc(100% - 25px); background: linear-gradient(170deg, var(--tint), #2e4266); }
+body.paper #menu .char-card:hover img { transform: none; }
+body.paper #menu .char-card:hover { transform: rotate(0) scale(1.05); z-index: 1; }
+body.paper #menu .char-card b { background: none; color: var(--ink); font-family: var(--type); padding: 0; bottom: 3px; }
+body.paper #menu .char-card[aria-pressed=true] { box-shadow: 0 0 0 2px var(--stamp), 2px 4px 0 #2a211855; }
+body.paper .char-card[aria-pressed=true] b { color: var(--stamp); }
+body.paper .char-card[aria-pressed=true]::after {
+  content: '✓'; clip-path: none; background: var(--tape); color: var(--ink); width: 44px; height: 16px; text-align: center; padding: 0;
+  font-size: 12px; line-height: 16px; top: -7px; right: 50%; transform: translateX(50%) rotate(-5deg);
+}
+/* Startzettel rechts: Foto der Karte, Formularfelder, Fahrkarten-Knöpfe */
+body.paper .launch { position: relative; overflow: visible; transform: rotate(.8deg); }
+body.paper .stage {
+  margin: 14px 14px 0; height: clamp(92px, 15vh, 150px); border: 6px solid #fffdf6; border-bottom-width: 16px;
+  box-shadow: 1px 2px 0 #2a211840; transform: rotate(-1.5deg);
+  background: url('/bergtal.png') center 26% / cover;
+}
+body.paper #menu .stage h2 { color: #fffdf6; font-family: var(--serif); text-shadow: 0 2px 8px #0009; }
+body.paper .stage .eyebrow { color: var(--note); }
+body.paper .stage .eyebrow::before { background: var(--note); }
+body.paper .match-options label { color: var(--ink-2); font-family: var(--type); text-transform: uppercase; font-size: 11px; }
+body.paper .match-options input {
+  color: var(--ink); background: transparent; border: 0; border-bottom: 2px solid var(--ink); border-radius: 0;
+  font: 700 16px var(--serif); font-style: italic; padding: 6px 2px;
+}
+body.paper .match-options input::placeholder { color: #5b4a3699; }
+body.paper #menu .match-options button {
+  color: var(--ink); background: var(--paper-bg); border: 2px solid var(--ink); border-radius: 3px;
+  font-family: var(--serif); box-shadow: 3px 4px 0 #2a211855; position: relative;
+  -webkit-mask: radial-gradient(circle 7px at 0 50%, #0000 98%, #000) left / 51% 100% no-repeat, radial-gradient(circle 7px at 100% 50%, #0000 98%, #000) right / 51% 100% no-repeat;
+}
+body.paper #menu #btn-single { background: linear-gradient(transparent 10%, #ffd95ad9 10% 90%, transparent 90%), var(--paper-bg); color: var(--ink); }
+body.paper .match-options small { font-family: var(--type); color: var(--ink-2); }
+body.paper #menu-error { color: var(--stamp); font-family: var(--type); }
+body.paper #menu dialog { color: var(--ink); padding-left: 54px; }
+body.paper #menu dialog::backdrop { background: #2a21188a; backdrop-filter: blur(3px) sepia(.4); }
+body.paper #menu dialog form button { color: var(--ink); }
+body.paper .field select, body.paper .field input { font-family: var(--type); }
+body.paper kbd { color: var(--ink); background: var(--pp-2); border: 1px solid var(--ink-2); }
+/* Ladeanzeige */
+body.paper #loading { background: var(--paper-bg); }
+body.paper .loading-box { color: var(--ink); text-shadow: none; }
+body.paper .loading-box h1 { font-family: var(--serif); }
+body.paper .loading-box h1 span { color: var(--stamp); }
+body.paper .loading-bar { background: #2a211826; border: 1.5px solid var(--ink); height: 9px; }
+body.paper #loading-fill { background: repeating-linear-gradient(-45deg, var(--ink) 0 4px, var(--ink-2) 4px 7px); }
+body.paper #rotate-hint { background: var(--paper-bg); color: var(--ink); }
+body.paper #rotate-hint svg { stroke: var(--stamp); }
+@media (max-width: 760px) {
+  body.paper #menu { background: linear-gradient(transparent 50%, #f4ecd9cc 60%); }
+  body.paper .roster, body.paper .launch { transform: none; }
+}

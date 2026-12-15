@@ -1,7 +1,7 @@
 # Kumo Royale – Anime-Battle-Royale für den Browser
 
 Ein originales, anime-inspiriertes 3D-Battle-Royale (Third Person) für Desktop-Browser mit Einzel- und Mehrspieler-Modus.
-Standardmäßig 24 Teilnehmer pro Partie (einstellbar bis 32). Fehlende menschliche Spieler werden durch KI-Gegner ersetzt.
+Im Einzelspieler treten 40 Teilnehmer an (1 Mensch + 39 KI). Im Mehrspieler sind es standardmäßig 24 (einstellbar bis 40). Fehlende menschliche Spieler werden durch KI-Gegner ersetzt.
 Modelle, Animationen, Effekte und Sounds entstehen prozedural im Code. Die gemalten Texturen (Himmel, Berge, Boden, Gebäude, Laub, Gesichter) wurden einmalig mit ElevenLabs erzeugt und liegen als feste Dateien im Projekt. Zur Laufzeit braucht das Spiel keinen externen Dienst, keine Zugangsdaten und keine Downloads.
 
 - **Backend:** Node.js 22 LTS, Express 5, Socket.IO 4, SQLite (`better-sqlite3`)
@@ -36,7 +36,7 @@ Interpolation anderer Spieler               • Matchmaking/Lobbys (RoomManager)
 
 - **Anime-Grafik:** Cel-Shading mit abgestuften Schatten, warmem Sonnenlicht, blauer Luftperspektive und weichen Kontaktschatten, Randlicht, Tuschekonturen und Kantenglättung (SMAA auf Hoch); Modellierte Gesichtsprofile mit gemalten Augen, animierten Lidern und geschwungenen Haarsträhnen; gemaltes Himmels- und Bergpanorama; gemalte Texturen für Wiese, Pflaster, Hauswände, Ziegeldächer, Kisten und Felsen; Gras im Wind, Teiche, Bloom, Treffersterne und Geschwindigkeitslinien; 3D-Charakterstudio und kontrastreiches HUD
 - **Karte und Gebäude.** Die Arena misst 900 × 900 Meter. Die Minikarte markiert sieben große Gebäude: Wolkenakademie, Talarchiv und Sonnenatelier in der Mitte, dazu Kranichspeicher, Teehaus der Winde, Mondbibliothek und Halle der Wächter in den vier Ecken. Alle haben vier Räume, einen Kreuzgang, vier Zugänge, Mobiliar und Beute. Rund 34 Dörfer mit Brunnen liegen auf vier quadratischen Ringen bis in die Kartenecken. Im hügeligen Außenbereich stehen 12 Wachtürme, deren Plattform man im Gleitflug ansteuern kann, außerdem 28 Wegschreine und 48 Heukarren als Deckung. Die Glasflächen sind undurchsichtig. Die normalen Dorfhäuser bleiben geschlossen.
-- **Rundenlänge.** Sieben Zonenphasen dauern zusammen 9 Minuten 47 Sekunden. Sobald nur noch eine Figur lebt, endet die Runde. Die eigene Spielzeit kann also deutlich kürzer ausfallen. Mit `node scripts/round-times.js` lassen sich zwölf Partien mit identischen Startwerten (Seeds 1 bis 12), einem passiven Spieler und 23 Bots vergleichen.
+- **Rundenlänge.** Sechs Zonenphasen werden immer schneller (Wartezeit 70 → 14 s, Schrumpfen 50 → 16 s). Danach wandert die letzte, kleine Zone 75 Sekunden lang alle 7 Sekunden an eine neue Stelle und wird dabei bis auf null kleiner. Insgesamt dauert das 8 Minuten. Sobald nur noch eine Figur lebt, endet die Runde. Die eigene Spielzeit kann also deutlich kürzer ausfallen. Mit `node scripts/round-times.js` lassen sich zwölf Partien mit identischen Startwerten (Seeds 1 bis 12), einem passiven Spieler und 23 Bots vergleichen.
 - **Bergtal:** Ein Wegenetz verbindet die Häuser mit dem zentralen Tor. Der Boden nutzt dieselbe Karte für Wegkanten, Schatten und Grasbewuchs. Baumkronen und Wildblumen entstehen aus prozeduralen Blattgruppen. Die beiden Pagoden außerhalb des Spielfelds dienen der Orientierung. Kirschhaine, bewegte Stoffbanner, Schilf und Seerosen gliedern die Landschaft.
 - **Licht und Wasser.** Auf „Hoch“ berechnet das Spiel Kontaktschatten aus dem Tiefenbild. In Ufernähe rendert eine zweite Kamera die Spiegelung mit 512 × 288 Pixeln. Das erhöht die GPU-Last. In der Ferne, im Gleitflug und auf „Mittel“ oder „Niedrig“ wird eine Himmelsreflexion berechnet. Auf „Niedrig“ entfallen zusätzlich Wildblumen, Grashalme, Schilf, dynamische Schlagschatten und Bloom.
 - **Bewegung.** Die Figuren beschleunigen und bremsen, behalten beim Sprung Schwung und können in der Luft begrenzt lenken. Die Knie federn je nach Fallgeschwindigkeit ab. Auf dem Gelände passen sich die Füße der Hangneigung an. Im seichten Wasser hinterlassen Schritte Wellenringe.
@@ -48,9 +48,13 @@ Interpolation anderer Spieler               • Matchmaking/Lobbys (RoomManager)
 - Lobby mit Spielerliste, Countdown und Hinweis, wenn keine anderen Menschen verbunden sind (auch im HUD während der Partie)
 - **Orientierung:** Der gelbe Pfeil dreht sich relativ zur Kamera. Er zeigt zum nächsten weißen Ring und gibt die Entfernung bis zum Rand in Metern an. Außerhalb des aktuellen Rings hat der Rückweg in die sichere Zone Vorrang. Nach dem Schließen des letzten Rings gibt es keinen sicheren Ort mehr.
 - **Drachenflug und Absprung:** Alle starten auf dem Rücken eines Wolkendrachen, der auf einer zufälligen Route in 92 m Höhe über die Karte fliegt (gestrichelte Linie auf der Minikarte). Sobald er das Spielfeld erreicht (nach gut 3 Sekunden), lässt sich mit der Leertaste abspringen; wer bis 25 m vor dem gegenüberliegenden Kartenrand sitzen bleibt, wird automatisch abgeworfen. Das HUD zeigt den Countdown. Danach gleitet man (WASD steuern, Shift = schneller sinken). Gleitende sind geschützt.
+- **Klettern:** Gegen die Wand eines Hauses, einer Mauer, einer Kiste oder an ein Turmbein laufen (W halten) – die Figur klettert hoch und steigt oben auf das Dach oder die Plattform. Springen stößt sich von der Wand ab. Innenwände, Möbel und Bäume sind nicht kletterbar.
+- **Hotspots, Hügel und Deckung:** Acht benannte Hotspots mit besserer Beute liegen auf der Karte (auf der Minikarte als Stern): Burgruinen auf einem Hügel, Märkte mit Ständen, Steinbrüche mit Felsen und Lager mit Zelten und Heuballen. Dazu kommen 16 Hügel, rund 70 Deckungsnester aus Mauerecken, Kisten und Heu sowie mehr Kisten und Mauern im Gelände.
+- **Papier-Look (Einstellungen → Design):** Die Welt wirkt wie eine Papierbühne: helle Farben, Pappwolken an Fäden, eine Papiersonne. Die Figuren sind flache Papierfiguren mit weißem Schnittrand, die sich zur Kamera drehen. Das Anime-Design bleibt wählbar.
 - **Ducken und Sliden:** `C` hält die Figur geduckt (langsamer, kleinere Trefferfläche, ruhigeres Zielen). Ducken im Sprint löst einen Slide aus: kurzer Schub, Hangabtrieb, begrenztes Lenken; Springen aus dem Slide behält den Schwung. Unter niedrigen Decken bleibt die Figur automatisch geduckt.
 - Third-Person-Kamera mit Pointer Lock, gut sichtbarer Aktivierungshinweis, Kamerakollision mit Wänden
-- Waffen: Energieklinge (Nahkampf, immer dabei), Pistole, MP, Schrotflinte, Sturmgewehr, Präzisionsgewehr (Seltenheitsfarben, Kopftreffer-Bonus); Munition, Medikits, Schilde
+- Waffen: Energieklinge (Nahkampf, immer dabei) und neun Schusswaffen; Munition, Medikits, Schilde
+- **Seltenheit:** Jede Schusswaffe gibt es als Standard (grau), Selten (blau), Episch (lila) und Legendär (gold). Höhere Stufen haben eigene Schadenswerte, dazu weniger Streuung, schnellere Schüsse, mehr Reichweite, einen höheren Mindestschaden auf Distanz und ab Episch einen größeren Kopftreffer-Bonus. Manche Waffen gibt es nicht in jeder Stufe (z. B. MG erst ab Selten). Hotspots, Großgebäude und Türme enthalten häufiger seltene Waffen. Wer dieselbe Waffe in besserer Stufe aufhebt, wertet sie automatisch auf. Modelle ab Episch leuchten, legendäre tragen Goldbeschläge.
 - Waffenrollen (jede Waffe ist in ihrem Bereich die beste; Schaden fällt mit der Entfernung ab, Dauerfeuer vergrößert die Streuung, das Fadenkreuz zeigt sie an):
 
   | Waffe | Stärkster Bereich | Besonderheit |
@@ -61,7 +65,11 @@ Interpolation anderer Spieler               • Matchmaking/Lobbys (RoomManager)
   | Taifun-Schrotflinte | 0–8 m | 8 Schrotkugeln: aus nächster Nähe fast ein Treffer zum Ausschalten |
   | Himmelsgewehr | 15–70 m | Streuung wächst bei Dauerfeuer – in Feuerstößen schießen |
   | Mondlicht-Präzisionsgewehr | ab 60 m | Keine Streuung, Kopftreffer ×2 |
-- Schrumpfende Zone in 7 Phasen mit steigendem Schaden außerhalb; danach verschwindet sie ganz
+  | Donnerrevolver | 10–70 m | Langsamer, harter Einzelschuss, Kopftreffer ×2 |
+  | Sturmflinte | 0–14 m | Halbautomatische Schrotflinte mit 6 Kugeln, schneller als die Taifun |
+  | Gewitter-MG | 10–40 m | 120 Schuss, hohe Feuerrate, Streuung wächst stark |
+  | Falkenauge | 70–150 m | Halbautomatisches Präzisionsgewehr, Kopftreffer ×1,8 |
+- Schrumpfende Zone in 6 immer schnelleren Phasen mit steigendem Schaden außerhalb; danach wandert die Endzone und verschwindet schließlich ganz
 - HUD: Lebenspunkte/Schild, Waffenslots/Munition, verbleibende Teilnehmer, Eliminierungen, Zonenstatus und Timer, Minikarte mit aktueller und nächster Zone, Killfeed, Treffermarker, Schadenszahlen, Meldungen für Treffer/Ausscheiden/Sieg, Tab-Übersicht
 - Zuschauermodus nach dem Ausscheiden, Ergebnisbildschirm mit Platzierungen
 - KI-Gegner: landen bei Beute, sammeln Waffen/Munition/Heilung, wählen die Waffe nach Entfernung, greifen an (mit Reaktionszeit und Streuung), weichen der Zone aus und befreien sich, wenn sie festhängen
@@ -168,7 +176,7 @@ Laufzeitdaten (nicht im Repository): `dist/` (Build-Ergebnis), `data/kumo-royale
 | `PORT` | `3000` | HTTP- und WebSocket-Port (beides auf einem Port) |
 | `HOST` | `0.0.0.0` | Netzwerkschnittstelle. `0.0.0.0` = von anderen Geräten erreichbar. Hinter Nginx auf demselben Host: `127.0.0.1` |
 | `DB_PATH` | `data/kumo-royale.db` | Pfad der SQLite-Datei (relativ zum Projektordner oder absolut) |
-| `MAX_PLAYERS` | `24` | Teilnehmer pro Partie (2–32), Rest wird mit KI aufgefüllt |
+| `MAX_PLAYERS` | `24` | Teilnehmer pro Mehrspielerpartie (2–40), Rest wird mit KI aufgefüllt; Einzelspieler hat immer 40 |
 | `LOBBY_WAIT_SECONDS` | `30` | Wartezeit öffentlicher/privater Lobbys bis zum automatischen Start |
 | `MAX_ROOMS` | `40` | Maximale gleichzeitige Räume |
 | `MAX_CONNECTIONS_PER_IP` | `8` | Schutz gegen Verbindungsfluten |

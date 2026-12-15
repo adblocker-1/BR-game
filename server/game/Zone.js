@@ -1,12 +1,13 @@
 // Schrumpfende Gefahrenzone (serverseitig maßgeblich).
-import { ARENA_HALF, ZONE_PHASES, ZONE_START_RADIUS, ZONE_FINAL_DPS } from '../../shared/constants.js';
+import { ARENA_HALF, ZONE_PHASES, ZONE_START_RADIUS, ZONE_FINAL_DPS, ZONE_MOVE } from '../../shared/constants.js';
 
 export class Zone {
-  constructor(rand, phases = ZONE_PHASES) {
+  constructor(rand, phases = ZONE_PHASES, move = ZONE_MOVE) {
     this.rand = rand;
     this.phases = phases;
+    this.move = move;
     this.phase = 0; // Index der aktuellen Phase
-    this.stage = 'wait'; // wait | shrink | final
+    this.stage = 'wait'; // wait | shrink | move (Endzone wandert) | final
     this.timer = phases.length ? phases[0].wait : 0;
     this.cx = 0;
     this.cz = 0;
@@ -33,6 +34,7 @@ export class Zone {
 
   get dps() {
     if (this.stage === 'final') return ZONE_FINAL_DPS;
+    if (this.stage === 'move') return this.move.dps;
     const p = this.phases[this.phase];
     if (!p) return ZONE_FINAL_DPS;
     // Während der Wartezeit gilt noch der Schaden der vorherigen Phase
@@ -43,6 +45,10 @@ export class Zone {
   update(dt) {
     if (this.stage === 'final') return;
     this.timer -= dt;
+    if (this.stage === 'move') {
+      this.updateMove(dt);
+      return;
+    }
     const p = this.phases[this.phase];
     if (this.stage === 'wait') {
       if (this.timer <= 0) {
@@ -61,14 +67,63 @@ export class Zone {
         this.r = this.to.r;
         this.phase += 1;
         if (this.phase >= this.phases.length) {
-          this.stage = 'final';
-          this.timer = 0;
+          this.startMove();
         } else {
           this.stage = 'wait';
           this.timer = this.phases[this.phase].wait;
           this.to = this.pickNext(this.phase);
         }
       }
+    }
+  }
+
+  // Endzone: wandert ständig zu neuen Punkten und wird dabei kleiner, bis nichts mehr übrig ist
+  startMove() {
+    if (!this.move || this.move.time <= 0 || this.r <= 0) {
+      this.stage = 'final';
+      this.timer = 0;
+      this.r = 0;
+      return;
+    }
+    this.stage = 'move';
+    this.timer = this.move.time;
+    this.from = { cx: this.cx, cz: this.cz, r: this.r };
+    this.hopT = 0;
+    this.pickHop();
+  }
+
+  pickHop() {
+    const a = this.rand() * Math.PI * 2;
+    const d = this.move.hop * this.move.speed * (0.6 + this.rand() * 0.4);
+    const lim = ARENA_HALF - 10;
+    this.to = {
+      cx: Math.max(-lim, Math.min(lim, this.cx + Math.cos(a) * d)),
+      cz: Math.max(-lim, Math.min(lim, this.cz + Math.sin(a) * d)),
+      r: this.from.r * Math.max(0, this.timer - this.move.hop) / this.move.time,
+    };
+  }
+
+  updateMove(dt) {
+    const k = Math.max(0, this.timer) / this.move.time;
+    this.r = this.from.r * k;
+    const dx = this.to.cx - this.cx;
+    const dz = this.to.cz - this.cz;
+    const d = Math.hypot(dx, dz);
+    const step = Math.min(d, this.move.speed * dt);
+    if (d > 1e-6) {
+      this.cx += (dx / d) * step;
+      this.cz += (dz / d) * step;
+    }
+    this.hopT += dt;
+    if (this.hopT >= this.move.hop) {
+      this.hopT = 0;
+      this.pickHop();
+    }
+    if (this.timer <= 0) {
+      this.stage = 'final';
+      this.timer = 0;
+      this.r = 0;
+      this.to = { cx: this.cx, cz: this.cz, r: 0 };
     }
   }
 
@@ -87,7 +142,7 @@ export class Zone {
       tz: round2(this.to.cz),
       tr: round2(this.to.r),
       st: this.stage,
-      t: Math.max(0, Math.ceil(this.timer)),
+      t: Math.max(0, Math.ceil(this.stage === 'move' ? this.timer : this.timer)),
       ph: Math.min(this.phase + 1, this.phases.length),
       n: this.phases.length,
       dps: this.dps,
