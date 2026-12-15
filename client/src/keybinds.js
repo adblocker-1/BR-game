@@ -13,6 +13,7 @@ export const ACTIONS = [
   { id: 'sprint', label: 'Sprinten / Sinken', keys: ['ShiftLeft', ''] },
   { id: 'crouch', label: 'Ducken / Slide', keys: ['KeyC', ''] },
   { id: 'fire', label: 'Angreifen / Schießen', keys: ['Mouse0', ''] },
+  { id: 'aim', label: 'Zielfernrohr (gedrückt halten)', keys: ['Mouse2', ''] },
   { id: 'use', label: 'Aufnehmen / Tauschen', keys: ['KeyE', ''] },
   { id: 'slot1', label: 'Nahkampf (Feld 1)', keys: ['Digit1', ''] },
   { id: 'slot2', label: 'Waffe 2', keys: ['Digit2', ''] },

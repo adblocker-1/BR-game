@@ -6,6 +6,7 @@
 //   bloom:   Streuungszuwachs je Schuss, bloomDecay: Abbau pro Sekunde (exponentiell), bloomMax: Obergrenze
 //   pierce:  Anteil des Schadens, der am Schild vorbei direkt auf die Lebenspunkte geht
 //   minR:    niedrigste Seltenheit, in der die Waffe vorkommt; tier: Grundstärke (für Bots und Beuteverteilung)
+//   scope:   Vergrößerung des Zielfernrohrs (nur Darstellung im Client, der Server rechnet gleich)
 export const BASE_WEAPONS = {
   blade: {
     id: 'blade', name: 'Energieklinge', type: 'melee', tier: 0, minR: 0, maxR: 0,
@@ -54,6 +55,7 @@ export const BASE_WEAPONS = {
   sniper: {
     id: 'sniper', name: 'Mondlicht-Präzisionsgewehr', type: 'gun', tier: 4, minR: 1, maxR: 3,
     dmg: [72, 80, 88, 95], cooldown: 1.4, spread: 0, range: 260, pellets: 1, ammoPickup: 12, headshot: 2,
+    scope: 4,
   },
 };
 

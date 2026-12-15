@@ -585,3 +585,30 @@ body.paper #menu dialog .keybinds button.bind { background: var(--pp-2); border-
 body.paper #menu dialog .keybinds button.bind.listening { background: var(--stamp); color: #fff; }
 body.paper #menu dialog .keybinds #keybind-reset { color: var(--ink); background: var(--pp-2); border: 1px solid var(--ink-2); }
 #menu dialog #keybind-note { color: var(--sun, #ffda75); }
+
+/* ---------- Zielfernrohr ---------- */
+#scope {
+  position: absolute; inset: 0; pointer-events: none; --r: min(44vh, 44vw); --ink-s: var(--ink, #2a2118);
+  background: radial-gradient(circle at center, transparent calc(var(--r) - 1px), var(--ink-s) calc(var(--r) + 1px));
+}
+#scope .lens {
+  position: absolute; left: 50%; top: 50%; width: calc(var(--r) * 2); height: calc(var(--r) * 2);
+  transform: translate(-50%, -50%); border-radius: 50%;
+  box-shadow: inset 0 0 0 5px var(--ink-s), inset 0 0 0 9px #f4ecd955, inset 0 0 50px 18px #2a211880;
+  /* Fadenkreuz: dünne Linien durch die Mitte, dicke Balken außen */
+  background:
+    linear-gradient(var(--ink-s), var(--ink-s)) center / 100% 1.5px no-repeat,
+    linear-gradient(var(--ink-s), var(--ink-s)) center / 1.5px 100% no-repeat,
+    linear-gradient(90deg, var(--ink-s) 0 32%, transparent 32% 68%, var(--ink-s) 68%) center / 100% 5px no-repeat,
+    linear-gradient(var(--ink-s) 0 32%, transparent 32% 68%, var(--ink-s) 68%) center / 5px 100% no-repeat;
+}
+#scope .lens b {
+  position: absolute; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px 0 0 -3px; border-radius: 50%;
+  background: var(--stamp, #c4392f); box-shadow: 0 0 0 1.5px #f4ecd9cc;
+}
+#hud.scoped #crosshair { display: none; }
+#hud.scoped .hud-br { opacity: .6; }
+
+#touch-ui .t-aim { width: 54px; height: 54px; right: calc(192px + var(--safe-r)); bottom: calc(104px + var(--safe-b)); display: none; }
+#touch-ui.can-scope .t-aim { display: grid; }
+#touch-ui.gliding .t-aim, #touch-ui.riding .t-aim, #touch-ui.dead .t-aim { display: none; }
