@@ -1,0 +1,4 @@
+noto-sans-jp-schilder.woff2: Teilmenge (nur die Zeichen der Leuchtschilder) von
+Noto Sans JP Bold, Copyright 2014-2021 Adobe (http://www.adobe.com/), mit dem
+reservierten Namen „Source“. Lizenz: SIL Open Font License 1.1,
+https://openfontlicense.org
