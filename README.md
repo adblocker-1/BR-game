@@ -41,6 +41,7 @@ Interpolation anderer Spieler               • Matchmaking/Lobbys (RoomManager)
   - **Kirschhof** – kleine Karte für schnelle Runden: 380 × 380 m mit einer Halle in der Mitte, zwei Dorfringen und vier Hotspots. 32 Teilnehmende, alle starten mit einer Kirschpistole, mehr und bessere Beute, fünf kurze Zonenphasen; nach gut 3 Minuten ist die Zone zu (Testpartien enden meist nach 1,5–2 Minuten).
   - **Tokio** – große Stadtkarte (1000 × 1000 m, 100 Teilnehmende) nach dem Vorbild Tokios: Straßenraster mit Alleen, Zebrastreifen und parkenden Autos, Hochhäuser mit Läden, Leuchtschildern und Videowänden (im Zentrum am höchsten, alle erkletterbar), Altstadtviertel mit Holzhäusern, eine große Kreuzung mit diagonalen Zebrastreifen, ein rot-weißer Fernsehturm mit Aussichtsplattform in 24 m (über die Beine erreichbar), ein Schreinpark mit Tor und Wald, ein Fluss mit Brücken und eine Hochbahn mit abgestellten Zügen (über die Stützen erreichbar). Fünf große Gebäude (Hauptbahnhof, Kaufhaus, Bibliothek, Rathaus, Hafenmarkt) haben Innenräume und Beute.
   - Größe, Zonenablauf und Teilnehmerzahl stehen in `shared/maps.js`, der Stadtaufbau in `shared/city.js`. `node scripts/round-times.js tokio 6` misst Rundenlängen je Karte.
+- **Fahrzeuge (Tokio und Bergtal).** In Tokio stehen 16 Autos und 14 Motorräder auf den Straßen, in Bergtal 14 Motorräder bei Dörfern, Schreinen und Hotspots, auf Kirschhof gibt es keine. Mit `F` (in den Einstellungen änderbar) steigt man neben einem Fahrzeug ein und aus; am Steuer ist `W` Gas, `S` Bremse bzw. rückwärts, `A`/`D` lenken und die Leertaste die Handbremse. Fahrphysik, Kollision und Schaden rechnet der Server, der Client sagt die eigene Fahrt mit derselben Physik voraus (`shared/vehicles.js`). Fahrzeuge haben eigene Lebenspunkte (Auto 420, Motorrad 200), nehmen Schaden durch Schüsse, Zusammenstöße und harte Aufpralle, qualmen bei wenig Zustand und explodieren bei null (Flächenschaden im Umkreis von 6 m). Wer mit Tempo jemanden anfährt, verursacht Schaden. Im Auto ist man vor Schüssen geschützt, auf dem Motorrad nicht; am Steuer kann man nicht schießen. Motorgeräusch mit Drehzahl und Gängen, Ein-/Ausstieg, Quietschen, Aufprall und Explosion sind prozedurale Web-Audio-Klänge. KI-Gegner fahren nicht.
 - **Rundenlänge.** Sechs Zonenphasen werden immer schneller (Wartezeit 70 → 14 s, Schrumpfen 50 → 16 s). Danach wandert die letzte, kleine Zone 75 Sekunden lang alle 7 Sekunden an eine neue Stelle und wird dabei bis auf null kleiner. Insgesamt dauert das 8 Minuten. Sobald nur noch eine Figur lebt, endet die Runde. Die eigene Spielzeit kann also deutlich kürzer ausfallen. Mit `node scripts/round-times.js` lassen sich zwölf Partien mit identischen Startwerten (Seeds 1 bis 12), einem passiven Spieler und 23 Bots vergleichen.
 - **Bergtal:** Ein Wegenetz verbindet die Häuser mit dem zentralen Tor. Der Boden nutzt dieselbe Karte für Wegkanten, Schatten und Grasbewuchs. Baumkronen und Wildblumen entstehen aus prozeduralen Blattgruppen. Die beiden Pagoden außerhalb des Spielfelds dienen der Orientierung. Kirschhaine, bewegte Stoffbanner, Schilf und Seerosen gliedern die Landschaft.
 - **Licht und Wasser.** Auf „Hoch“ berechnet das Spiel Kontaktschatten aus dem Tiefenbild. In Ufernähe rendert eine zweite Kamera die Spiegelung mit 512 × 288 Pixeln. Das erhöht die GPU-Last. In der Ferne, im Gleitflug und auf „Mittel“ oder „Niedrig“ wird eine Himmelsreflexion berechnet. Auf „Niedrig“ entfallen zusätzlich Wildblumen, Grashalme, Schilf, dynamische Schlagschatten und Bloom.
@@ -142,6 +143,7 @@ Interpolation anderer Spieler               • Matchmaking/Lobbys (RoomManager)
 │   ├── world.js                  Arena-Generator, Bewegung, Kollision, Strahltests
 │   ├── weapons.js                Waffenwerte, Schadensabfall, Streuungszuwachs
 │   ├── characters.js             Figurendefinitionen, KI-Namen
+│   ├── vehicles.js               Fahrzeugwerte, Fahrphysik, Fahrzeugschaden und -platzierung
 │   └── rng.js                    Deterministischer Zufall
 ├── server/
 │   ├── index.js                  Express + Socket.IO, Validierung, Flutschutz, Shutdown
@@ -510,6 +512,7 @@ Im Browser:
 | Linksklick | Angreifen/Schießen (gedrückt halten = Dauerfeuer im Takt der Waffe) |
 | `1` `2` `3` / Mausrad | Waffe wählen (1 = Energieklinge) |
 | `E` | Waffe aufnehmen bzw. gegen die aktuelle tauschen (in freie Slots automatisch) |
+| `F` | In Auto/Motorrad ein- und aussteigen; am Steuer: `W` Gas, `S` Bremse/rückwärts, `A` `D` lenken, `Leertaste` Handbremse |
 | `Tab` | Teilnehmerübersicht |
 | `M` | Ton an/aus |
 | `Esc` | Maus freigeben (Menü zum Verlassen der Partie) |
@@ -524,6 +527,7 @@ Im Browser:
 | ⤒ Springen | Springen; auf dem Drachen: Abspringen |
 | ⤓ Ducken | Ducken (halten); im Sprint: Slide; im Gleitflug: Sinken |
 | Nehmen | Waffe aufnehmen/tauschen (erscheint neben einer Waffe) |
+| Einsteigen / Aussteigen | Erscheint neben einem Fahrzeug; am Steuer: Joystick hoch = Gas, runter = Bremse, seitlich = lenken, ⤒ = Bremse |
 | Waffenfeld antippen | Waffe wählen |
 | ⏸ / 👥 | Pause (Ton, Partie verlassen) / Teilnehmerübersicht |
 

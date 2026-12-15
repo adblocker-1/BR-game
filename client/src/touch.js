@@ -44,7 +44,7 @@ export class TouchControls {
     this.vec = { x: 0, y: 0 };
     this.held = new Set(); // gehaltene Aktionstasten: fire, fire2, jump, crouch
     this.last = new Map(); // letzte Position je Finger (Kamera)
-    this.context = { riding: false, gliding: false };
+    this.context = { riding: false, gliding: false, driving: false, canDrive: false };
 
     const zoneMove = root.querySelector('.zone-move');
     const zoneLook = root.querySelector('.zone-look');
@@ -56,6 +56,12 @@ export class TouchControls {
     root.querySelector('[data-act="use"]').addEventListener('pointerdown', (e) => {
       e.preventDefault();
       input.useLatch = true;
+      this.flash(e.currentTarget);
+    });
+    // Ein- und Aussteigen (nur sichtbar neben einem freien Fahrzeug oder am Steuer)
+    root.querySelector('[data-act="vehicle"]')?.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      input.vehicleLatch = true;
       this.flash(e.currentTarget);
     });
     // Zielfernrohr: Antippen schaltet ein und aus (Halten wäre neben Zielen und Feuern zu fummelig)
@@ -132,6 +138,7 @@ export class TouchControls {
   look(dx, dy) {
     const s = LOOK_SPEED * this.input.sensitivity * this.input.lookScale;
     const input = this.input;
+    if (dx || dy) input.lastLookAt = performance.now();
     input.yaw -= dx * s;
     input.pitch = Math.max(-MAX_PITCH, Math.min(MAX_PITCH, input.pitch - dy * s));
   }
@@ -211,9 +218,12 @@ export class TouchControls {
   }
 
   // Spielzustand für die passenden Tasten: Drache, Gleitflug, Boden, Aufnehmen möglich
-  setContext({ riding, gliding, canUse, alive, canScope = false, scoped = false }) {
+  setContext({ riding, gliding, canUse, alive, canScope = false, scoped = false, driving = false, canDrive = false }) {
     const c = this.context;
-    if (c.riding === riding && c.gliding === gliding && c.canUse === canUse && c.alive === alive && c.canScope === canScope && c.scoped === scoped) return;
+    if (c.riding === riding && c.gliding === gliding && c.canUse === canUse && c.alive === alive && c.canScope === canScope && c.scoped === scoped
+      && c.driving === driving && c.canDrive === canDrive) return;
+    c.driving = driving;
+    c.canDrive = canDrive;
     c.riding = riding;
     c.gliding = gliding;
     c.canUse = canUse;
@@ -227,6 +237,8 @@ export class TouchControls {
     cl.toggle('gliding', gliding && !riding);
     cl.toggle('can-use', !!canUse);
     cl.toggle('dead', !alive);
+    cl.toggle('driving', driving && alive);
+    cl.toggle('can-drive', canDrive && alive);
   }
 
   // Tastenbits wie bei der Tastatur

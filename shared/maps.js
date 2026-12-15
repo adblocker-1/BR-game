@@ -24,6 +24,8 @@ export const MAPS = {
     districts: DISTRICTS,
     zone: { phases: ZONE_PHASES, move: ZONE_MOVE, finalDps: 20 },
     dragon: { offset: 160 },
+    // Fahrzeuge: im Tal nur Motorräder (neben Dörfern, Brunnen und Schreinen)
+    vehicles: { moto: 14 },
     valley: {
       villageRings: [0.2, 0.42, 0.64, 0.86],
       villageCounts: [4, 7, 10, 13],
@@ -60,6 +62,7 @@ export const MAPS = {
       finalDps: 22,
     },
     dragon: { offset: 60 },
+    vehicles: null, // keine Fahrzeuge auf der kleinen Karte
     fast: { startWeapon: 'pistol', richLoot: true, lootChance: 1.25 },
     valley: {
       villageRings: [0.42, 0.82],
@@ -105,6 +108,8 @@ export const MAPS = {
       finalDps: 20,
     },
     dragon: { offset: 180 },
+    // Fahrzeuge: Autos und Motorräder auf den Straßen
+    vehicles: { car: 16, moto: 14 },
   },
 };
 

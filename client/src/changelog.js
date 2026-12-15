@@ -6,6 +6,18 @@
 
 export const CHANGELOG = [
   {
+    version: '1.8.0',
+    date: '2026-12-15',
+    title: 'Autos und Motorräder',
+    changes: [
+      { type: 'neu', text: 'Fahrzeuge: In Tokio stehen Autos und Motorräder auf den Straßen, im Bergtal Motorräder bei Dörfern und Schreinen. Kirschhof bleibt ohne Fahrzeuge.' },
+      { type: 'neu', text: 'Mit F einsteigen und aussteigen (in den Einstellungen änderbar). W Gas, S Bremse und Rückwärts, A/D lenken, Leertaste Handbremse. Auf dem Handy erscheint neben einem Fahrzeug der Knopf „Einsteigen“, der Joystick lenkt.' },
+      { type: 'neu', text: 'Fahrzeuge nehmen Schaden durch Schüsse und harte Zusammenstöße, qualmen und explodieren am Ende. Wer zu Fuß überfahren wird, verliert Lebenspunkte. Im Auto schützt die Karosserie, auf dem Motorrad bleibt man treffbar. Am Steuer wird nicht geschossen.' },
+      { type: 'neu', text: 'Sounds: Motor mit Gangwechseln, Tür und Anlasser beim Einsteigen, Aussteigen, Reifenquietschen, Aufprall und Explosion.' },
+      { type: 'besser', text: 'Freie Fahrzeuge in der Nähe erscheinen als blaue Punkte auf der Minikarte.' },
+    ],
+  },
+  {
     version: '1.7.1',
     date: '2026-12-15',
     title: 'Immer volle Partien',

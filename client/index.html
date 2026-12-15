@@ -117,9 +117,10 @@
                 <li><kbd data-key="crouch">C</kbd> ducken · im Sprint <kbd data-key="crouch">C</kbd> = Slide · <kbd data-key="jump">Leertaste</kbd> vom Drachen abspringen</li>
                 <li><kbd>Maus</kbd> umsehen · <kbd data-key="fire">Linksklick</kbd> angreifen/schießen</li>
                 <li><kbd data-key="slot1">1</kbd><kbd data-key="slot2">2</kbd><kbd data-key="slot3">3</kbd> / Mausrad Waffe wechseln · <kbd data-key="use">E</kbd> Waffe aufnehmen/tauschen</li>
+                <li><kbd data-key="vehicle">F</kbd> in Auto oder Motorrad ein- und aussteigen · am Steuer <kbd data-key="fwd">W</kbd> Gas, <kbd data-key="back">S</kbd> Bremse/Rückwärts, <kbd data-key="left">A</kbd><kbd data-key="right">D</kbd> lenken, <kbd data-key="jump">Leertaste</kbd> Handbremse (Tokio: Autos und Motorräder, Bergtal: Motorräder)</li>
                 <li><kbd data-key="scores">Tab</kbd> Teilnehmerübersicht · <kbd data-key="mute">M</kbd> Ton an/aus · <kbd>Esc</kbd> Maus freigeben</li>
                 <li>Munition, Medikits und Schilde werden beim Darüberlaufen automatisch aufgenommen.</li>
-                <li class="mob"><b>Touch:</b> linker Daumen läuft (ganz nach vorn = sprinten) · rechter Daumen dreht die Kamera · Feuertaste halten und ziehen = schießen und zielen · ⤒ springen/abspringen, in der Luft noch einmal tippen = Doppelsprung · ⤓ ducken, im Sprint sliden, im Gleitflug sinken · Waffenfelder antippen = wechseln</li>
+                <li class="mob"><b>Touch:</b> linker Daumen läuft (ganz nach vorn = sprinten) · rechter Daumen dreht die Kamera · Feuertaste halten und ziehen = schießen und zielen · ⤒ springen/abspringen, in der Luft noch einmal tippen = Doppelsprung · ⤓ ducken, im Sprint sliden, im Gleitflug sinken · Waffenfelder antippen = wechseln · neben einem Fahrzeug „Einsteigen“ tippen, dann Joystick hoch = Gas, runter = Bremse, seitlich = lenken</li>
               </ul>
             </details>
       </dialog>
@@ -176,6 +177,13 @@
       <div id="center-msg"></div>
       <div id="sub-msg"></div>
       <div id="prompt" class="pill hidden"></div>
+      <!-- Fahrzeug am Steuer: Name, Zustand, Tempo -->
+      <div id="vehicle-panel" class="pill hidden" aria-live="off">
+        <b id="vehicle-name">Auto</b>
+        <div class="bar vhp"><div id="vehicle-fill"></div></div>
+        <span id="vehicle-speed">0 km/h</span>
+        <span id="vehicle-hint"></span>
+      </div>
       <div class="hud-bl">
         <div class="bar armor"><div id="armor-fill"></div><span id="armor-text"></span></div>
         <div class="bar hp"><div id="hp-fill"></div><span id="hp-text"></span></div>
@@ -197,8 +205,11 @@
         <button class="tbtn t-aim" data-act="aim" aria-label="Zielfernrohr an oder aus">
           <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 4V9M12 15V20M4 12H9M15 12H20"/></svg><span>Zielen</span>
         </button>
+        <button class="tbtn t-vehicle" data-act="vehicle" aria-label="Ein- oder aussteigen">
+          <svg viewBox="0 0 24 24"><path d="M4 15 6 9H18L20 15M3 15H21V18H3ZM7 18V20M17 18V20"/></svg><span class="l-enter">Einsteigen</span><span class="l-exit">Aussteigen</span>
+        </button>
         <button class="tbtn t-jump" data-hold="jump" aria-label="Springen">
-          <svg viewBox="0 0 24 24"><path d="M5 13 12 6 19 13M5 19 12 12 19 19"/></svg><span class="l-jump">Springen</span><span class="l-ride">Abspringen</span>
+          <svg viewBox="0 0 24 24"><path d="M5 13 12 6 19 13M5 19 12 12 19 19"/></svg><span class="l-jump">Springen</span><span class="l-ride">Abspringen</span><span class="l-brake">Bremse</span>
         </button>
         <button class="tbtn t-crouch" data-hold="crouch" aria-label="Ducken">
           <svg viewBox="0 0 24 24"><path d="M5 5 12 12 19 5M5 11 12 18 19 11"/></svg><span class="l-crouch">Ducken</span><span class="l-sink">Sinken</span>
@@ -229,7 +240,7 @@
         <h2 class="mob">Tippen zum Spielen</h2>
         <p class="desk">Die Partie läuft weiter. Mit der Maus drehst du die Kamera. Mit <kbd>Esc</kbd> gibst du sie wieder frei.</p>
         <p class="mob">Die Partie läuft weiter. Linker Daumen: laufen (ganz nach vorn = sprinten). Rechter Daumen: Kamera drehen und zielen.</p>
-        <p class="small muted desk"><span data-key="move">WASD</span> bewegen · <span data-key="sprint">Shift</span> sprinten · <span data-key="jump">Leertaste</span> springen (2× Doppelsprung) · <span data-key="crouch">C</span> ducken/sliden · <span data-key="fire">Linksklick</span> angreifen · <span data-key="use">E</span> aufnehmen · <span data-key="slot1">1</span>/<span data-key="slot2">2</span>/<span data-key="slot3">3</span> Waffen · Tasten änderst du im Menü unter Einstellungen</p>
+        <p class="small muted desk"><span data-key="move">WASD</span> bewegen · <span data-key="sprint">Shift</span> sprinten · <span data-key="jump">Leertaste</span> springen (2× Doppelsprung) · <span data-key="crouch">C</span> ducken/sliden · <span data-key="fire">Linksklick</span> angreifen · <span data-key="use">E</span> aufnehmen · <span data-key="vehicle">F</span> einsteigen · <span data-key="slot1">1</span>/<span data-key="slot2">2</span>/<span data-key="slot3">3</span> Waffen · Tasten änderst du im Menü unter Einstellungen</p>
         <p class="small muted mob">Feuer halten und ziehen = schießen und zielen · ⤒ springen (2× Doppelsprung) · ⤓ ducken/sliden · Waffenfelder antippen</p>
         <div class="row">
           <button id="btn-mute" class="small-btn mob">Ton an/aus</button>

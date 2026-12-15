@@ -15,6 +15,8 @@ export class Input {
     this.pitch = -0.1;
     this.sensitivity = Number(localStorage.getItem('kumo.sens')) || 1;
     this.useLatch = false;
+    this.vehicleLatch = false; // Ein-/Aussteigen: ein Tastendruck = ein Eingabepaket mit KEY.VEHICLE
+    this.lastLookAt = 0; // Zeitpunkt der letzten Kamerabewegung (Fahrzeugkamera folgt sonst von selbst)
     this.fireLatch = false; // kurzer Klick zwischen zwei Eingabepaketen soll trotzdem schießen
     this.jumpLatch = false; // ebenso ein kurzer Sprungtipp (wichtig für den Doppelsprung)
     this.slotRequest = -1;
@@ -34,6 +36,7 @@ export class Input {
     document.addEventListener('mousemove', (e) => {
       if (!this.locked || this.touchMode) return;
       const s = 0.0022 * this.sensitivity * this.lookScale;
+      if (e.movementX || e.movementY) this.lastLookAt = performance.now();
       this.yaw -= e.movementX * s;
       this.pitch -= e.movementY * s;
       this.pitch = Math.max(-MAX_PITCH, Math.min(MAX_PITCH, this.pitch));
@@ -87,6 +90,7 @@ export class Input {
     this.touch?.reset();
     this.keys.clear();
     this.useLatch = false;
+    this.vehicleLatch = false;
     this.fireLatch = false;
     this.jumpLatch = false;
     this.aimToggle = false;
@@ -173,6 +177,7 @@ export class Input {
     if (down) {
       if (action === 'scores' && !repeat) this.emit('tab', true);
       if (action === 'use' && !repeat) this.useLatch = true;
+      if (action === 'vehicle' && !repeat) this.vehicleLatch = true;
       if (action === 'fire' && !repeat) this.fireLatch = true;
       if (action === 'jump' && !repeat) this.jumpLatch = true;
       if (action === 'slot1') this.slotRequest = 0;
@@ -191,6 +196,7 @@ export class Input {
   sample() {
     if (!this.locked) {
       this.useLatch = false;
+      this.vehicleLatch = false;
       this.fireLatch = false;
       this.jumpLatch = false;
       return 0;
@@ -212,6 +218,10 @@ export class Input {
     if (this.useLatch) {
       bits |= KEY.USE;
       this.useLatch = false;
+    }
+    if (this.vehicleLatch) {
+      bits |= KEY.VEHICLE;
+      this.vehicleLatch = false;
     }
     return bits;
   }

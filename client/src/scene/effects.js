@@ -56,7 +56,9 @@ export class Effects {
     this.puffs = [];
     // Wiederverwendung: Leuchtspuren, Sterne, Staub und Funken behalten Mesh + Material,
     // statt bei jedem Schuss neue Materialien anzulegen (spart Speicher und Shader-Updates)
-    this.pool = { tracer: [], flash: [], star: [], puff: [], spark: [] };
+    this.pool = { tracer: [], flash: [], star: [], puff: [], spark: [], ball: [] };
+    this.balls = []; // Feuerbälle (Explosionen)
+    this.ballGeo = new THREE.IcosahedronGeometry(1, 2);
     this.petals = this.createPetals();
     scene.add(this.petals);
   }
@@ -118,6 +120,45 @@ export class Effects {
     this.impact(pos, color, 14);
     this.impact(pos, '#fff3a0', 8);
     this.dust(pos, 6, '#ffd9e8', 1.6);
+  }
+
+  // Aufsteigender Rauch (beschädigtes Fahrzeug, Explosion)
+  smoke(pos, color = '#5a5560', size = 0.8, life = 1.2, rise = 1.6, spread = 0.4) {
+    const m = this.take('puff', () => new THREE.Sprite(new THREE.SpriteMaterial({ map: this.puffTex, transparent: true, depthWrite: false })));
+    m.material.color.set(color);
+    m.material.opacity = 0.8;
+    m.scale.setScalar(0.01);
+    m.position.set(pos.x + (Math.random() - 0.5) * spread, pos.y, pos.z + (Math.random() - 0.5) * spread);
+    const v = new THREE.Vector3((Math.random() - 0.5) * spread * 2, rise * (0.7 + Math.random() * 0.6), (Math.random() - 0.5) * spread * 2);
+    this.scene.add(m);
+    this.puffs.push({ m, v, t: life, life, size });
+  }
+
+  // Fahrzeugexplosion: Lichtblitz, Feuerbälle, Funken und eine dunkle Rauchwolke
+  explosion(pos) {
+    const f = this.take('flash', () => new THREE.Sprite(this.flashMat));
+    f.position.copy(pos);
+    f.scale.setScalar(8);
+    this.scene.add(f);
+    this.flashes.push({ m: f, t: 0.16 });
+    this.star(pos, '#ffe27a', 4.6);
+    const colors = ['#ffe066', '#ffab2e', '#ff7a1f', '#ff4d24'];
+    for (let i = 0; i < 5; i++) {
+      const b = this.take('ball', () => new THREE.Mesh(this.ballGeo, new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, toneMapped: false })));
+      b.material.color.set(colors[i % colors.length]);
+      b.material.opacity = 1;
+      const a = Math.random() * Math.PI * 2;
+      const r = i === 0 ? 0 : 0.8 + Math.random() * 0.8;
+      b.position.set(pos.x + Math.cos(a) * r, pos.y + (i === 0 ? 0 : Math.random() * 0.9), pos.z + Math.sin(a) * r);
+      b.scale.setScalar(0.3);
+      this.scene.add(b);
+      const life = 0.45 + i * 0.07;
+      this.balls.push({ m: b, t: life, life, size: i === 0 ? 3.2 : 1.6 + Math.random() * 0.8, rise: 1.5 + Math.random() });
+    }
+    this.impact(pos, '#ffb347', 18);
+    this.impact(pos, '#ff5e3a', 10);
+    for (let i = 0; i < 16; i++) this.smoke(pos, i % 3 ? '#2f2a35' : '#4a4550', 3.4, 2.8, 3.2, 2.2);
+    this.dust(pos, 10, '#d9cbb0', 2.6);
   }
 
   impact(pos, color = '#ffe08a', count = 6) {
@@ -207,6 +248,18 @@ export class Effects {
         this.puffs.splice(i, 1);
       }
     }
+    for (let i = this.balls.length - 1; i >= 0; i--) {
+      const b = this.balls[i];
+      b.t -= dt;
+      const k = 1 - Math.max(0, b.t) / b.life;
+      b.m.scale.setScalar(b.size * (0.25 + Math.sin(Math.min(1, k * 1.4) * Math.PI * 0.5) * 0.9));
+      b.m.position.y += b.rise * dt;
+      b.m.material.opacity = k < 0.5 ? 1 : Math.max(0, 1 - (k - 0.5) / 0.5);
+      if (b.t <= 0) {
+        this.give('ball', b.m);
+        this.balls.splice(i, 1);
+      }
+    }
     for (let i = this.sparks.length - 1; i >= 0; i--) {
       const s = this.sparks[i];
       s.t -= dt;
@@ -235,7 +288,7 @@ export class Effects {
   }
 
   clear() {
-    const lists = { tracer: this.tracers, spark: this.sparks, flash: this.flashes, star: this.stars, puff: this.puffs };
+    const lists = { tracer: this.tracers, spark: this.sparks, flash: this.flashes, star: this.stars, puff: this.puffs, ball: this.balls };
     for (const [kind, list] of Object.entries(lists)) {
       for (const t of list) this.give(kind, t.m);
       list.length = 0;

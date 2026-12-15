@@ -2,7 +2,7 @@
 // Änderungen hier wirken auf Simulation (Server) und Vorhersage (Client) gleichermaßen.
 
 export const GAME_NAME = 'Kumo Royale';
-export const PROTOCOL_VERSION = 8; // 8: Doppelsprung und Fallschaden (Sprungzustand im Snapshot)
+export const PROTOCOL_VERSION = 9; // 9: Fahrzeuge (Einsteigetaste, Fahrzeugliste und Fahrzustand im Snapshot)
 
 // Simulation
 export const TICK_RATE = 30; // Server-Simulationsschritte pro Sekunde
@@ -78,8 +78,9 @@ export const KEY = Object.freeze({
   FIRE: 64,
   USE: 128,
   CROUCH: 256,
+  VEHICLE: 512, // Ein- und Aussteigen (Flanke)
 });
-export const KEY_MASK = 511;
+export const KEY_MASK = 1023;
 
 export const MAX_PITCH = 1.3;
 
@@ -94,6 +95,7 @@ export const FLAG = Object.freeze({
   SLIDE: 64,
   RIDING: 128, // sitzt noch auf dem Drachen (Figur unsichtbar)
   CLIMB: 256, // klettert an einer Wand
+  DRIVE: 512, // sitzt in einem Fahrzeug
 });
 
 // Zonenphasen: Wartezeit, Schrumpfdauer, Zielradius, Schaden pro Sekunde außerhalb

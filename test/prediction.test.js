@@ -68,7 +68,7 @@ test('Große Korrekturen werden sofort übernommen', () => {
   pr.reconcile(snap(server, 0));
   server.x += SNAP_DISTANCE + 3;
   pr.reconcile(snap(server, 0));
-  assert.deepEqual(pr.smooth, { x: 0, y: 0, z: 0 });
+  assert.deepEqual(pr.smooth, { x: 0, y: 0, z: 0, h: 0 });
   assert.equal(pr.displayPosition({}).x, server.x);
 });
 

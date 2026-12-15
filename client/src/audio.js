@@ -32,11 +32,12 @@ export class Sfx {
     return this.muted;
   }
 
-  noise(duration, freq, q, gain, type = 'bandpass') {
+  noise(duration, freq, q, gain, type = 'bandpass', delay = 0) {
     if (!this.ensure()) return;
-    const t = this.ctx.currentTime;
+    const t = this.ctx.currentTime + delay;
     const src = this.ctx.createBufferSource();
     src.buffer = this.noiseBuffer;
+    src.loop = true; // längere Geräusche (Explosion) wiederholen das halbsekündige Rauschen
     const f = this.ctx.createBiquadFilter();
     f.type = type;
     f.frequency.value = freq;
@@ -137,6 +138,127 @@ export class Sfx {
     this.tone(90, 1.1, 0.22 * volume, 'sawtooth', 150);
     this.tone(135, 0.9, 0.1 * volume, 'square', 220, 0.12);
     this.noise(1.0, 300, 0.7, 0.3 * volume, 'lowpass');
+  }
+
+  // ---------- Fahrzeuge ----------
+
+  // Laufender Motor als Dauerklang (null, wenn kein Audio möglich). Rückgabe: { set(rpm, last, volume), stop() }
+  // rpm 0 … 1 (Leerlauf … Drehzahlgrenze), last 0 … 1 (Gas), volume 0 … 1
+  engine(kind) {
+    if (!this.ensure()) return null;
+    const ctx = this.ctx;
+    const moto = kind === 'moto';
+    const base = moto ? 46 : 32; // Hz im Leerlauf
+    const top = moto ? 190 : 120;
+    const out = ctx.createGain();
+    out.gain.value = 0;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.Q.value = moto ? 4 : 2.5;
+    filter.frequency.value = 400;
+    // Zwei leicht verstimmte Sägezähne und ein Rechteck eine Oktave tiefer ergeben das Brummen
+    const a = ctx.createOscillator();
+    const b = ctx.createOscillator();
+    const sub = ctx.createOscillator();
+    a.type = 'sawtooth';
+    b.type = 'sawtooth';
+    sub.type = 'square';
+    const subGain = ctx.createGain();
+    subGain.gain.value = moto ? 0.25 : 0.45;
+    // Zündtakt: schnelles Flattern der Lautstärke (beim Motorrad stärker)
+    const pulse = ctx.createOscillator();
+    pulse.type = 'square';
+    const pulseDepth = ctx.createGain();
+    pulseDepth.gain.value = moto ? 0.35 : 0.18;
+    const amp = ctx.createGain();
+    amp.gain.value = 0.7;
+    pulse.connect(pulseDepth).connect(amp.gain);
+    a.connect(filter);
+    b.connect(filter);
+    sub.connect(subGain).connect(filter);
+    filter.connect(amp).connect(out).connect(this.master);
+    const nodes = [a, b, sub, pulse];
+    const setFreq = (rpm, when) => {
+      const f = base + (top - base) * rpm;
+      a.frequency.setTargetAtTime(f, when, 0.06);
+      b.frequency.setTargetAtTime(f * 1.012, when, 0.06);
+      sub.frequency.setTargetAtTime(f * 0.5, when, 0.06);
+      pulse.frequency.setTargetAtTime(f * (moto ? 0.5 : 0.25), when, 0.06);
+    };
+    setFreq(0, ctx.currentTime);
+    for (const n of nodes) n.start();
+    let stopped = false;
+    return {
+      set: (rpm, load, volume) => {
+        if (stopped) return;
+        const t = ctx.currentTime;
+        const r = Math.max(0, Math.min(1, rpm));
+        setFreq(r, t);
+        filter.frequency.setTargetAtTime(260 + r * (moto ? 1500 : 900) + load * 500, t, 0.08);
+        out.gain.setTargetAtTime(Math.max(0, Math.min(1, volume)) * (0.16 + 0.1 * load + 0.06 * r), t, 0.08);
+      },
+      stop: () => {
+        if (stopped) return;
+        stopped = true;
+        const t = ctx.currentTime;
+        out.gain.cancelScheduledValues(t);
+        out.gain.setTargetAtTime(0, t, 0.05);
+        for (const n of nodes) n.stop(t + 0.3);
+        setTimeout(() => out.disconnect(), 400);
+      },
+    };
+  }
+
+  // Einsteigen: Tür bzw. Seitenständer, dann Anlasser und kurzes Aufheulen
+  vehicleEnter(kind, volume = 1) {
+    if (volume <= 0.02) return;
+    if (kind === 'moto') {
+      this.noise(0.06, 2600, 3, 0.25 * volume, 'bandpass');
+      this.tone(70, 0.5, 0.16 * volume, 'sawtooth', 210, 0.12);
+      this.noise(0.4, 500, 0.8, 0.12 * volume, 'lowpass');
+    } else {
+      this.noise(0.12, 180, 0.9, 0.5 * volume, 'lowpass'); // Tür zu
+      this.tone(160, 0.05, 0.08 * volume, 'square', null, 0.02);
+      // Anlasser: schnelles Rattern
+      for (let i = 0; i < 5; i++) this.tone(55 + i * 4, 0.07, 0.1 * volume, 'square', 40, 0.18 + i * 0.08);
+      this.tone(48, 0.55, 0.14 * volume, 'sawtooth', 120, 0.6);
+    }
+  }
+
+  // Aussteigen: Tür auf und zu bzw. Ständer
+  vehicleExit(kind, volume = 1) {
+    if (volume <= 0.02) return;
+    if (kind === 'moto') this.noise(0.08, 2200, 3, 0.22 * volume, 'bandpass');
+    else {
+      this.noise(0.08, 900, 1.2, 0.18 * volume, 'bandpass');
+      this.noise(0.14, 170, 0.9, 0.45 * volume, 'lowpass', 0.25);
+    }
+  }
+
+  // Aufprall: dumpfer Schlag und Blech, lauter bei mehr Tempo
+  crash(intensity = 10, volume = 1) {
+    const k = Math.min(1, intensity / 20) * volume;
+    if (k <= 0.02) return;
+    this.noise(0.25 + k * 0.2, 140, 0.7, 0.8 * k, 'lowpass');
+    this.noise(0.18, 1600, 1.4, 0.35 * k, 'bandpass');
+    this.tone(320, 0.22, 0.08 * k, 'square', 140);
+    if (k > 0.5) this.tone(980, 0.3, 0.05 * k, 'triangle', 720, 0.03); // klirrendes Blech
+  }
+
+  // Explosion: tiefes Grollen und Knall
+  explosion(volume = 1) {
+    if (volume <= 0.02) return;
+    this.noise(0.5, 2200, 0.6, 0.5 * volume, 'bandpass');
+    this.noise(1.6, 120, 0.7, 1.0 * volume, 'lowpass');
+    this.tone(70, 1.2, 0.35 * volume, 'sawtooth', 28);
+    this.tone(45, 1.4, 0.25 * volume, 'square', 22, 0.05);
+  }
+
+  // Quietschende Reifen (Handbremse, scharfe Kurve)
+  skid(volume = 1) {
+    if (volume <= 0.02) return;
+    this.noise(0.28, 2400, 6, 0.16 * volume, 'bandpass');
+    this.tone(1250 + Math.random() * 200, 0.26, 0.025 * volume, 'triangle', 1100);
   }
 
   // Flügelschlag (leises Brausen)

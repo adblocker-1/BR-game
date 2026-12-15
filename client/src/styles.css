@@ -616,3 +616,28 @@ body.paper #menu dialog .keybinds #keybind-reset { color: var(--ink); background
 #touch-ui .t-aim { width: 54px; height: 54px; right: calc(192px + var(--safe-r)); bottom: calc(104px + var(--safe-b)); display: none; }
 #touch-ui.can-scope .t-aim { display: grid; }
 #touch-ui.gliding .t-aim, #touch-ui.riding .t-aim, #touch-ui.dead .t-aim { display: none; }
+
+/* ---------- Fahrzeuge ---------- */
+/* Am Steuer: Zustand und Tempo unten in der Mitte, kein Fadenkreuz (im Fahrzeug wird nicht geschossen) */
+#vehicle-panel { position: absolute; left: 50%; bottom: 92px; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; white-space: nowrap; }
+#vehicle-panel .bar.vhp { position: relative; width: 120px; height: 12px; }
+#vehicle-panel .bar.vhp div { background: linear-gradient(90deg, #f2b134, #ffe08a); }
+#vehicle-panel .bar.vhp.low div { background: linear-gradient(90deg, #ff3d6a, #ff9a7a); animation: pulse 0.6s infinite; }
+#vehicle-speed { min-width: 4.6em; text-align: right; font-variant-numeric: tabular-nums; }
+#hud.driving #crosshair, #hud.driving #hitmarker { display: none; }
+body.touch #vehicle-panel { bottom: calc(62px + env(safe-area-inset-bottom, 0px)); font-size: .8rem; gap: 6px; }
+body.touch #vehicle-panel .bar.vhp { width: 80px; }
+/* Handy: Waffenfelder liegen unten mittig wie die Fahrzeuganzeige; am Steuer wird ohnehin nicht geschossen */
+body.touch #hud.driving .hud-br { display: none; }
+#touch-ui .t-vehicle span { font-size: 9px; letter-spacing: -.02em; }
+/* Touch: Ein-/Aussteigen über dem Feuerknopf, am Steuer Bremse statt Springen */
+#touch-ui .t-vehicle { width: 64px; height: 64px; right: calc(30px + var(--safe-r)); bottom: calc(132px + var(--safe-b)); display: none; border-color: #9fe4ff; color: #9fe4ff; }
+#touch-ui .l-exit, #touch-ui .l-brake { display: none; }
+#touch-ui.can-drive .t-vehicle, #touch-ui.driving .t-vehicle { display: grid; }
+#touch-ui.can-drive.can-use .t-use { right: calc(104px + var(--safe-r)); bottom: calc(176px + var(--safe-b)); }
+#touch-ui.driving .l-enter, #touch-ui.driving .l-jump { display: none; }
+#touch-ui.driving .l-exit, #touch-ui.driving .l-brake { display: inline; }
+#touch-ui.driving :is(.t-fire, .t-fire2, .t-crouch, .t-use, .t-aim) { display: none; }
+#touch-ui.driving .t-jump { width: 80px; height: 80px; right: calc(26px + var(--safe-r)); bottom: calc(30px + var(--safe-b)); font-size: 12px; }
+#touch-ui.driving .t-vehicle { bottom: calc(126px + var(--safe-b)); }
+#touch-ui.dead .t-vehicle { display: none; }

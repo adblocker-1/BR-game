@@ -12,6 +12,8 @@ import { createRenderPipeline, setupLights, QUALITY } from './scene/pipeline.js'
 import { applyPaperScene } from './scene/paper.js';
 import { Predictor } from './prediction.js';
 import { characterStats } from '../../shared/characters.js';
+import { VEHICLE_KINDS, ENTER_RANGE, vehicleStats, vehicleDistance, rayVehicle } from '../../shared/vehicles.js';
+import { VehicleModel } from './scene/vehicles.js';
 
 const sunOffset = new THREE.Vector3(-60,48,-50);
 const lightRight = new THREE.Vector3(0,1,0).cross(sunOffset).normalize();
@@ -20,6 +22,11 @@ const MENU_SEED = 99;
 const INTERP_DELAY = 0.15; // Sekunden Puffer für die Interpolation fremder Spieler
 const CAM_DIST = 3.7;
 const TWO_PI = Math.PI * 2;
+const ENGINE_RANGE = 80; // m: so weit hört man Motoren
+const MAX_ENGINES = 4; // gleichzeitig laufende Motorgeräusche
+const CAM_FOLLOW_AFTER = 1200; // ms ohne Umsehen, dann dreht die Kamera hinter das Fahrzeug
+
+const escapeKey = (s) => s.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]);
 
 function lerpAngle(a, b, t) {
   let d = (b - a) % TWO_PI;
@@ -247,6 +254,15 @@ export class Game {
     }
     this.loot = new Map();
     for (const it of data.loot) this.addLoot(it);
+    // Fahrzeuge der Karte (Tokio: Autos und Motorräder, Bergtal: Motorräder)
+    this.vehicles = new Map();
+    this.driverOf = new Map(); // Spieler-ID → Fahrzeug-ID (aus dem letzten Snapshot)
+    this.engines = new Map(); // Fahrzeug-ID → laufendes Motorgeräusch
+    for (const v of data.vehicles || []) this.addVehicle(v.i, v.t, [v.i, VEHICLE_KINDS.indexOf(v.t), v.x, v.y, v.z, v.h, v.hp, 0, 0, 0]);
+    this.drivingId = 0;
+    this.driveHinted = false;
+    this.skidT = 0;
+    this.lastKeys = 0;
 
     this.snapshots = [];
     this.timeOffset = null;
@@ -310,12 +326,31 @@ export class Game {
     if (this.zoneMesh) this.zoneMesh.wall.removeFromParent();
     if (this.dragon) this.dragon.dispose();
     this.dragon = null;
+    if (this.vehicles) for (const v of this.vehicles.values()) v.model.dispose();
+    this.stopEngines();
+    this.vehicles = null;
     this.effects.clear();
     this.players = null;
     this.loot = null;
     this.worldGroup = null;
     this.zoneMesh = null;
     this.world = null;
+  }
+
+  // Fahrzeug anlegen (Modell + zuletzt bekannter Zustand aus dem Snapshot)
+  addVehicle(id, type, entry) {
+    const model = new VehicleModel(type, id);
+    model.root.visible = false;
+    this.scene.add(model.root);
+    const v = { id, type, model, entry, hp: entry[6], driver: 0, inView: false, pos: new THREE.Vector3(entry[2], entry[3], entry[4]), h: entry[5], speed: 0, steer: 0, smokeT: 0, dead: false };
+    this.vehicles.set(id, v);
+    return v;
+  }
+
+  stopEngines() {
+    if (!this.engines) return;
+    for (const e of this.engines.values()) e.stop();
+    this.engines.clear();
   }
 
   addLoot(it) {
@@ -349,7 +384,10 @@ export class Game {
 
     const map = new Map();
     for (const arr of common.p) map.set(arr[0], arr);
-    this.snapshots.push({ t: common.t, players: map });
+    const vmap = new Map();
+    for (const arr of common.v || []) vmap.set(arr[0], arr);
+    this.snapshots.push({ t: common.t, players: map, vehicles: vmap });
+    this.onVehicles(vmap);
     if (this.snapshots.length > 40) this.snapshots.shift();
     this.zone = common.z;
     this.aliveCount = common.a;
@@ -381,6 +419,25 @@ export class Game {
     if (me) this.reconcile(me);
   }
 
+  // Fahrzeugliste aus dem Snapshot: Zustand, Fahrer, Sichtbarkeit; Hindernisse für die eigene Vorhersage
+  onVehicles(vmap) {
+    this.driverOf.clear();
+    const obstacles = [];
+    for (const v of this.vehicles.values()) v.inView = false;
+    for (const arr of vmap.values()) {
+      let v = this.vehicles.get(arr[0]);
+      if (!v) v = this.addVehicle(arr[0], VEHICLE_KINDS[arr[1]] || 'car', arr);
+      if (v.dead) continue;
+      v.entry = arr;
+      v.inView = true;
+      v.hp = arr[6];
+      v.driver = arr[7];
+      if (arr[7]) this.driverOf.set(arr[7], arr[0]);
+      if (arr[7] !== this.myId) obstacles.push({ id: arr[0], type: v.type, x: arr[2], y: arr[3], z: arr[4], h: arr[5] });
+    }
+    this.prediction.vehicles = obstacles;
+  }
+
   reconcile(me) {
     const prevMe = this.me;
     this.me = me;
@@ -390,6 +447,8 @@ export class Game {
       const countAmmo = (m) => m.sl.reduce((a, s) => a + (s ? s[1] : 0), 0);
       if (me.hp > prevMe.hp || me.ar > prevMe.ar || countAmmo(me) > countAmmo(prevMe) || me.sl.filter(Boolean).length > prevMe.sl.filter(Boolean).length) this.sfx.pickup();
     }
+    const drivingId = me.dv ? me.dv[0] : 0;
+    if (drivingId !== this.drivingId) this.onDrivingChange(drivingId);
     if (this.prediction.reconcile(me, this.myAlive)) {
       // Erster Zustand: auf dem Drachen in Flugrichtung schauen, sonst zur Kartenmitte
       this.input.yaw = me.rd && this.dragonRoute ? dragonYaw(this.dragonRoute) : Math.atan2(me.x, me.z);
@@ -397,12 +456,83 @@ export class Game {
     }
   }
 
+  // Eigenes Ein- und Aussteigen (vom Server bestätigt)
+  onDrivingChange(id) {
+    this.drivingId = id;
+    const v = this.vehicles.get(id);
+    if (v) {
+      // Kamera hinter das Fahrzeug drehen
+      this.input.yaw = v.h;
+      this.input.pitch = -0.18;
+      this.input.lastLookAt = 0;
+      if (!this.driveHinted) {
+        this.driveHinted = true;
+        const b = this.input.binds;
+        this.hud.toast(this.input.touchMode
+          ? 'Joystick hoch = Gas, runter = Bremse/Rückwärts, seitlich = lenken · „Bremse“ = Handbremse'
+          : `${b.label('fwd')} Gas · ${b.label('back')} Bremse/Rückwärts · ${b.label('left')}/${b.label('right')} lenken · ${b.label('jump')} Handbremse · ${b.label('vehicle')} aussteigen`);
+      }
+    }
+  }
+
+  // Lautstärke eines Geräuschs an einer Stelle (linear mit der Entfernung zur Kamera)
+  volumeAt(x, z, range) {
+    const d = Math.hypot(x - this.camera.position.x, z - this.camera.position.z);
+    return Math.max(0, 1 - d / range);
+  }
+
   handleFx(f) {
+    if (f.k === 've' || f.k === 'vo') {
+      const vol = f.s === this.myId ? 1 : this.volumeAt(f.x, f.z, 45);
+      if (f.k === 've') this.sfx.vehicleEnter(f.t, vol);
+      else this.sfx.vehicleExit(f.t, vol);
+      return;
+    }
+    if (f.k === 'vc') {
+      // Aufprall (Wand, Fahrzeug, überfahrene Figur)
+      const mine = this.drivingId && f.v === this.drivingId;
+      this.sfx.crash(f.i, mine ? 1 : this.volumeAt(f.x, f.z, 70));
+      const v = this.vehicles.get(f.v);
+      if (v && f.i > 6) this.effects.impact(this.tmpV.set(f.x, v.pos.y + 0.7, f.z), '#ffe08a', Math.min(12, Math.round(f.i / 2)));
+      if (mine) {
+        this.trauma = Math.min(1, this.trauma + Math.min(0.6, f.i / 30));
+        this.input.vibrate(Math.min(90, 20 + f.i * 3));
+      }
+      return;
+    }
+    if (f.k === 'vx') {
+      // Fahrzeug zerstört
+      const v = this.vehicles.get(f.v);
+      const at = new THREE.Vector3(f.x, f.y + 0.9, f.z);
+      this.effects.explosion(at);
+      const vol = this.volumeAt(f.x, f.z, 160);
+      this.sfx.explosion(vol);
+      this.trauma = Math.min(1, this.trauma + 0.9 * vol * vol);
+      if (vol > 0.6) this.input.vibrate(120);
+      if (v) {
+        v.dead = true;
+        v.model.dispose();
+        this.vehicles.delete(f.v);
+        this.engines.get(f.v)?.stop();
+        this.engines.delete(f.v);
+      }
+      return;
+    }
+    if (f.k === 'vd') {
+      // Treffer auf eine Karosserie
+      const at = this.tmpV.set(f.x, f.y, f.z);
+      this.effects.impact(at, '#ffd36b', 4);
+      if (f.a === this.myId) {
+        this.hud.hitmarker(false);
+        this.sfx.tone(620, 0.06, 0.12, 'square');
+      }
+      return;
+    }
     if (f.k === 't') {
       const p = this.players.get(f.s);
       const to = this.tmpV2.set(f.b[0], f.b[1], f.b[2]).clone();
-      if (f.h === 2) {
-        this.effects.impact(to, '#fff2b0', 3);
+      if (f.h === 2 || f.h === 3) {
+        this.effects.impact(to, f.h === 3 ? '#ffd36b' : '#fff2b0', 3);
         this.effects.star(to, '#fff6c8', 0.5);
       }
       if (f.s === this.myId || !p || !p.inView) return; // eigene Schüsse lokal dargestellt; unsichtbare Schützen ohne Leuchtspur
@@ -532,6 +662,7 @@ export class Game {
     // Ansichtszeit: Zu diesem Serverzeitpunkt sieht der Spieler die Gegner gerade (Lag-Ausgleich beim Treffen)
     if (this.timeOffset !== null) inp.v = Math.max(0, Math.round((this.serverNow() - INTERP_DELAY) * 1000) / 1000);
     this.net.sendInput(inp);
+    this.lastKeys = keys;
     if (this.local && this.myAlive && !this.ended) {
       this.prediction.predict(inp.s, keys, yaw);
       this.predictFire(keys);
@@ -543,7 +674,7 @@ export class Game {
     this.localCd = Math.max(0, this.localCd - step);
     const held = this.me?.sl[this.activeSlot];
     if (this.localBloom) this.localBloom = held ? decayBloom(weaponStats(WEAPON_IDS[held[0]], held[2]), this.localBloom, step) : 0;
-    if (!(keys & KEY.FIRE) || this.local.gliding || this.localCd > 0 || !this.me) return;
+    if (!(keys & KEY.FIRE) || this.local.gliding || this.local.drive || this.localCd > 0 || !this.me) return;
     const slot = this.me.sl[this.activeSlot];
     if (!slot) return;
     const id = WEAPON_IDS[slot[0]];
@@ -567,6 +698,12 @@ export class Game {
     const dir = aimDirection(this.input.yaw, this.input.pitch);
     let t = raycastWorld(this.world, piv.x, piv.y, piv.z, dir.x, dir.y, dir.z, W.range);
     if (t === Infinity) t = W.range;
+    // Leuchtspur endet an einer Karosserie (wie auf dem Server)
+    for (const v of this.vehicles.values()) {
+      if (!v.inView || v.dead) continue;
+      const tv = rayVehicle({ type: v.type, x: v.pos.x, y: v.pos.y, z: v.pos.z, h: v.h }, piv.x, piv.y, piv.z, dir.x, dir.y, dir.z);
+      if (tv < t) t = tv;
+    }
     const to = new THREE.Vector3(piv.x + dir.x * t, piv.y + dir.y * t, piv.z + dir.z * t);
     if (me) {
       const from = me.model.muzzleWorldPosition(new THREE.Vector3());
@@ -602,6 +739,7 @@ export class Game {
     this.prediction.decay(dt);
 
     this.updateDragon(sdt);
+    this.updateVehicles(sdt, dt);
     this.updatePlayers(sdt);
     this.updateCamera(dt);
     this.updateWorldFx(sdt);
@@ -685,6 +823,122 @@ export class Game {
     };
   }
 
+  // Fahrzeugzustand zur Darstellungszeit (zwischen zwei Snapshots überblendet)
+  interpolatedVehicle(id, renderT) {
+    const snaps = this.snapshots;
+    if (!snaps.length) return null;
+    let a = snaps[snaps.length - 1];
+    let b = a;
+    if (renderT < a.t) {
+      for (let i = snaps.length - 1; i >= 0; i--) {
+        if (snaps[i].t <= renderT) {
+          a = snaps[i];
+          b = snaps[i + 1] || snaps[i];
+          break;
+        }
+        if (i === 0) a = b = snaps[0];
+      }
+    }
+    const va = a.vehicles?.get(id);
+    const vb = b.vehicles?.get(id) || va;
+    if (!va) return vb ? { x: vb[2], y: vb[3], z: vb[4], h: vb[5], speed: vb[8], steer: vb[9] } : null;
+    const k = b.t > a.t ? Math.max(0, Math.min(1, (renderT - a.t) / (b.t - a.t))) : 1;
+    return {
+      x: va[2] + (vb[2] - va[2]) * k,
+      y: va[3] + (vb[3] - va[3]) * k,
+      z: va[4] + (vb[4] - va[4]) * k,
+      h: lerpAngle(va[5], vb[5], k),
+      speed: va[8] + (vb[8] - va[8]) * k,
+      steer: vb[9],
+    };
+  }
+
+  // Fahrzeuge bewegen (eigenes aus der Vorhersage, fremde interpoliert), Rauch, Motorgeräusche
+  updateVehicles(dt, realDt) {
+    if (!this.vehicles?.size) return;
+    const renderT = performance.now() / 1000 + (this.timeOffset ?? 0) - INTERP_DELAY;
+    const D = this.myAlive ? this.local?.drive : null;
+    const cam = this.camera.position;
+    const engines = [];
+    for (const v of this.vehicles.values()) {
+      if (v.dead) continue;
+      const m = v.model;
+      let st;
+      if (D && D.id === v.id) {
+        this.prediction.displayPosition(v.pos, this.inputAcc / TICK_DT);
+        st = { x: v.pos.x, y: v.pos.y, z: v.pos.z, h: this.prediction.displayHeading(this.inputAcc / TICK_DT), speed: D.speed, steer: D.steer, grounded: D.onGround };
+        v.inView = true;
+      } else {
+        st = v.inView ? this.interpolatedVehicle(v.id, renderT) : null;
+        if (!st) {
+          m.root.visible = false;
+          continue;
+        }
+        v.pos.set(st.x, st.y, st.z);
+      }
+      v.h = st.h;
+      v.speed = st.speed;
+      v.steer = st.steer;
+      const d2 = cam.distanceToSquared(v.pos);
+      m.root.visible = d2 < 400 ** 2;
+      if (!m.root.visible) continue;
+      m.update(dt, st);
+      // Beschädigt: Rauch aus dem Motorraum, stark beschädigt dunkel und dichter
+      const frac = v.hp / vehicleStats(v.type).hp;
+      if (frac < 0.45 && d2 < 120 ** 2) {
+        v.smokeT -= dt;
+        if (v.smokeT <= 0) {
+          v.smokeT = frac < 0.2 ? 0.07 : 0.16;
+          const fwd = v.type === 'moto' ? 0.2 : 1.5;
+          const at = this.tmpV.set(v.pos.x - Math.sin(v.h) * fwd, v.pos.y + (v.type === 'moto' ? 0.8 : 1.1), v.pos.z - Math.cos(v.h) * fwd);
+          this.effects.smoke(at, frac < 0.2 ? '#3d3742' : '#77737d', frac < 0.2 ? 1.5 : 1.1, 1.5, 1.8, 0.3);
+        }
+      }
+      if ((v.driver || Math.abs(v.speed) > 0.5) && d2 < ENGINE_RANGE ** 2) engines.push({ v, d2, mine: !!D && D.id === v.id });
+    }
+    // Nach dem Partieende verstummen die Motoren (das Siegesbild hat eigene Musik)
+    this.updateEngines(this.ended ? [] : engines, realDt);
+    // Reifen quietschen: Handbremse oder scharfe Kurve bei hohem Tempo (eigenes Fahrzeug)
+    if (D) {
+      const v = this.vehicles.get(D.id);
+      const skidding = D.onGround && ((this.lastKeys & KEY.JUMP) && Math.abs(D.speed) > 7 || (D.steer && Math.abs(D.speed) > vehicleStats(D.type).maxSpeed * 0.8));
+      this.skidT -= realDt;
+      if (skidding && this.skidT <= 0 && v) {
+        this.skidT = 0.24;
+        this.sfx.skid(Math.min(1, Math.abs(D.speed) / 20));
+        this.effects.dust(this.tmpV.set(v.pos.x + Math.sin(v.h) * 1.2, v.pos.y, v.pos.z + Math.cos(v.h) * 1.2), 2, '#d8d2c6', 0.6);
+      }
+    }
+  }
+
+  // Bis zu MAX_ENGINES Motorgeräusche (das eigene Fahrzeug immer), Drehzahl aus dem Tempo
+  updateEngines(list, dt) {
+    list.sort((a, b) => (b.mine - a.mine) || a.d2 - b.d2);
+    const keep = new Set();
+    for (const { v, d2, mine } of list.slice(0, MAX_ENGINES)) {
+      keep.add(v.id);
+      let e = this.engines.get(v.id);
+      if (!e) {
+        e = this.sfx.engine(v.type);
+        if (!e) continue;
+        this.engines.set(v.id, e);
+      }
+      const T = vehicleStats(v.type);
+      const ratio = Math.min(1, Math.abs(v.speed) / T.maxSpeed);
+      // Vier Gänge: die Drehzahl steigt je Gang und fällt beim Schalten
+      const gear = Math.min(3, Math.floor(ratio * 4));
+      const rpm = ratio < 0.02 ? 0.05 : 0.18 + (ratio * 4 - gear) * 0.62 + gear * 0.05;
+      const load = mine ? ((this.lastKeys & (KEY.FWD | KEY.BACK)) ? 1 : 0) : Math.min(1, ratio * 1.5);
+      const vol = mine ? 1 : (1 - Math.sqrt(d2) / ENGINE_RANGE) ** 2 * 0.8;
+      e.set(rpm, load, vol);
+    }
+    for (const [id, e] of this.engines) {
+      if (keep.has(id)) continue;
+      e.stop();
+      this.engines.delete(id);
+    }
+  }
+
   updatePlayers(dt) {
     const renderT = performance.now() / 1000 + (this.timeOffset ?? 0) - INTERP_DELAY;
     for (const p of this.players.values()) {
@@ -696,7 +950,9 @@ export class Game {
       let slide = false;
       let climb = false;
       let riding = false;
+      let car = null; // Fahrzeug, in dem die Figur sitzt
       if (p.id === this.myId && this.local && this.myAlive) {
+        if (this.local.drive) car = this.vehicles.get(this.local.drive.id) || null;
         riding = this.riding;
         if (riding) {
           // Auf dem Sattel sitzen (der Drache fliegt nach der geschätzten Serverzeit)
@@ -736,6 +992,14 @@ export class Game {
           m.root.visible = false;
           p.seen = false;
           continue;
+        }
+        if (s.flags & FLAG.DRIVE) {
+          car = this.vehicles.get(this.driverOf.get(p.id)) || null;
+          if (!car || !car.model.root.visible) {
+            m.root.visible = false;
+            p.prev.set(s.x, s.y, s.z);
+            continue;
+          }
         }
         p.pos.set(s.x, s.y, s.z);
         p.yaw = s.yaw;
@@ -812,6 +1076,17 @@ export class Game {
       // Das Pflaster im Zentrum liegt 5 cm über dem Gelände.
       if (grounded && Math.hypot(p.pos.x,p.pos.z)<13.5) m.root.position.y+=0.05;
       m.root.rotation.y = p.yaw;
+      if (car) {
+        // Im Auto unsichtbar (hinter den Scheiben), auf dem Motorrad im Sattel in Fahrtrichtung
+        riding = true;
+        gliding = false;
+        grounded = true;
+        if (car.type === 'car') m.root.visible = false;
+        else {
+          m.root.position.set(car.pos.x + Math.sin(car.h) * 0.22, car.pos.y + 0.74, car.pos.z + Math.cos(car.h) * 0.22);
+          m.root.rotation.y = car.h;
+        }
+      }
       const gap = p.pos.y - groundHeight(this.world, p.pos.x, p.pos.z, p.pos.y);
       m.shadow.visible = p.alive && !riding && gap < 4 && gap > -0.15;
       m.shadow.position.y = 0.028 - gap;
@@ -850,19 +1125,29 @@ export class Game {
         target = me ? me.pos : null;
       }
     }
-    this.updateScope(dt, gliding, riding);
+    const drive = this.myAlive ? this.local?.drive : null;
+    this.updateScope(dt, gliding, riding || !!drive);
     if (!target) {
       this.camera.position.set(0, 90, 120);
       this.camera.lookAt(0, 0, 0);
       this.camDist = 99;
       return;
     }
+    // Am Steuer: Kamera folgt von selbst hinter das Fahrzeug, wenn man eine Weile nicht umschaut
+    if (drive && Math.abs(drive.speed) > 3 && performance.now() - this.input.lastLookAt > CAM_FOLLOW_AFTER) {
+      const k = 1 - Math.exp(-2.2 * dt);
+      const heading = this.prediction.displayHeading(1) + (drive.speed < 0 ? Math.PI : 0);
+      this.input.yaw = lerpAngle(this.input.yaw, heading, k);
+      this.input.pitch += (-0.16 - this.input.pitch) * k;
+    }
     const yaw = this.input.yaw;
     const pitch = this.input.pitch;
-    const piv = aimPivot(riding ? { x: target.x, y: target.y + 0.6, z: target.z } : this.myAlive && this.local ? { ...this.local, x: target.x, y: target.y, z: target.z } : target, yaw);
+    const piv = drive
+      ? { x: target.x, y: target.y + (drive.type === 'moto' ? 1.75 : 2.1), z: target.z }
+      : aimPivot(riding ? { x: target.x, y: target.y + 0.6, z: target.z } : this.myAlive && this.local ? { ...this.local, x: target.x, y: target.y, z: target.z } : target, yaw);
     const dir = aimDirection(yaw, pitch);
     // Sanft vom Drachen zum Gleitflug und zur Schulter wechseln. Kollisionen sofort berücksichtigen.
-    const desired = riding ? 17 : gliding ? 7.5 : this.myAlive ? CAM_DIST : 6;
+    const desired = drive ? (drive.type === 'moto' ? 5.8 : 7.8) : riding ? 17 : gliding ? 7.5 : this.myAlive ? CAM_DIST : 6;
     this.followDistance = THREE.MathUtils.damp(this.followDistance, desired, 6, dt);
     let dist = this.followDistance;
     const t = raycastWorld(this.world, piv.x, piv.y, piv.z, -dir.x, -dir.y, -dir.z, dist + 0.3);
@@ -886,7 +1171,7 @@ export class Game {
     }
     const speed = this.myAlive && this.local ? Math.hypot(this.local.vx,this.local.vz) : 0;
     const sliding = this.myAlive && !!this.local?.sliding;
-    const fovTarget = 70 + (riding ? 6 : gliding ? 9 : sliding ? 10 : 6*THREE.MathUtils.smoothstep(speed,6,9.5));
+    const fovTarget = 70 + (drive ? 12 * THREE.MathUtils.smoothstep(speed, 8, 30) : riding ? 6 : gliding ? 9 : sliding ? 10 : 6*THREE.MathUtils.smoothstep(speed,6,9.5));
     this.fovNow += (fovTarget - this.fovNow) * Math.min(1, dt * 5);
     const fov = this.scopeT > 0 ? THREE.MathUtils.lerp(this.fovNow, 70 / this.scopeZoom, this.scopeT) : this.fovNow;
     if (Math.abs(this.camera.fov - fov) > 0.05) {
@@ -992,14 +1277,15 @@ export class Game {
       this.crossGap = gap;
       document.getElementById('crosshair')?.style.setProperty('--gap', `${gap}px`);
     }
-    hud.setSpeedLines(this.myAlive && !!this.local && (this.local.sprinting || this.local.gliding || this.local.sliding));
+    const drive = this.myAlive && !this.ended ? this.local?.drive : null;
+    hud.setSpeedLines(this.myAlive && !!this.local && (this.local.sprinting || this.local.gliding || this.local.sliding || (!!drive && Math.abs(drive.speed) > 18)));
     hud.setZone(this.zone);
     hud.setAlive(this.aliveCount, this.total, selfP ? selfP.kills : 0);
 
     // Hinweis zum Aufnehmen von Waffen
     let prompt = null;
     let canUse = false;
-    if (this.myAlive && this.local && !this.local.gliding && me) {
+    if (this.myAlive && this.local && !this.local.gliding && !drive && me) {
       let best = null;
       let bestD = (PICKUP_RANGE + 0.2) ** 2;
       for (const l of this.loot.values()) {
@@ -1025,10 +1311,30 @@ export class Game {
         hud.setPromptColor(RARITY_COLORS[weaponStats(best.w, best.r).rarity]);
       }
     }
+    // Fahrzeug: Einsteigen anbieten bzw. am Steuer Zustand und Tempo zeigen
+    const near = !drive && this.myAlive && !this.ended && this.local && !this.local.gliding && !this.riding ? this.nearestVehicle() : null;
+    const key = (id) => (this.input.touchMode ? '' : `[${this.input.binds.label(id)}] `);
+    if (near && !prompt) {
+      prompt = `${key('vehicle')}Einsteigen: ${vehicleStats(near.type).name}`;
+      hud.setPromptColor('#9fe4ff');
+    }
+    if (drive) {
+      const v = this.vehicles.get(drive.id);
+      const T = vehicleStats(drive.type);
+      hud.setVehicle({
+        name: T.name,
+        hp: v ? v.hp / T.hp : 1,
+        kmh: Math.round(Math.abs(drive.speed) * 3.6),
+        hint: this.input.touchMode ? '' : `<kbd>${escapeKey(this.input.binds.label('vehicle'))}</kbd> Aussteigen`,
+      });
+    } else hud.setVehicle(null);
     hud.setGliding(!!(this.myAlive && this.local?.gliding));
     hud.setGlideTip(this.glideTip());
     hud.setPrompt(prompt);
-    this.input.touch?.setContext({ riding: this.riding, gliding: !!(this.myAlive && this.local?.gliding), canUse, alive: this.myAlive && !this.ended, ...this.scopeState });
+    this.input.touch?.setContext({
+      riding: this.riding, gliding: !!(this.myAlive && this.local?.gliding), canUse, alive: this.myAlive && !this.ended, ...this.scopeState,
+      driving: !!drive, canDrive: !!near,
+    });
 
     if (!this.myAlive && !this.ended) {
       const s = this.players.get(this.spectateId);
@@ -1042,6 +1348,27 @@ export class Game {
     }
 
     const dragonPos = this.dragon && this.dragon.root.visible ? this.dragon.root.position : null;
-    this.minimap.draw(selfP && this.myAlive ? { x: selfP.pos.x, z: selfP.pos.z } : null, this.input.yaw, this.zone, [], dragonPos);
+    // Freie Fahrzeuge in Sichtweite als Punkte auf der Minikarte
+    const markers = [];
+    for (const v of this.vehicles.values()) {
+      if (v.inView && !v.dead && !v.driver) markers.push({ x: v.pos.x, z: v.pos.z, color: v.type === 'car' ? '#5fc8ff' : '#9fe4ff' });
+    }
+    this.minimap.draw(selfP && this.myAlive ? { x: selfP.pos.x, z: selfP.pos.z } : null, this.input.yaw, this.zone, markers, dragonPos);
+  }
+
+  // Nächstes freies Fahrzeug in Einstiegsweite der eigenen Figur (wie auf dem Server)
+  nearestVehicle() {
+    const L = this.local;
+    let best = null;
+    let bestD = ENTER_RANGE;
+    for (const v of this.vehicles.values()) {
+      if (!v.inView || v.dead || v.driver || Math.abs(v.pos.y - L.y) > 1.8) continue;
+      const d = vehicleDistance({ type: v.type, x: v.pos.x, z: v.pos.z, h: v.h }, L.x, L.z);
+      if (d <= bestD) {
+        bestD = d;
+        best = v;
+      }
+    }
+    return best;
   }
 }

@@ -258,3 +258,10 @@ body.paper #menu .map-list .map-card[aria-checked="true"] {
   background: linear-gradient(transparent 12%, #ffd95ad9 12% 88%, transparent 88%), var(--paper-bg); transform: rotate(-1.5deg);
 }
 body.paper .lobby-players li.bot { background: #2a211812; color: var(--ink-2); border: 1px dashed #2a211855; }
+
+/* Fahrzeuganzeige als Notizzettel wie Hinweis und Gleittipp */
+body.paper #hud #vehicle-panel {
+  color: var(--ink); background: var(--grain), var(--note); border: 0; border-radius: 1px;
+  font-family: var(--type); font-weight: 700; box-shadow: 2px 4px 0 #2a211833, 0 10px 18px #1a10062e; transform: translateX(-50%) rotate(1deg);
+}
+body.paper #touch-ui .t-vehicle { border-color: var(--ink); color: var(--ink); background: linear-gradient(transparent 20%, #9fe4ffaa 20% 80%, transparent 80%), var(--paper-bg); }
