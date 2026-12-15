@@ -79,8 +79,9 @@ export const KEY = Object.freeze({
   USE: 128,
   CROUCH: 256,
   VEHICLE: 512, // Ein- und Aussteigen (Flanke)
+  AIM: 1024, // Zielen (gehalten): weniger Streuung, im Client Zoom und Visier
 });
-export const KEY_MASK = 1023;
+export const KEY_MASK = 2047;
 
 export const MAX_PITCH = 1.3;
 

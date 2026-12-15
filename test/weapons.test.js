@@ -1,8 +1,8 @@
 // Waffenbalance: jede Waffe hat ihren Entfernungsbereich, Dauerfeuer streut, Klinge durchschlägt Schilde
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { WEAPONS, GUN_IDS, WEAPON_IDS, RARITY_COUNT, weaponStats, clampRarity, falloffFactor, damageAtDistance, addBloom, decayBloom } from '../shared/weapons.js';
-import { TICK_DT } from '../shared/constants.js';
+import { WEAPONS, GUN_IDS, WEAPON_IDS, RARITY_COUNT, weaponStats, clampRarity, falloffFactor, damageAtDistance, addBloom, decayBloom, aimSpreadFactor } from '../shared/weapons.js';
+import { TICK_DT, KEY } from '../shared/constants.js';
 import { Room } from '../server/game/Room.js';
 
 const silent = { info() {}, warn() {}, error() {} };
@@ -152,4 +152,63 @@ test('Server: Beute hat Seltenheiten, gleiche Waffe mit besserer Stufe wird aufg
   assert.ok(!room.loot.has(it.id));
   assert.equal(p.slots[1].r, 3, 'Legendär ersetzt Standard');
   assert.equal(p.slots[1].ammo, 10 + it.a);
+});
+
+test('Zielen: jede Schusswaffe hat ein eigenes Visier und wird beim Zielen präziser', () => {
+  for (const id of GUN_IDS) {
+    const W = WEAPONS[id];
+    assert.ok(W.aim, `${id} hat kein Visier`);
+    assert.ok(W.aim.zoom >= 1.1 && W.aim.zoom <= 4, `${id}: Zoom ${W.aim.zoom}`);
+    assert.ok(W.aim.spread < 1 && W.aim.spread >= 0, `${id}: Streuung beim Zielen ${W.aim.spread}`);
+    assert.ok(['iron', 'red', 'holo', 'scope'].includes(W.aim.sight), id);
+    assert.equal(W.aim.sight === 'scope', W.aim.cam === 0, `${id}: nur Zielfernrohre schauen durchs Glas`);
+  }
+  assert.equal(WEAPONS.blade.aim, undefined, 'Klinge zielt nicht');
+  const sniper = WEAPONS.sniper;
+  assert.ok(sniper.spread > 0, 'Präzisionsgewehr streut aus der Hüfte');
+  assert.equal(aimSpreadFactor(sniper, { aiming: true }), 0, 'im Zielfernrohr exakt');
+  assert.equal(aimSpreadFactor(sniper, { aiming: true, sprinting: true }), 1, 'kein Zielen im Sprint');
+  assert.equal(aimSpreadFactor(sniper, { aiming: true, sliding: true }), 1, 'kein Zielen im Slide');
+  assert.equal(aimSpreadFactor(sniper, { aiming: false }), 1);
+  // Vergrößerung passt zur Reichweite: weiter tragende Waffen zoomen stärker
+  assert.ok(WEAPONS.sniper.aim.zoom > WEAPONS.dmr.aim.zoom && WEAPONS.dmr.aim.zoom > WEAPONS.rifle.aim.zoom && WEAPONS.rifle.aim.zoom > WEAPONS.shotgun.aim.zoom);
+});
+
+test('Server: Zielen (Tastenbit) verringert die Streuung der Schüsse', () => {
+  const transport = { toRoom() {}, toSocket() {}, leaveRoom() {} };
+  const room = new Room({ id: 'W-A', mode: 'single', code: null, maxPlayers: 2, lobbyWait: 30, transport, db: null, log: silent, seed: 5 });
+  const p = room.addHuman('s', 'Tester', 'aiko');
+  for (let i = 0; i < 4 * 30; i++) room.tick(TICK_DT);
+  p.gliding = false;
+  p.riding = false;
+  // Streuung messen: Abweichung der Schussrichtungen von der Blickrichtung
+  const spreadOf = (aiming, id) => {
+    p.slots[1] = { w: id, r: 1, ammo: 999 };
+    p.active = 1;
+    p.aiming = aiming;
+    p.sprinting = false;
+    p.sliding = false;
+    p.onGround = true;
+    p.yaw = 0;
+    p.pitch = 0;
+    let max = 0;
+    const orig = room.hitscan;
+    room.hitscan = (_p, _piv, dx, dy) => { max = Math.max(max, Math.abs(dx), Math.abs(dy)); };
+    for (let i = 0; i < 40; i++) {
+      p.cooldown = 0;
+      p.bloom = 0;
+      room.fire(p);
+    }
+    room.hitscan = orig;
+    return max;
+  };
+  const hip = spreadOf(false, 'smg');
+  const ads = spreadOf(true, 'smg');
+  assert.ok(ads < hip * 0.8, `MP: Hüfte ${hip.toFixed(4)}, gezielt ${ads.toFixed(4)}`);
+  assert.ok(spreadOf(false, 'sniper') > 0.005, 'Präzisionsgewehr aus der Hüfte ungenau');
+  assert.equal(spreadOf(true, 'sniper'), 0, 'Präzisionsgewehr im Zielfernrohr exakt');
+  room.applyInput(p, { k: KEY.AIM, y: 0, p: 0, w: 1 }, TICK_DT);
+  assert.equal(p.aiming, true, 'Tastenbit kommt beim Server an');
+  room.applyInput(p, { k: 0, y: 0, p: 0, w: 1 }, TICK_DT);
+  assert.equal(p.aiming, false);
 });

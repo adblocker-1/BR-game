@@ -154,8 +154,8 @@
 
     <!-- HUD -->
     <section id="hud" class="hidden">
-      <!-- Zielfernrohr (Präzisionsgewehr): liegt unter allen anderen HUD-Teilen -->
-      <div id="scope" class="hidden" aria-hidden="true"><div class="lens"><b></b></div></div>
+      <!-- Visier beim Zielen (Zielfernrohr, Rotpunkt, Leuchtkreis, Kimme und Korn): liegt unter allen anderen HUD-Teilen -->
+      <div id="scope" class="hidden" aria-hidden="true" data-sight="scope"><div class="lens"><b></b></div><div class="sight"><i></i><i></i><b></b></div></div>
       <!-- Siegeszeitlupe: Papierstreifen oben und unten wie bei einer Filmszene (unter den übrigen HUD-Teilen) -->
       <div id="slowmo" aria-hidden="true"><i></i><i></i><span>Zeitlupe</span></div>
       <div class="hud-tl">
@@ -202,7 +202,7 @@
         <button class="tbtn t-use" data-act="use" aria-label="Waffe aufnehmen">
           <svg viewBox="0 0 24 24"><path d="M4 13 12 20 20 13M12 3V19"/></svg><span>Nehmen</span>
         </button>
-        <button class="tbtn t-aim" data-act="aim" aria-label="Zielfernrohr an oder aus">
+        <button class="tbtn t-aim" data-act="aim" aria-label="Zielen an oder aus">
           <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 4V9M12 15V20M4 12H9M15 12H20"/></svg><span>Zielen</span>
         </button>
         <button class="tbtn t-vehicle" data-act="vehicle" aria-label="Ein- oder aussteigen">

@@ -213,6 +213,7 @@ export class Input {
     if (b.held('sprint', k)) bits |= KEY.SPRINT;
     if (b.held('crouch', k)) bits |= KEY.CROUCH; // Ducken (im Sprint: Slide)
     if (b.held('fire', k) || this.fireLatch) bits |= KEY.FIRE;
+    if (this.aiming) bits |= KEY.AIM; // Server: weniger Streuung beim Zielen
     this.fireLatch = false;
     if (this.touchMode && this.touch) bits |= this.touch.bits();
     if (this.useLatch) {

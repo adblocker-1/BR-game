@@ -590,9 +590,10 @@ body.paper #menu dialog .keybinds button.bind.listening { background: var(--stam
 body.paper #menu dialog .keybinds #keybind-reset { color: var(--ink); background: var(--pp-2); border: 1px solid var(--ink-2); }
 #menu dialog #keybind-note { color: var(--sun, #ffda75); }
 
-/* ---------- Zielfernrohr ---------- */
-#scope {
-  position: absolute; inset: 0; pointer-events: none; --r: min(44vh, 44vw); --ink-s: var(--ink, #2a2118);
+/* ---------- Zielen: Zielfernrohr und offene Visiere ---------- */
+#scope { position: absolute; inset: 0; pointer-events: none; --r: min(44vh, 44vw); --ink-s: var(--ink, #2a2118); --red-s: var(--stamp, #c4392f); }
+#scope[data-weapon="dmr"] { --r: min(38vh, 38vw); }
+#scope[data-sight="scope"] {
   background: radial-gradient(circle at center, transparent calc(var(--r) - 1px), var(--ink-s) calc(var(--r) + 1px));
 }
 #scope .lens {
@@ -610,7 +611,44 @@ body.paper #menu dialog .keybinds #keybind-reset { color: var(--ink); background
   position: absolute; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px 0 0 -3px; border-radius: 50%;
   background: var(--stamp, #c4392f); box-shadow: 0 0 0 1.5px #f4ecd9cc;
 }
-#hud.scoped #crosshair { display: none; }
+#scope:not([data-sight="scope"]) .lens, #scope[data-sight="scope"] .sight { display: none; }
+/* Falkenauge: schwächeres Fernrohr mit Winkelmarke statt Balken */
+#scope[data-weapon="dmr"] .lens {
+  background:
+    linear-gradient(var(--ink-s), var(--ink-s)) center / 100% 1.5px no-repeat,
+    linear-gradient(var(--ink-s), var(--ink-s)) center / 1.5px 100% no-repeat;
+}
+#scope[data-weapon="dmr"] .lens b {
+  width: 14px; height: 14px; margin: -2px 0 0 -7px; border-radius: 0; background: none; box-shadow: none;
+  border-left: 3px solid var(--red-s); border-top: 3px solid var(--red-s); transform: rotate(45deg);
+}
+/* Offene Visiere: liegen frei im Bild, die Figur bleibt sichtbar */
+#scope .sight { position: absolute; left: 50%; top: 50%; width: 0; height: 0; }
+#scope .sight > * { position: absolute; display: block; }
+#scope .sight::before { content: ''; position: absolute; }
+/* Rotpunkt (MP, Sturmflinte): Rahmen mit Leuchtpunkt */
+#scope[data-sight="red"] .sight::before {
+  width: 118px; height: 84px; left: -59px; top: -42px; border: 4px solid var(--ink-s); border-radius: 14px 14px 22px 22px;
+  background: radial-gradient(ellipse at 50% 40%, #fff6e014, #2a211822); box-shadow: 0 2px 0 #f4ecd966 inset;
+}
+#scope[data-sight="red"] .sight b { width: 7px; height: 7px; left: -3.5px; top: -3.5px; border-radius: 50%; background: #ff4636; box-shadow: 0 0 6px 2px #ff463699; }
+#scope[data-sight="red"] .sight i { display: none; }
+/* Leuchtkreis (Gewehr, MG): breiter Rahmen, roter Kreis mit Punkt */
+#scope[data-sight="holo"] .sight::before {
+  width: 150px; height: 104px; left: -75px; top: -52px; border: 5px solid var(--ink-s); border-radius: 10px;
+  background: #e8f3ff14; box-shadow: inset 0 0 0 2px #f4ecd955;
+}
+#scope[data-sight="holo"] .sight i:first-child { width: 40px; height: 40px; left: -20px; top: -20px; border: 2px solid #ff4636; border-radius: 50%; box-shadow: 0 0 5px #ff463688; }
+#scope[data-sight="holo"] .sight i:nth-child(2) { display: none; }
+#scope[data-sight="holo"] .sight b { width: 4px; height: 4px; left: -2px; top: -2px; border-radius: 50%; background: #ff4636; box-shadow: 0 0 4px 1px #ff463699; }
+/* Kimme und Korn (Pistole, Revolver, Schrotflinte): Korn in der Mitte, Kimme mit Kerbe darunter */
+#scope[data-sight="iron"] .sight i:first-child { width: 6px; height: 30px; left: -3px; top: 0; background: var(--ink-s); border-radius: 1px; }
+#scope[data-sight="iron"] .sight i:nth-child(2) {
+  width: 104px; height: 26px; left: -52px; top: 6px; border-radius: 3px 3px 0 0;
+  background: linear-gradient(90deg, var(--ink-s) 0 calc(50% - 10px), transparent calc(50% - 10px) calc(50% + 10px), var(--ink-s) calc(50% + 10px));
+}
+#scope[data-sight="iron"] .sight b { width: 5px; height: 5px; left: -2.5px; top: -1px; border-radius: 50%; background: var(--red-s); box-shadow: 0 0 0 1px #f4ecd9aa; }
+#hud.aiming #crosshair { display: none; }
 #hud.scoped .hud-br { opacity: .6; }
 
 #touch-ui .t-aim { width: 54px; height: 54px; right: calc(192px + var(--safe-r)); bottom: calc(104px + var(--safe-b)); display: none; }
