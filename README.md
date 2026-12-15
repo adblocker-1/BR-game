@@ -100,7 +100,8 @@ Interpolation anderer Spieler               • Matchmaking/Lobbys (RoomManager)
 │   └── src/
 │       ├── main.js               Ablaufsteuerung (Menü ↔ Lobby ↔ Partie ↔ Ergebnis)
 │       ├── net.js                Socket.IO-Client (gleicher Ursprung, keine feste Adresse)
-│       ├── game.js               Szene, Vorhersage/Abgleich, Interpolation, Kamera, 3D-Menühintergrund
+│       ├── game.js               Szene, Interpolation, Kamera, Effekte, 3D-Menühintergrund
+│       ├── prediction.js         Bewegungsvorhersage und Server-Abgleich der eigenen Figur
 │       ├── input.js              Tastatur, Maus, Pointer Lock
 │       ├── ui.js                 HUD, Menü, Lobby, Ergebnis
 │       ├── minimap.js            Minikarte
@@ -124,12 +125,13 @@ Interpolation anderer Spieler               • Matchmaking/Lobbys (RoomManager)
 │   ├── constants.js              Spielkonstanten, Tastenbits, Zonenphasen
 │   ├── districts.js              Gebäudepositionen, Grundrisse, Mobiliar und Dächer
 │   ├── world.js                  Arena-Generator, Bewegung, Kollision, Strahltests
-│   ├── weapons.js                Waffenwerte
+│   ├── weapons.js                Waffenwerte, Schadensabfall, Streuungszuwachs
 │   ├── characters.js             Figurendefinitionen, KI-Namen
 │   └── rng.js                    Deterministischer Zufall
 ├── server/
 │   ├── index.js                  Express + Socket.IO, Validierung, Flutschutz, Shutdown
 │   ├── config.js                 Umgebungsvariablen und Standardwerte
+│   ├── security.js               Client-IP hinter Proxys, Ursprungsprüfung, Sicherheits-Header, Rate-Limit, Geräteschlüssel
 │   ├── db.js                     SQLite (better-sqlite3) mit Fallback bei Ausfall
 │   └── game/
 │       ├── RoomManager.js        Matchmaking, Räume, feste Tick-Schleife
@@ -146,6 +148,9 @@ Interpolation anderer Spieler               • Matchmaking/Lobbys (RoomManager)
 │   ├── movement.test.js          Beschleunigung, Sprung, Wasser, Fußstellung und Modelle
 │   ├── silk.test.js              Anker, Dehnung und Bewegung aller Stoffvarianten
 │   ├── wardrobe.test.js          Geometrie und Farbwerte aller sechs Uniformen
+│   ├── prediction.test.js        Vorhersage, Abgleich, Glättung der eigenen Bewegung
+│   ├── security.test.js          Proxy-IP, Ursprung, Raumlimit, Namensschutz, Sichtbarkeitsfilter
+│   ├── weapons.test.js           Waffenrollen, Schadensabfall, Streuung, Schilddurchschlag
 │   └── simulation.test.js        Unit-Tests + komplette KI-Partie ohne Netzwerk
 └── deploy/
     ├── kumo-royale.service       systemd-Dienst
@@ -442,7 +447,7 @@ sudo systemctl stop kumo-royale                 # Stoppen
 ```bash
 node -v                       # ≥ v22.12.0
 npm ci && npm run build       # Build ohne Fehler → dist/index.html existiert
-npm test                      # 7 Tests grün, u. a. komplette KI-Partie mit genau einem Sieger
+npm test                      # 50 Tests grün, u. a. komplette KI-Partie mit genau einem Sieger
 npm start                     # Log: "Kumo Royale läuft auf http://0.0.0.0:3000" und "[DB] SQLite-Datenbank geöffnet"
 curl -s localhost:3000/api/health
 npm run smoke                 # im zweiten Terminal: alle Punkte mit ✔
@@ -470,7 +475,7 @@ Im Browser:
 | Nginx: `502 Bad Gateway` | Node-Dienst läuft nicht oder auf anderem Port: `systemctl status kumo-royale`, Port in `upstream` prüfen. |
 | Nginx: `[emerg] … [::]:80 failed (97: Address family not supported)` | Server ohne IPv6: Zeile `listen [::]:80;` weglassen (ist in der mitgelieferten Datei bereits auskommentiert). |
 | Maus steuert die Kamera nicht | Ins Spielbild klicken (Pointer Lock). Nach `Esc` verlangen Browser ca. 1 s Pause, bevor erneut gesperrt werden kann. |
-| Niedrige Bildrate, träge Darstellung | Im Hauptmenü unter „Einstellungen“ → „Grafik“ auf **Mittel** oder **Niedrig** stellen (weniger Gras, kein Bloom bzw. keine Schatten). Hardwarebeschleunigung im Browser aktivieren. |
+| Niedrige Bildrate, träge Darstellung | Im Hauptmenü unter „Einstellungen“ → „Grafik“ auf **Mittel** oder **Niedrig** stellen. **Niedrig** spart am meisten: kein Gras, kein Bloom, keine Schatten, gröberes Gelände, kürzere Sichtweite für Vegetation und Beute und frühere Detailstufen bei Figuren (im Gleitflug etwa halb so viele Draw-Calls und Dreiecke wie zuvor). Hardwarebeschleunigung im Browser aktivieren. |
 | Ruckeln/Zurücksetzen der eigenen Figur | Hohe Latenz oder Paketverlust. Der Server ist maßgeblich und korrigiert die Vorhersage; eine kabelgebundene Verbindung bzw. ein näher gelegener Server hilft. |
 | `Von deiner Adresse laufen schon zu viele Partien` | Mehr als `MAX_ROOMS_PER_IP` eigene Partien gleichzeitig (z. B. viele Einzelspieler-Tabs). Eine beenden oder den Wert erhöhen. Hinter Nginx `TRUST_PROXY=1` nicht vergessen. |
 | `Der Name „…“ gehört bereits jemand anderem` | Der Name wurde auf einem anderen Gerät/Browser zuerst gewertet. Anderen Namen wählen. Admin-Freigabe: `sqlite3 data/kumo-royale.db "DELETE FROM name_owners WHERE name='Name';"` |
