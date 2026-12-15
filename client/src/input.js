@@ -1,5 +1,8 @@
-// Tastatur, Maus und Pointer Lock.
+// Tastatur, Maus und Pointer Lock; auf Handy und Tablet die Touch-Steuerung.
 import { KEY, MAX_PITCH } from '../../shared/constants.js';
+import { TouchControls, detectTouch } from './touch.js';
+
+const TOUCH_PREFS = ['auto', 'on', 'off'];
 
 export class Input {
   constructor(canvas) {
@@ -15,19 +18,24 @@ export class Input {
     this.wheel = 0;
     this.enabled = false;
     this.listeners = { lockchange: [], tab: [], click: [], mute: [] };
+    this.touch = null;
+    const pref = localStorage.getItem('kumo.touch');
+    this.touchPref = TOUCH_PREFS.includes(pref) ? pref : 'auto';
+    this.applyTouchMode();
 
     window.addEventListener('keydown', (e) => this.onKey(e, true));
     window.addEventListener('keyup', (e) => this.onKey(e, false));
     window.addEventListener('blur', () => this.reset());
     document.addEventListener('mousemove', (e) => {
-      if (!this.locked) return;
+      if (!this.locked || this.touchMode) return;
       const s = 0.0022 * this.sensitivity;
       this.yaw -= e.movementX * s;
       this.pitch -= e.movementY * s;
       this.pitch = Math.max(-MAX_PITCH, Math.min(MAX_PITCH, this.pitch));
     });
     document.addEventListener('mousedown', (e) => {
-      if (!this.locked) return;
+      // Touch-Geräte senden nach jedem Tippen zusätzlich Mausereignisse
+      if (!this.locked || this.touchMode) return;
       if (e.button === 0) this.mouseDown = true;
       this.emit('click', e);
     });
@@ -35,10 +43,11 @@ export class Input {
       if (e.button === 0) this.mouseDown = false;
     });
     document.addEventListener('wheel', (e) => {
-      if (!this.locked) return;
+      if (!this.locked || this.touchMode) return;
       this.wheel += Math.sign(e.deltaY);
     }, { passive: true });
     document.addEventListener('pointerlockchange', () => {
+      if (this.touchMode) return;
       this.locked = document.pointerLockElement === this.canvas;
       if (!this.locked) this.reset();
       this.emit('lockchange', this.locked);
@@ -46,7 +55,29 @@ export class Input {
     document.addEventListener('pointerlockerror', () => this.emit('lockchange', false));
   }
 
+  // Touch-Steuerung an oder aus (Einstellung: automatisch, immer, nie)
+  applyTouchMode() {
+    this.touchMode = this.touchPref === 'on' || (this.touchPref === 'auto' && detectTouch());
+    document.body?.classList.toggle('touch', this.touchMode);
+    const root = this.touchMode && !this.touch && document.getElementById?.('touch-ui');
+    if (root) this.touch = new TouchControls(this, root);
+    if (this.locked) this.exitLock();
+  }
+
+  setTouchPref(pref) {
+    if (!TOUCH_PREFS.includes(pref)) return;
+    this.touchPref = pref;
+    localStorage.setItem('kumo.touch', pref);
+    this.applyTouchMode();
+  }
+
+  // Kurze Vibration als Rückmeldung (nur Touch-Geräte, die es unterstützen)
+  vibrate(ms) {
+    if (this.touchMode && this.locked && navigator.vibrate) navigator.vibrate(ms);
+  }
+
   reset() {
+    this.touch?.reset();
     this.keys.clear();
     this.mouseDown = false;
     this.useLatch = false;
@@ -69,6 +100,17 @@ export class Input {
   }
 
   async requestLock() {
+    if (this.touchMode) {
+      // Kein Pointer Lock auf Touch-Geräten: Vollbild und Querformat versuchen, Fehler still ignorieren
+      const el = document.documentElement;
+      try {
+        if (!document.fullscreenElement && el.requestFullscreen) await el.requestFullscreen({ navigationUI: 'hide' });
+        await screen.orientation?.lock?.('landscape');
+      } catch { /* z. B. iPhone: kein Vollbild-API */ }
+      this.locked = true;
+      this.emit('lockchange', true);
+      return true;
+    }
     try {
       const r = this.canvas.requestPointerLock();
       if (r && typeof r.then === 'function') await r;
@@ -80,6 +122,13 @@ export class Input {
 
   exitLock() {
     this.reset();
+    if (this.touchMode) {
+      if (this.locked) {
+        this.locked = false;
+        this.emit('lockchange', false);
+      }
+      return;
+    }
     if (document.pointerLockElement) document.exitPointerLock();
   }
 
@@ -122,6 +171,7 @@ export class Input {
     if (k.has('ShiftLeft') || k.has('ShiftRight')) bits |= KEY.SPRINT;
     if (k.has('KeyC')) bits |= KEY.CROUCH; // Ducken (im Sprint: Slide); Strg wäre mit W = Tab schließen
     if (this.mouseDown) bits |= KEY.FIRE;
+    if (this.touchMode && this.touch) bits |= this.touch.bits();
     if (this.useLatch) {
       bits |= KEY.USE;
       this.useLatch = false;

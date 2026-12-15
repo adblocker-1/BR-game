@@ -41,6 +41,7 @@ Interpolation anderer Spieler               • Matchmaking/Lobbys (RoomManager)
 - **Licht und Wasser.** Auf „Hoch“ berechnet das Spiel Kontaktschatten aus dem Tiefenbild. In Ufernähe rendert eine zweite Kamera die Spiegelung mit 512 × 288 Pixeln. Das erhöht die GPU-Last. In der Ferne, im Gleitflug und auf „Mittel“ oder „Niedrig“ wird eine Himmelsreflexion berechnet. Auf „Niedrig“ entfallen zusätzlich Wildblumen, Grashalme, Schilf, dynamische Schlagschatten und Bloom.
 - **Bewegung.** Die Figuren beschleunigen und bremsen, behalten beim Sprung Schwung und können in der Luft begrenzt lenken. Die Knie federn je nach Fallgeschwindigkeit ab. Auf dem Gelände passen sich die Füße der Hangneigung an. Im seichten Wasser hinterlassen Schritte Wellenringe.
 - **Animationen (prozedural, ohne Animationsdateien):** Schrittfrequenz nach Strecke, bewegliche Fußgelenke, seitliche Gewichtsverlagerung, richtungsabhängiger Lauf (vorwärts, rückwärts, seitwärts) mit Kurvenneigung und Abbremsbewegung, Sprint, Sprung, Fall und abfedernde Landung, Gleitflug mit schwenkendem Drachenflügel und weichem Kameraübergang bei der Landung, Anschlag mit Rückstoß, getragene Waffe im Sprint, Nahkampfschwung in wechselnder Richtung, Waffenwechsel, Trefferreaktion, Umfallen beim Ausscheiden; dazu mitschwingende Haare/Schals, Kameraerschütterung, weiteres Sichtfeld bei Tempo, Staub bei Landung und Sprint, Funkeln beim Aufsammeln
+- **Handy und Tablet:** Auf Touch-Geräten erscheint automatisch eine Touch-Steuerung. Links ist ein Joystick (ganz nach vorn geschoben = sprinten), rechts dreht ein Wischen die Kamera. Dazu gibt es Tasten für Feuern (halten und ziehen = gleichzeitig zielen), Springen bzw. Abspringen, Ducken/Slide bzw. Sinken im Gleitflug und Aufnehmen. Die Waffenfelder lassen sich antippen. Gespielt wird im Querformat; im Hochformat erscheint ein Drehhinweis. Touch-Geräte starten auf Grafikstufe „Niedrig“. Über „Zum Startbildschirm hinzufügen“ läuft das Spiel als Vollbild-App. In den Einstellungen lässt sich die Steuerung auch fest auf Touch oder Maus & Tastatur stellen.
 - **Charakterstudio.** Wähle eine von sechs Figuren und ziehe mit gedrückter Maustaste nach links oder rechts. Alternativ dreht „Drehen“ die Figur um 90 Grad. Bei fokussierter 3D-Ansicht drehen die Pfeiltasten in kleineren Schritten. „Porträt“, „Ganzkörper“ und „Standard“ wechseln die Perspektive. Auf „Hoch“ bleibt die Figur scharf, während die Landschaft dahinter weichgezeichnet wird.
 - **Animation.** Beim Laufen und bei Treffern reagieren Augenbrauen, Wangen und Kiefer auf die Bewegung. Schals und Umhänge folgen dem Luftstrom und schwingen nach Richtungswechseln aus.
 - **Startmenü.** Ein leerer Name ergibt automatisch einen Namen wie `Spieler1234`. Für private Mehrspielerpartien zuerst den Raumcode eintragen. Unter „Einstellungen“ findest du die Mausgeschwindigkeit, die Grafikstufe und die Steuerung. Die Rangliste öffnet sich über das Pokalsymbol.
@@ -501,5 +502,18 @@ Im Browser:
 | `Tab` | Teilnehmerübersicht |
 | `M` | Ton an/aus |
 | `Esc` | Maus freigeben (Menü zum Verlassen der Partie) |
+
+**Auf Handy/Tablet (Querformat):**
+
+| Geste/Taste | Aktion |
+|---|---|
+| Linker Daumen (Joystick) | Laufen; ganz nach vorn = sprinten; im Gleitflug lenken |
+| Rechter Daumen wischen | Kamera/Zielen |
+| Feuertaste (rechts groß, links klein) | Angreifen/Schießen; auf der rechten Taste ziehen = gleichzeitig zielen |
+| ⤒ Springen | Springen; auf dem Drachen: Abspringen |
+| ⤓ Ducken | Ducken (halten); im Sprint: Slide; im Gleitflug: Sinken |
+| Nehmen | Waffe aufnehmen/tauschen (erscheint neben einer Waffe) |
+| Waffenfeld antippen | Waffe wählen |
+| ⏸ / 👥 | Pause (Ton, Partie verlassen) / Teilnehmerübersicht |
 
 Munition, Medikits (+40 LP) und Schilde (+50) werden beim Darüberlaufen automatisch aufgenommen. Außerhalb des lila Zonenrings verliert man Lebenspunkte; der gestrichelte weiße Kreis auf der Minikarte zeigt die nächste Zone.

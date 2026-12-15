@@ -458,3 +458,86 @@ tr.me { color:var(--ink); background: var(--gold); font-weight: 900; }
 #hud .slot.active { background: #f9e9c9; }
 #hud #glide-tip { border-bottom-color: var(--brass); padding: 8px 14px; }
 #glide-tip kbd { color: var(--brass); background: #fff1; border: 1px solid #fff4; border-radius: 3px; }
+
+/* ---------- Touch-Steuerung (Handy/Tablet) ---------- */
+.mob { display: none !important; }
+body.touch .mob { display: revert !important; }
+body.touch .desk { display: none !important; }
+body.touch button, body.touch select, body.touch summary { touch-action: manipulation; }
+body.touch.in-match { touch-action: none; overscroll-behavior: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.lock-panel .row { justify-content: center; margin-top: 10px; }
+
+#touch-ui { display: none; }
+body.touch #touch-ui { display: block; position: absolute; inset: 0; --safe-l: env(safe-area-inset-left, 0px); --safe-r: env(safe-area-inset-right, 0px); --safe-b: env(safe-area-inset-bottom, 0px); }
+#touch-ui .zone-move, #touch-ui .zone-look { position: absolute; pointer-events: auto; touch-action: none; }
+#touch-ui .zone-move { left: 0; top: 24%; bottom: 0; width: 45%; }
+#touch-ui .zone-look { right: 0; top: 0; bottom: 0; width: 55%; }
+#touch-ui .joy {
+  position: fixed; left: 0; top: 0; width: 120px; height: 120px; border-radius: 50%;
+  border: 2px solid #ffffff70; background: radial-gradient(#0f1a2640, #0f1a2690);
+  opacity: 0; transition: opacity .15s; pointer-events: none;
+}
+#touch-ui .joy.on { opacity: 1; }
+#touch-ui .joy.idle { opacity: .38; }
+#touch-ui .joy.sprint { border-color: #ffda92; box-shadow: 0 0 0 4px #ffda9255, 0 0 22px #ffda92aa; }
+#touch-ui .joy i {
+  position: absolute; left: 33px; top: 33px; width: 54px; height: 54px; border-radius: 50%;
+  background: #fffaf0e6; box-shadow: 0 3px 10px #06141e66;
+}
+#touch-ui .tbtn {
+  position: absolute; pointer-events: auto; touch-action: none; border-radius: 50%;
+  width: 62px; height: 62px; padding: 0; display: grid; place-items: center; align-content: center; gap: 1px;
+  color: #fffaf0; background: #0f1a26a8; border: 2px solid #ffffff55; box-shadow: 0 3px 14px #06141e40;
+  font: 700 10px/1 "Trebuchet MS", system-ui, sans-serif; letter-spacing: .02em;
+  -webkit-tap-highlight-color: transparent; transition: transform .08s, background .08s;
+}
+#touch-ui .tbtn svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+#touch-ui .tbtn.down { transform: scale(.9); background: #ffda92d9; color: #15213d; border-color: #fff; }
+/* Daumenbogen rechts unten: Feuer groß, darum Springen, Ducken und (bei Bedarf) Aufnehmen */
+#touch-ui .t-fire { width: 84px; height: 84px; right: calc(22px + var(--safe-r)); bottom: calc(34px + var(--safe-b)); border-color: #ff8fb4; background: #96294aa8; }
+#touch-ui .t-fire svg { width: 38px; height: 38px; }
+#touch-ui .t-jump { right: calc(114px + var(--safe-r)); bottom: calc(100px + var(--safe-b)); }
+#touch-ui .t-crouch { width: 56px; height: 56px; right: calc(122px + var(--safe-r)); bottom: calc(22px + var(--safe-b)); }
+#touch-ui .t-use { width: 58px; height: 58px; right: calc(30px + var(--safe-r)); bottom: calc(132px + var(--safe-b)); display: none; border-color: #ffda92; color: #ffda92; }
+#touch-ui .t-fire2 { left: calc(22px + var(--safe-l)); top: 34%; width: 56px; height: 56px; border-color: #ff8fb4; }
+#touch-ui .l-ride, #touch-ui .l-sink { display: none; }
+#touch-ui.can-use .t-use { display: grid; }
+#touch-ui.riding .l-jump, #touch-ui.gliding .l-crouch { display: none; }
+#touch-ui.riding .l-ride, #touch-ui.gliding .l-sink { display: inline; }
+#touch-ui.riding .t-jump { width: 84px; height: 84px; right: calc(28px + var(--safe-r)); bottom: calc(80px + var(--safe-b)); border-color: #ffda92; background: #b07a1ec0; font-size: 12px; }
+#touch-ui.riding :is(.t-fire, .t-fire2, .t-crouch, .t-use, .zone-move, .joy),
+#touch-ui.gliding :is(.t-fire, .t-fire2, .t-jump, .t-use),
+#touch-ui.dead :is(.tbtn, .zone-move, .joy) { display: none; }
+#touch-ui.gliding .t-crouch { width: 72px; height: 72px; right: calc(30px + var(--safe-r)); bottom: calc(80px + var(--safe-b)); }
+#touch-ui .touch-top { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); display: flex; gap: 8px; pointer-events: auto; }
+#touch-ui .touch-top button {
+  width: 44px; height: 44px; padding: 0; border-radius: 6px; display: grid; place-items: center;
+  color: #fffaf0; background: #0f1a26cc; border: 1px solid #fff3; touch-action: manipulation;
+}
+#touch-ui .touch-top svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; }
+
+/* HUD auf Touch-Geräten: Balken und Waffen unten in der Mitte, Waffenfelder antippbar */
+body.touch .hud-bl { left: 50%; bottom: calc(8px + env(safe-area-inset-bottom, 0px)); width: min(300px, 32vw); transform: translateX(-50%) skewX(-8deg); gap: 3px; }
+body.touch .hud-bl .bar { height: 18px; }
+body.touch .hud-br { right: auto; left: 50%; bottom: calc(58px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); }
+body.touch .slots { pointer-events: auto; }
+body.touch .slot { min-height: 44px; width: clamp(44px, 9vw, 88px); padding: 4px 6px; }
+body.touch .slot .name { display: none; }
+body.touch .hud-tl { left: calc(10px + env(safe-area-inset-left, 0px)); }
+body.touch .hud-tr { right: calc(10px + env(safe-area-inset-right, 0px)); }
+body.touch #prompt { top: 58%; font-size: .85rem; }
+body.touch #spectate-bar { pointer-events: auto; }
+body.touch #scoreboard { pointer-events: auto; max-height: 80vh; overflow: auto; }
+body.touch .killfeed { max-width: 40vw; }
+body.touch .killfeed li { font-size: .72rem; padding: 3px 7px; }
+body.touch .killfeed li:nth-child(n+3) { display: none; }
+
+#rotate-hint { display: none; }
+@media (orientation: portrait) {
+  body.touch.in-match #rotate-hint {
+    display: flex; position: fixed; inset: 0; z-index: 40; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
+    background: #0b1936f2; color: #fffaf0; font-weight: 700; text-align: center; padding: 24px;
+  }
+  #rotate-hint svg { width: 84px; height: 84px; fill: none; stroke: #ffda92; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; animation: tilt 1.8s ease-in-out infinite; }
+}
+@keyframes tilt { 0%, 30% { transform: rotate(0); } 60%, 100% { transform: rotate(-90deg); } }

@@ -66,6 +66,7 @@ async function play(mode, values) {
 function backToMenu(message) {
   if (phase !== 'menu') net.leave();
   phase = 'menu';
+  document.body.classList.remove('in-match');
   game.stop();
   hud.hide();
   $('lock-overlay').classList.add('hidden');
@@ -104,6 +105,7 @@ net.on('lobby', (info) => {
 net.on('matchStart', (data) => {
   if (phase !== 'lobby' && phase !== 'joining') return;
   phase = 'playing';
+  document.body.classList.add('in-match');
   myId = data.you;
   showScreen(null);
   hud.reset();
@@ -147,6 +149,7 @@ net.on('matchEnd', (data) => {
   }
   renderResults(data, myId, myPlace);
   phase = 'results';
+  document.body.classList.remove('in-match');
   updateLockOverlay();
   setTimeout(() => {
     if (phase === 'results') showScreen('results');
@@ -170,6 +173,25 @@ $('lock-overlay').addEventListener('click', async () => {
   const ok = await input.requestLock();
   if (!ok) hud.toast('Steuerung konnte nicht aktiviert werden – bitte kurz warten und erneut klicken.');
 });
+// Touch: Pause, Teilnehmerübersicht, Ton und Waffenfelder
+$('t-pause').addEventListener('click', () => input.exitLock());
+$('t-board').addEventListener('click', () => {
+  if (phase === 'playing') hud.toggleScoreboard(!hud.scoreboardVisible);
+});
+$('btn-mute').addEventListener('click', (e) => {
+  e.stopPropagation();
+  hud.toast(sfx.toggleMute() ? 'Ton aus' : 'Ton an');
+});
+$('slots').addEventListener('pointerdown', (e) => {
+  const slot = e.target.closest('.slot');
+  if (!slot || !input.locked || !input.touchMode) return;
+  e.preventDefault();
+  input.slotRequest = [...slot.parentElement.children].indexOf(slot);
+});
+const touchSelect = $('touch-input');
+touchSelect.value = input.touchPref;
+touchSelect.addEventListener('change', () => input.setTouchPref(touchSelect.value));
+
 $('btn-leave-match').addEventListener('click', (e) => {
   e.stopPropagation();
   backToMenu();
