@@ -6,6 +6,15 @@
 
 export const CHANGELOG = [
   {
+    version: '1.4.0',
+    date: '2026-12-15',
+    title: 'Siegesbild und Zeitlupe',
+    changes: [
+      { type: 'neu', text: 'Nach dem letzten Ausscheiden läuft die Partie ein paar Sekunden in Zeitlupe weiter. Wer gewonnen hat, kann sich dabei weiter bewegen.' },
+      { type: 'neu', text: 'Siegesbild im Vollbild: Foto vom letzten Moment, Stempel „Sieg!“ und deine Werte der Partie, von dort geht es zu den Ergebnissen oder direkt in die nächste Runde.' },
+    ],
+  },
+  {
     version: '1.3.0',
     date: '2026-12-15',
     title: 'Zielfernrohr für das Präzisionsgewehr',

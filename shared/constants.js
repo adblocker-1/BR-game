@@ -7,6 +7,10 @@ export const PROTOCOL_VERSION = 7; // 7: Figuren-Attribute (Lebenspunkte, Tempo,
 // Simulation
 export const TICK_RATE = 30; // Server-Simulationsschritte pro Sekunde
 export const TICK_DT = 1 / TICK_RATE;
+// Siegeszeitlupe: Nach dem letzten Ausscheiden läuft die Partie so lange (echte Sekunden)
+// mit verlangsamter Physik weiter, die siegreiche Figur bleibt steuerbar. Danach kommt das Siegesbild.
+export const FINALE_SECONDS = 4;
+export const FINALE_TIME_SCALE = 0.3;
 export const SNAPSHOT_EVERY_TICKS = 2; // => 15 Zustands-Snapshots pro Sekunde
 
 // Arena

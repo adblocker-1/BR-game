@@ -155,6 +155,8 @@
     <section id="hud" class="hidden">
       <!-- Zielfernrohr (Präzisionsgewehr): liegt unter allen anderen HUD-Teilen -->
       <div id="scope" class="hidden" aria-hidden="true"><div class="lens"><b></b></div></div>
+      <!-- Siegeszeitlupe: Papierstreifen oben und unten wie bei einer Filmszene (unter den übrigen HUD-Teilen) -->
+      <div id="slowmo" aria-hidden="true"><i></i><i></i><span>Zeitlupe</span></div>
       <div class="hud-tl">
         <div id="zone-info" class="pill"></div>
         <div id="match-info" class="pill small">
@@ -240,6 +242,28 @@
     <section id="rotate-hint" aria-live="polite">
       <svg viewBox="0 0 64 64" aria-hidden="true"><rect x="22" y="8" width="20" height="36" rx="3"/><path d="M14 50C22 58 42 58 50 50M46 46 50 50 46 54"/></svg>
       <p>Bitte drehe dein Gerät ins Querformat.</p>
+    </section>
+
+    <!-- Siegesbild (Vollbild, nur für die siegreiche Person) -->
+    <section id="victory" class="hidden" role="dialog" aria-labelledby="victory-stamp">
+      <div class="v-petals" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+      <div class="v-sheet">
+        <figure class="v-photo">
+          <img id="victory-photo" alt="Der letzte Moment der Partie" />
+          <figcaption id="victory-caption"></figcaption>
+        </figure>
+        <div class="v-text">
+          <p class="v-kicker">Letzte Person im Spiel</p>
+          <h1 id="victory-stamp" class="v-stamp">Sieg!</h1>
+          <p id="victory-name" class="v-name"></p>
+          <ul id="victory-stats" class="v-stats"></ul>
+          <div class="row v-buttons">
+            <button id="btn-victory-results" class="big-btn">Ergebnisse</button>
+            <button id="btn-victory-again" class="big-btn primary">Nochmal spielen</button>
+            <button id="btn-victory-menu" class="big-btn">Hauptmenü</button>
+          </div>
+        </div>
+      </div>
     </section>
 
     <!-- Ergebnis -->

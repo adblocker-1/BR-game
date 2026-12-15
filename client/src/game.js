@@ -258,6 +258,10 @@ export class Game {
     this.me = null;
     this.myAlive = true;
     this.ended = false;
+    this.timeScale = 1; // Siegeszeitlupe (vom Server angekündigt)
+    this.finale = null;
+    this.photoWanted = false;
+    this.photo = null;
     this.spectateId = null;
     this.killerId = 0;
     this.localCd = 0;
@@ -462,9 +466,29 @@ export class Game {
     this.spectateId = killer && killer.alive ? killer.id : null;
   }
 
+  // Letzte Person übrig: alles läuft in Zeitlupe weiter, die Steuerung bleibt aktiv
+  onFinale(data) {
+    if (!this.active) return;
+    this.finale = data;
+    this.timeScale = data.scale;
+    this.prediction.timeScale = data.scale;
+    const w = this.players.get(data.winner.id);
+    if (!this.myAlive && w) this.spectateId = w.id;
+  }
+
   onMatchEnd() {
     this.ended = true;
+    this.timeScale = 1;
+    this.prediction.timeScale = 1;
+    this.photoWanted = true; // nächstes Bild als „Foto“ für das Siegesbild festhalten
     this.input.exitLock();
+  }
+
+  // Liefert das zuletzt festgehaltene Bild (JPEG-Data-URL) oder null
+  takePhoto() {
+    const url = this.photo;
+    this.photo = null;
+    return url;
   }
 
   onClick() {
@@ -503,9 +527,10 @@ export class Game {
   }
 
   predictFire(keys) {
-    this.localCd = Math.max(0, this.localCd - TICK_DT);
+    const step = TICK_DT * this.timeScale;
+    this.localCd = Math.max(0, this.localCd - step);
     const held = this.me?.sl[this.activeSlot];
-    if (this.localBloom) this.localBloom = held ? decayBloom(weaponStats(WEAPON_IDS[held[0]], held[2]), this.localBloom, TICK_DT) : 0;
+    if (this.localBloom) this.localBloom = held ? decayBloom(weaponStats(WEAPON_IDS[held[0]], held[2]), this.localBloom, step) : 0;
     if (!(keys & KEY.FIRE) || this.local.gliding || this.localCd > 0 || !this.me) return;
     const slot = this.me.sl[this.activeSlot];
     if (!slot) return;
@@ -552,7 +577,10 @@ export class Game {
       if (this.menu && !this.joining) this.updateMenuScene(dt);
       return;
     }
-    this.time += dt;
+    // Eingaben laufen in Echtzeit (30 Hz wie der Server), Animationen und Effekte in Spielzeit:
+    // in der Siegeszeitlupe verlangsamt. Die Kamera bleibt in Echtzeit, damit Umsehen sich direkt anfühlt.
+    const sdt = dt * this.timeScale;
+    this.time += sdt;
 
     this.inputAcc = Math.min(this.inputAcc + dt, 0.25);
     while (this.inputAcc >= TICK_DT) {
@@ -561,13 +589,22 @@ export class Game {
     }
     this.prediction.decay(dt);
 
-    this.updateDragon(dt);
-    this.updatePlayers(dt);
+    this.updateDragon(sdt);
+    this.updatePlayers(sdt);
     this.updateCamera(dt);
-    this.updateWorldFx(dt);
+    this.updateWorldFx(sdt);
     this.updateHud();
     this.paperFigures();
     this.pipeline.render();
+    if (this.photoWanted) {
+      // Direkt nach dem Zeichnen ist der Bildpuffer noch gefüllt (kein preserveDrawingBuffer nötig)
+      this.photoWanted = false;
+      try {
+        this.photo = this.renderer.domElement.toDataURL('image/jpeg', 0.85);
+      } catch {
+        this.photo = null;
+      }
+    }
   }
 
   // Geschätzte aktuelle Partiezeit des Servers

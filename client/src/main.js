@@ -3,12 +3,13 @@ import './styles.css';
 import './showcase.css';
 import './paper.css';
 import './changelog.css';
+import './victory.css';
 import { Net } from './net.js';
 import { Input } from './input.js';
 import { Sfx } from './audio.js';
 import { Game } from './game.js';
 import { Minimap } from './minimap.js';
-import { Hud, Menu, LobbyView, showScreen, renderResults, $ } from './ui.js';
+import { Hud, Menu, LobbyView, showScreen, renderResults, renderVictory, showVictory, $ } from './ui.js';
 import { preloadTextures } from './assets.js';
 import { mountKeybindEditor, refreshKeyHints } from './keybinds.js';
 import { setupChangelog } from './changelog.js';
@@ -74,6 +75,8 @@ function backToMenu(message) {
   document.body.classList.remove('in-match');
   game.stop();
   hud.hide();
+  showVictory(false);
+  document.body.classList.remove('slowmo');
   $('lock-overlay').classList.add('hidden');
   showScreen('menu');
   game.showMenuScene(menu.selected);
@@ -140,22 +143,42 @@ net.on('eliminated', (d) => {
   hud.center(`Ausgeschieden – Platz ${d.place} von ${d.total}`, `${reason} · ${d.kills} Eliminierungen`, 6000);
 });
 
+// Letzte Person übrig: Zeitlupe, die siegreiche Figur kann sich weiter bewegen
+net.on('finale', (d) => {
+  if (phase !== 'playing') return;
+  game.onFinale(d);
+  document.body.classList.add('slowmo');
+  const ms = d.seconds * 1000;
+  if (d.winner.id === myId) {
+    sfx.victory();
+    hud.center('Letzte Person!', 'Genieß den Moment 🌸', ms);
+  } else {
+    hud.center(`${d.winner.name} gewinnt!`, '', ms);
+  }
+});
+
 net.on('matchEnd', (data) => {
   if (phase !== 'playing') return;
   game.onMatchEnd();
+  document.body.classList.remove('slowmo');
   const mine = data.standings.find((s) => s.id === myId);
   if (mine) myPlace = mine.place;
   const won = data.winner && data.winner.id === myId;
-  if (won) {
-    sfx.victory();
-    hud.center('SIEG!', 'Du hast als letzte Person überlebt 🌸', 3000);
-  } else {
-    hud.center(`${data.winner ? data.winner.name : 'Niemand'} gewinnt!`, '', 3000);
-  }
   renderResults(data, myId, myPlace);
   phase = 'results';
   document.body.classList.remove('in-match');
   updateLockOverlay();
+  if (won) {
+    // Siegesbild im Vollbild. Das Foto ist das nächste gezeichnete Bild der Partie.
+    hud.center('', '', 0);
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      if (phase !== 'results') return;
+      renderVictory(data, myId, game.takePhoto());
+      showVictory(true);
+    }));
+    return;
+  }
+  hud.center(`${data.winner ? data.winner.name : 'Niemand'} gewinnt!`, '', 3000);
   setTimeout(() => {
     if (phase === 'results') showScreen('results');
   }, 1800);
@@ -225,10 +248,17 @@ $('btn-leave-match').addEventListener('click', (e) => {
 });
 $('btn-spectate-menu').addEventListener('click', () => backToMenu());
 $('btn-results-menu').addEventListener('click', () => backToMenu());
-$('btn-again').addEventListener('click', () => {
+const playAgain = () => {
   const again = lastPlay;
   backToMenu();
   if (again) setTimeout(() => play(again.mode, again.values), 300);
+};
+$('btn-again').addEventListener('click', playAgain);
+$('btn-victory-again').addEventListener('click', playAgain);
+$('btn-victory-menu').addEventListener('click', () => backToMenu());
+$('btn-victory-results').addEventListener('click', () => {
+  showVictory(false);
+  showScreen('results');
 });
 
 menu.setConnection('', 'Verbinde mit Server …');
