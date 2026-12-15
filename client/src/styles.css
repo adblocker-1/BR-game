@@ -74,6 +74,8 @@ html, body {
 .field.inline { flex-direction: row; align-items: center; gap: 10px; }
 .field.inline span { min-width: 3.6em; }
 .field.inline input, .field.inline select { flex: 1; min-width: 0; }
+.field.inline output { min-width: 3.2em; text-align: right; font-variant-numeric: tabular-nums; }
+#settings .field.inline > span { min-width: 7.8em; }
 .field input[type="text"], .field select {
   font: inherit;
   font-weight: 700;

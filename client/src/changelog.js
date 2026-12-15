@@ -6,6 +6,19 @@
 
 export const CHANGELOG = [
   {
+    version: '1.11.0',
+    date: '2026-12-15',
+    title: 'Neue Sounds und Menümusik',
+    changes: [
+      { type: 'neu', text: 'Menümusik „Wolkenweg“: eine eigene, ruhige Melodie mit E-Piano, Bass und Lo-Fi-Beat. Sie läuft nur im Hauptmenü, setzt nach dem ersten Klick oder Tippen ein (Browser erlauben Ton erst dann) und blendet beim Spielstart sanft aus.' },
+      { type: 'neu', text: 'Lautstärkeregler in den Einstellungen: Gesamt, Effekte und Menümusik getrennt, im Browser gespeichert.' },
+      { type: 'besser', text: 'Alle Sounds überarbeitet: Schüsse aus Knall, Körper, Druck und Nachhall, je Waffe eigener Klang (Repetieren beim Falkenauge, Pumpen bei der Schrotflinte), dazu Treffer, Explosion, Drache, Landung und mehr. Jeder Sound klingt jedes Mal etwas anders.' },
+      { type: 'besser', text: 'Räumlicher Klang: Schüsse, Schritte, Motoren und Explosionen kommen von links oder rechts, werden mit der Entfernung leiser, dumpfer und halliger.' },
+      { type: 'neu', text: 'Schritte: Man hört die eigenen und die von Figuren in der Nähe (geduckt deutlich leiser, im Wasser ein Platschen).' },
+      { type: 'besser', text: 'Lautstärken aufeinander abgestimmt, Motoren leiser, ein Limiter verhindert Übersteuern bei vielen Schüssen gleichzeitig.' },
+    ],
+  },
+  {
     version: '1.10.0',
     date: '2026-12-15',
     title: 'Duo und Squad',

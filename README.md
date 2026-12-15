@@ -82,7 +82,7 @@ Interpolation anderer Spieler               • Matchmaking/Lobbys (RoomManager)
 - KI-Gegner: landen bei Beute, sammeln Waffen/Munition/Heilung, wählen die Waffe nach Entfernung, greifen an (mit Reaktionszeit und Streuung), weichen der Zone aus und befreien sich, wenn sie festhängen
 - Robustheit: Eingabeprüfung und Wertebegrenzung, Nachrichten-Flutbegrenzung, Verbindungen pro IP begrenzt, Begrenzung der Raumanzahl, volle oder bereits laufende Räume werden abgelehnt, Verbindungsabbrüche scheiden den Spieler sauber aus, verwaiste Räume werden geschlossen. Fehler in einem Raum schließen nur diesen Raum. Bei ausbleibender Antwort auf einen Socket.IO-Ping wartet der Server bis zu 20 Sekunden. Das gibt dem Browser beim Laden der 3D-Szene mehr Zeit. Ein Verbindungsverlust ohne Abmeldung fällt dadurch später auf.
 - SQLite: abgeschlossene Partien, Teilnehmer pro Partie und Spielerstatistiken (Siege, Eliminierungen, Schaden, beste Platzierung). Fällt die Datenbank aus, läuft das Spiel weiter (Fehler werden protokolliert).
-- Responsive Menüs und HUD, prozedurale Soundeffekte (Web Audio, `M` = stumm)
+- Responsive Menüs und HUD, prozedurale Soundeffekte mit räumlichem Klang (Stereo, Entfernungsfilter, Hall) und eigene Menümusik „Wolkenweg“ (ebenfalls im Browser erzeugt, nur im Hauptmenü). Lautstärke für Gesamt, Effekte und Musik in den Einstellungen, `M` = stumm
 
 ### Annahmen und bewusste Vereinfachungen (offen benannt)
 
@@ -122,7 +122,8 @@ Interpolation anderer Spieler               • Matchmaking/Lobbys (RoomManager)
 │       ├── input.js              Tastatur, Maus, Pointer Lock
 │       ├── ui.js                 HUD, Menü, Lobby, Ergebnis
 │       ├── minimap.js            Minikarte
-│       ├── audio.js              Prozedurale Soundeffekte
+│       ├── audio.js              Prozedurale Soundeffekte, Raumklang, Lautstärke
+│       ├── music.js              Menümusik (Komposition und Klangerzeugung)
 │       ├── styles.css            Lobby, HUD, Ladebild und Ergebnis
 │       ├── showcase.css          Charakterstudio und Menüs
 │       └── scene/
