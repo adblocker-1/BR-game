@@ -46,7 +46,8 @@ Interpolation anderer Spieler               • Matchmaking/Lobbys (RoomManager)
 - **Startmenü.** Ein leerer Name ergibt automatisch einen Namen wie `Spieler1234`. Für private Mehrspielerpartien zuerst den Raumcode eintragen. Unter „Einstellungen“ findest du die Mausgeschwindigkeit, die Grafikstufe und die Steuerung. Die Rangliste öffnet sich über das Pokalsymbol.
 - Lobby mit Spielerliste, Countdown und Hinweis, wenn keine anderen Menschen verbunden sind (auch im HUD während der Partie)
 - **Orientierung:** Der gelbe Pfeil dreht sich relativ zur Kamera. Er zeigt zum nächsten weißen Ring und gibt die Entfernung bis zum Rand in Metern an. Außerhalb des aktuellen Rings hat der Rückweg in die sichere Zone Vorrang. Nach dem Schließen des letzten Rings gibt es keinen sicheren Ort mehr.
-- **Absprung:** Alle starten gleitend über der Arena (WASD steuern, Shift = schneller sinken). Gleitende sind geschützt.
+- **Drachenflug und Absprung:** Alle starten auf dem Rücken eines Wolkendrachen, der auf einer zufälligen Route in 92 m Höhe über die Karte fliegt (gestrichelte Linie auf der Minikarte). Sobald er das Spielfeld erreicht (nach gut 3 Sekunden), lässt sich mit der Leertaste abspringen; wer bis 25 m vor dem gegenüberliegenden Kartenrand sitzen bleibt, wird automatisch abgeworfen. Das HUD zeigt den Countdown. Danach gleitet man (WASD steuern, Shift = schneller sinken). Gleitende sind geschützt.
+- **Ducken und Sliden:** `C` hält die Figur geduckt (langsamer, kleinere Trefferfläche, ruhigeres Zielen). Ducken im Sprint löst einen Slide aus: kurzer Schub, Hangabtrieb, begrenztes Lenken; Springen aus dem Slide behält den Schwung. Unter niedrigen Decken bleibt die Figur automatisch geduckt.
 - Third-Person-Kamera mit Pointer Lock, gut sichtbarer Aktivierungshinweis, Kamerakollision mit Wänden
 - Waffen: Energieklinge (Nahkampf, immer dabei), Pistole, MP, Schrotflinte, Sturmgewehr, Präzisionsgewehr (Seltenheitsfarben, Kopftreffer-Bonus); Munition, Medikits, Schilde
 - Waffenrollen (jede Waffe ist in ihrem Bereich die beste; Schaden fällt mit der Entfernung ab, Dauerfeuer vergrößert die Streuung, das Fadenkreuz zeigt sie an):
@@ -492,7 +493,8 @@ Im Browser:
 | `W` `A` `S` `D` | Bewegen (beim Absprung: gleiten) |
 | Maus | Kamera/Zielen (nach Klick ins Bild, Pointer Lock) |
 | `Shift` | Sprinten (beim Absprung: schneller sinken) |
-| `Leertaste` | Springen (Kisten und Mauern sind überspringbar) |
+| `Leertaste` | Springen (Kisten und Mauern sind überspringbar); auf dem Drachen: abspringen |
+| `C` | Ducken (gedrückt halten); im Sprint: Slide |
 | Linksklick | Angreifen/Schießen (gedrückt halten = Dauerfeuer im Takt der Waffe) |
 | `1` `2` `3` / Mausrad | Waffe wählen (1 = Energieklinge) |
 | `E` | Waffe aufnehmen bzw. gegen die aktuelle tauschen (in freie Slots automatisch) |

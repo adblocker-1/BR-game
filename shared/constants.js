@@ -2,7 +2,7 @@
 // Änderungen hier wirken auf Simulation (Server) und Vorhersage (Client) gleichermaßen.
 
 export const GAME_NAME = 'Kumo Royale';
-export const PROTOCOL_VERSION = 4; // 4: große Karte (900 m), bis 32 Teilnehmer
+export const PROTOCOL_VERSION = 5; // 5: Ducken/Sliden, Start per Drachenflug
 
 // Simulation
 export const TICK_RATE = 30; // Server-Simulationsschritte pro Sekunde
@@ -30,9 +30,28 @@ export const JUMP_SPEED = 8;
 export const GRAVITY = 22;
 export const GLIDE_FALL_SPEED = 7;
 export const GLIDE_SPEED = 14;
-export const DROP_HEIGHT = 65;
 export const PICKUP_RANGE = 2.6;
 export const HEADSHOT_HEIGHT = 1.45; // Treffer oberhalb dieser Höhe (über den Füßen) zählen als Kopftreffer
+
+// Ducken und Sliden (Rennen, dann Ducken)
+export const CROUCH_HEIGHT = 1.2; // Figurenhöhe geduckt (passt hinter Heukarren und Kisten)
+export const CROUCH_EYE_HEIGHT = 1.1;
+export const CROUCH_SPEED = 3.4;
+export const SLIDE_MIN_SPEED = 7.2; // so schnell muss man laufen (Sprint), damit Ducken zum Slide wird
+export const SLIDE_BOOST_SPEED = 12.5; // Anfangstempo des Slides
+export const SLIDE_FRICTION = 6.5; // Abbremsung in m/s² auf ebenem Boden
+export const SLIDE_SLOPE_GRAVITY = 0.7; // Anteil der Hangabtriebskraft (bergab länger, bergauf kürzer)
+export const SLIDE_END_SPEED = 4.2; // darunter endet der Slide (man bleibt geduckt)
+export const SLIDE_MAX_TIME = 2.4; // Sekunden
+export const SLIDE_COOLDOWN = 0.7; // Sekunden bis zum nächsten Slide
+export const SLIDE_STEER = 2.2; // Lenken im Slide (rad/s)
+
+// Drachenflug zum Partiestart
+export const DRAGON_HEIGHT = 92; // Flughöhe über Normalnull
+export const DRAGON_SPEED = 26; // m/s
+export const DRAGON_LEAD_IN = 70; // m vor dem Kartenrand startet der Flug
+export const DRAGON_OPEN_AFTER = 12; // m hinter dem Kartenrand darf man abspringen
+export const DRAGON_FORCE_BEFORE = 25; // m vor dem anderen Kartenrand wirft der Drache alle ab
 
 // Tastenbits der Eingabe
 export const KEY = Object.freeze({
@@ -44,8 +63,9 @@ export const KEY = Object.freeze({
   SPRINT: 32,
   FIRE: 64,
   USE: 128,
+  CROUCH: 256,
 });
-export const KEY_MASK = 255;
+export const KEY_MASK = 511;
 
 export const MAX_PITCH = 1.3;
 
@@ -56,6 +76,9 @@ export const FLAG = Object.freeze({
   GROUND: 4,
   SPRINT: 8,
   BOT: 16,
+  CROUCH: 32,
+  SLIDE: 64,
+  RIDING: 128, // sitzt noch auf dem Drachen (Figur unsichtbar)
 });
 
 // Zonenphasen: Wartezeit, Schrumpfdauer, Zielradius, Schaden pro Sekunde außerhalb

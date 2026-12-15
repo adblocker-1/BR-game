@@ -7,7 +7,8 @@ import { mulberry32, randRange, randInt, pick } from './rng.js';
 import {
   ARENA_HALF, PLAYER_RADIUS, PLAYER_HEIGHT, STEP_HEIGHT, KEY, WATER_LEVEL,
   WALK_SPEED, SPRINT_SPEED, AIR_ACCELERATION, JUMP_SPEED, GRAVITY, GLIDE_FALL_SPEED, GLIDE_SPEED,
-  EYE_HEIGHT, SHOULDER_OFFSET,
+  EYE_HEIGHT, SHOULDER_OFFSET, CROUCH_HEIGHT, CROUCH_EYE_HEIGHT, CROUCH_SPEED, SLIDE_MIN_SPEED,
+  SLIDE_BOOST_SPEED, SLIDE_FRICTION, SLIDE_SLOPE_GRAVITY, SLIDE_END_SPEED, SLIDE_MAX_TIME, SLIDE_COOLDOWN, SLIDE_STEER,
 } from './constants.js';
 
 const CELL = 16;
@@ -408,14 +409,36 @@ export function pointInsideCollider(world, x, z, margin = 0) {
   return false;
 }
 
+// Aktuelle Körperhöhe und Augenhöhe (geduckt niedriger)
+export function bodyHeight(s) {
+  return s.crouching ? CROUCH_HEIGHT : PLAYER_HEIGHT;
+}
+
+export function eyeHeight(s) {
+  return s.crouching ? CROUCH_EYE_HEIGHT : EYE_HEIGHT;
+}
+
+// Ist über der geduckten Figur Platz zum Aufstehen?
+export function canStand(world, s) {
+  for (const c of collidersNear(world, s.x, s.z, PLAYER_RADIUS)) {
+    if (c.y0 <= s.y + CROUCH_HEIGHT - 0.05 || c.y0 >= s.y + PLAYER_HEIGHT) continue;
+    if (c.t === 'b') {
+      if (Math.abs(s.x - c.x) >= c.hx + PLAYER_RADIUS || Math.abs(s.z - c.z) >= c.hz + PLAYER_RADIUS) continue;
+    } else if (Math.hypot(s.x - c.x, s.z - c.z) >= c.r + PLAYER_RADIUS) continue;
+    return false;
+  }
+  return true;
+}
+
 export function resolveCollisions(world, s) {
   const R = PLAYER_RADIUS;
+  const height = bodyHeight(s);
   for (let iter = 0; iter < 2; iter++) {
     const list = collidersNear(world, s.x, s.z, R + 0.2);
     for (const c of list) {
       const top = c.y0 + c.h;
       if (s.y >= top - STEP_HEIGHT) continue;
-      if (s.y + PLAYER_HEIGHT <= c.y0) continue;
+      if (s.y + height <= c.y0) continue;
       if (c.t === 'b') {
         const px = clamp(s.x, c.x - c.hx, c.x + c.hx);
         const pz = clamp(s.z, c.z - c.hz, c.z + c.hz);
@@ -469,8 +492,12 @@ export function groundHeight(world, x, z, y) {
 }
 
 /**
- * Ein Bewegungsschritt. s = { x, y, z, vx, vy, vz, onGround, gliding }.
+ * Ein Bewegungsschritt. s = { x, y, z, vx, vy, vz, onGround, gliding, crouchHeld, crouching, sliding, slideT, slideCd }.
  * Wird identisch auf Server (maßgeblich) und Client (Vorhersage) ausgeführt.
+ *
+ * Ducken (KEY.CROUCH halten): langsamer, niedriger (Deckung hinter halbhohen Hindernissen), ruhiger zielen.
+ * Slide: Ducken im Sprint startet eine Rutschpartie mit Schwung, die abbremst, bergab länger trägt und
+ * sich leicht lenken lässt. Springen aus dem Slide behält den Schwung.
  */
 export function stepPlayer(world, s, keys, yaw, dt) {
   let f = 0;
@@ -484,26 +511,49 @@ export function stepPlayer(world, s, keys, yaw, dt) {
   let mx = -sin * f + cos * r;
   let mz = -cos * f - sin * r;
   const len = Math.hypot(mx, mz);
-  const sprint = !s.gliding && (keys & KEY.SPRINT) !== 0 && f > 0;
-  const speed = s.gliding ? GLIDE_SPEED : sprint ? SPRINT_SPEED : WALK_SPEED;
+
+  // Ducken und Slide-Beginn (nur am Boden; ein neuer Slide braucht einen neuen Tastendruck)
+  const crouchKey = (keys & KEY.CROUCH) !== 0 && !s.gliding;
+  const crouchEdge = crouchKey && !s.crouchHeld;
+  s.crouchHeld = crouchKey;
+  if (s.slideCd > 0) s.slideCd = Math.max(0, s.slideCd - dt);
+  const vx = s.vx ?? 0, vz = s.vz ?? 0;
+  const ground = Math.hypot(vx, vz);
+  if (crouchEdge && s.onGround && !s.sliding && !(s.slideCd > 0) && ground >= SLIDE_MIN_SPEED) {
+    s.sliding = true;
+    s.slideT = 0;
+    const k = Math.max(ground, SLIDE_BOOST_SPEED) / ground;
+    s.vx = vx * k;
+    s.vz = vz * k;
+  }
+  if (s.sliding || (crouchKey && s.onGround)) s.crouching = true;
+  else if (s.crouching) s.crouching = s.onGround && !canStand(world, s);
+
+  const sprint = !s.gliding && !s.crouching && (keys & KEY.SPRINT) !== 0 && f > 0;
+  const speed = s.gliding ? GLIDE_SPEED : s.crouching ? CROUCH_SPEED : sprint ? SPRINT_SPEED : WALK_SPEED;
   if (len > 0) {
     mx = (mx / len) * speed;
     mz = (mz / len) * speed;
   }
   s.moving = len > 0;
   s.sprinting = sprint && len > 0;
-
-  // Beschleunigung in m/s² als Vektorbetrag begrenzen. Beim Absprung
-  // bleibt der Schwung erhalten, in der Luft ist nur eine Korrektur möglich.
-  const vx = s.vx ?? 0, vz = s.vz ?? 0;
-  const dx = mx - vx, dz = mz - vz;
-  const braking = !len || vx * mx + vz * mz < 0;
   const water = s.onGround && s.y < WATER_LEVEL;
-  const acceleration = s.gliding ? 24 : s.onGround ? (braking ? 74 : 52) : (len ? AIR_ACCELERATION : 1.8);
-  const fraction = Math.min(1, acceleration * dt / Math.max(1e-8, Math.hypot(dx, dz)));
   const drag = water ? Math.exp(-2.8 * dt) : 1;
-  s.vx = (vx + dx * fraction) * drag;
-  s.vz = (vz + dz * fraction) * drag;
+
+  if (s.sliding) {
+    slideVelocity(world, s, mx, mz, len, dt, drag);
+    if (!crouchKey || s.slideT > SLIDE_MAX_TIME || Math.hypot(s.vx, s.vz) < SLIDE_END_SPEED) endSlide(s);
+  } else {
+    // Beschleunigung in m/s² als Vektorbetrag begrenzen. Beim Absprung
+    // bleibt der Schwung erhalten, in der Luft ist nur eine Korrektur möglich.
+    const ux = s.vx ?? 0, uz = s.vz ?? 0;
+    const dx = mx - ux, dz = mz - uz;
+    const braking = !len || ux * mx + uz * mz < 0;
+    const acceleration = s.gliding ? 24 : s.onGround ? (braking ? 74 : 52) : (len ? AIR_ACCELERATION : 1.8);
+    const fraction = Math.min(1, acceleration * dt / Math.max(1e-8, Math.hypot(dx, dz)));
+    s.vx = (ux + dx * fraction) * drag;
+    s.vz = (uz + dz * fraction) * drag;
+  }
   const prevY = s.y;
   s.x += s.vx * dt;
   s.z += s.vz * dt;
@@ -514,9 +564,12 @@ export function stepPlayer(world, s, keys, yaw, dt) {
     const maxFall = (keys & KEY.SPRINT) ? GLIDE_FALL_SPEED * 2.6 : GLIDE_FALL_SPEED;
     s.vy = Math.max(s.vy - GRAVITY * 0.5 * dt, -maxFall);
   } else {
-    if ((keys & KEY.JUMP) && s.onGround) {
+    // Springen: aus dem Slide mit vollem Schwung, geduckt nur, wenn über einem Platz ist
+    if ((keys & KEY.JUMP) && s.onGround && (!s.crouching || s.sliding || canStand(world, s))) {
       s.vy = JUMP_SPEED;
       s.onGround = false;
+      if (s.sliding) endSlide(s);
+      s.crouching = false;
     }
     s.vy = Math.max(s.vy - GRAVITY * dt, -45);
   }
@@ -525,10 +578,10 @@ export function stepPlayer(world, s, keys, yaw, dt) {
   // Unter dem Dach bleibt ein Sprung im Raum, auch von einem Regal aus.
   if (s.vy > 0) {
     for (const c of collidersNear(world, s.x, s.z, PLAYER_RADIUS)) {
-      if (c.type !== 'roof' || prevY + PLAYER_HEIGHT > c.y0) continue;
+      if (c.type !== 'roof' || prevY + bodyHeight(s) > c.y0) continue;
       if (Math.abs(s.x-c.x) > c.hx+PLAYER_RADIUS || Math.abs(s.z-c.z) > c.hz+PLAYER_RADIUS) continue;
-      if (s.y + PLAYER_HEIGHT > c.y0) {
-        s.y = c.y0 - PLAYER_HEIGHT;
+      if (s.y + bodyHeight(s) > c.y0) {
+        s.y = c.y0 - bodyHeight(s);
         s.vy = 0;
       }
     }
@@ -563,8 +616,47 @@ export function stepPlayer(world, s, keys, yaw, dt) {
     s.vy = 0;
   } else {
     s.onGround = false;
+    // Über eine Kante gerutscht: in der Luft endet der Slide, die Figur richtet sich auf
+    if (s.sliding) endSlide(s);
+    s.crouching = false;
   }
   return s;
+}
+
+// Rutschen: lenken (begrenzt), Hangabtrieb und Reibung
+function slideVelocity(world, s, mx, mz, len, dt, drag) {
+  s.slideT += dt;
+  let vx = s.vx;
+  let vz = s.vz;
+  const sp = Math.hypot(vx, vz);
+  if (len > 0 && sp > 0.01) {
+    let d = Math.atan2(mx, mz) - Math.atan2(vx, vz);
+    d = Math.atan2(Math.sin(d), Math.cos(d));
+    if (Math.abs(d) < Math.PI * 0.6) {
+      const turn = clamp(d, -SLIDE_STEER * dt, SLIDE_STEER * dt);
+      const c = Math.cos(turn), n = Math.sin(turn);
+      // Drehung um die Hochachse (Winkel gemessen wie atan2(x, z))
+      const rx = vx * c + vz * n;
+      const rz = -vx * n + vz * c;
+      vx = rx;
+      vz = rz;
+    }
+  }
+  const e = 0.5;
+  const gx = (world.heightAt(s.x + e, s.z) - world.heightAt(s.x - e, s.z)) / (2 * e);
+  const gz = (world.heightAt(s.x, s.z + e) - world.heightAt(s.x, s.z - e)) / (2 * e);
+  vx -= gx * GRAVITY * SLIDE_SLOPE_GRAVITY * dt;
+  vz -= gz * GRAVITY * SLIDE_SLOPE_GRAVITY * dt;
+  const v = Math.hypot(vx, vz);
+  const k = v > 1e-6 ? Math.max(0, v - SLIDE_FRICTION * dt) / v : 0;
+  s.vx = vx * k * drag;
+  s.vz = vz * k * drag;
+}
+
+function endSlide(s) {
+  s.sliding = false;
+  s.slideT = 0;
+  s.slideCd = SLIDE_COOLDOWN;
 }
 
 // ---------- Ziel- und Strahlberechnungen ----------
@@ -578,7 +670,7 @@ export function aimDirection(yaw, pitch) {
 export function aimPivot(s, yaw) {
   return {
     x: s.x + Math.cos(yaw) * SHOULDER_OFFSET,
-    y: s.y + EYE_HEIGHT,
+    y: s.y + eyeHeight(s),
     z: s.z - Math.sin(yaw) * SHOULDER_OFFSET,
   };
 }

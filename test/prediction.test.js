@@ -89,3 +89,37 @@ test('Liste offener Eingaben ist begrenzt', () => {
   assert.equal(pr.pending.length, MAX_PENDING);
   assert.equal(pr.pending[0].s, 51);
 });
+
+test('Slide: Abgleich mitten im Slide reproduziert den Serververlauf exakt', () => {
+  const server = spawn();
+  const seq = [];
+  for (let i = 0; i < 50; i++) {
+    const crouch = i >= 15 && i < 45 ? KEY.CROUCH : 0;
+    seq.push({ s: i + 1, k: KEY.FWD | KEY.SPRINT | crouch | (i === 30 ? KEY.JUMP : 0), y: 0.2 });
+  }
+  const pr = new Predictor(world);
+  pr.reconcile(snap(server, 0));
+  for (const inp of seq) pr.predict(inp.s, inp.k, inp.y);
+  // Der Server hat erst 20 Eingaben verarbeitet (gerade im Slide) und meldet seinen Zustand
+  for (const inp of seq.slice(0, 20)) stepPlayer(world, server, inp.k, inp.y, TICK_DT);
+  assert.ok(server.sliding, 'Server rutscht');
+  const me = { ...snap(server, 20), mv: [server.crouchHeld ? 1 : 0, server.crouching ? 1 : 0, server.sliding ? 1 : 0, server.slideT, server.slideCd] };
+  pr.reconcile(me);
+  for (const inp of seq.slice(20)) stepPlayer(world, server, inp.k, inp.y, TICK_DT);
+  assert.ok(Math.abs(pr.state.x - server.x) < 1e-9 && Math.abs(pr.state.z - server.z) < 1e-9, 'gleiche Position');
+  assert.equal(pr.state.crouching, server.crouching);
+  assert.equal(pr.state.sliding, server.sliding);
+});
+
+test('Auf dem Drachen sagt der Client nichts voraus, nach dem Absprung wieder', () => {
+  const pr = new Predictor(world);
+  const ride = { x: 10, y: 92, z: 20, vx: 0, vz: 0, vy: 0, g: 0, gl: 1, s: 0, rd: 1 };
+  pr.reconcile(ride);
+  pr.predict(1, KEY.FWD | KEY.JUMP, 0);
+  assert.equal(pr.state.x, 10);
+  assert.equal(pr.state.y, 92);
+  pr.reconcile({ ...ride, y: 89, rd: 0, vx: 5, s: 1 });
+  assert.equal(pr.state.riding, false);
+  pr.predict(2, KEY.FWD, 0);
+  assert.ok(pr.state.y < 89 && pr.state.gliding, 'gleitet');
+});

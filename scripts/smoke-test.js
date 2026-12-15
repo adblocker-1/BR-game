@@ -63,7 +63,7 @@ async function main() {
   if (total >= 2 && start.players.filter((p) => p.bot).length === total - 1) ok(`Partie gestartet: 1 Mensch + ${total - 1} KI-Gegner`);
   else fail(`Unerwartete Teilnehmer: ${start.players.length}`);
   let seq = 0;
-  const sendInputs = setInterval(() => solo.emit('input', { s: ++seq, k: 1 | 32, y: 0.5, p: 0, w: -1 }), 33);
+  const sendInputs = setInterval(() => solo.emit('input', { s: ++seq, k: 1 | 16 | 32, y: 0.5, p: 0, w: -1 }), 33);
   const [common, me] = await waitFor(solo, 'state', 3000);
   if (common.r.length === total && me && typeof me.hp === 'number') ok(`Zustand empfangen (HP ${me.hp}, ${common.a} lebend, Zone r=${common.z.r})`);
   else fail('Zustandspaket unvollständig');
@@ -75,7 +75,13 @@ async function main() {
   solo.emit('startNow');
   solo.emit('unbekanntesEreignis', { a: 1 });
   await new Promise((r) => setTimeout(r, 400));
-  const [, me2] = await waitFor(solo, 'state', 3000);
+  // Alle starten auf dem Drachen; die gehaltene Leertaste springt ab, sobald das erlaubt ist.
+  let me2;
+  const rideDeadline = Date.now() + 12000;
+  do [, me2] = await waitFor(solo, 'state', 3000);
+  while (me2.rd === 1 && Date.now() < rideDeadline);
+  if (me2.rd !== 1) ok('Vom Drachen abgesprungen');
+  else fail('Absprung vom Drachen nicht bestätigt');
   if ([me2.vx,me2.vy,me2.vz].every(Number.isFinite) && Math.hypot(me2.vx,me2.vz)>0) ok('Server bestätigt die Geschwindigkeit für die Bewegungsvorhersage');
   else fail('Geschwindigkeit im Zustandspaket fehlt oder ist ungültig');
   if (me2.s >= 1) ok(`Ungültige Nachrichten ignoriert, Eingaben werden verarbeitet (bestätigte Sequenz ${me2.s})`);

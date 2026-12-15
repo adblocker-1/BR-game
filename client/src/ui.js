@@ -120,6 +120,12 @@ export class Hud {
     this.root.classList.toggle('gliding', active);
   }
 
+  setGlideTip(html) {
+    if (this.cache.glideTip === html) return;
+    this.cache.glideTip = html;
+    $('glide-tip').innerHTML = html;
+  }
+
   setPrompt(text) {
     const el = $('prompt');
     el.classList.toggle('hidden', !text);

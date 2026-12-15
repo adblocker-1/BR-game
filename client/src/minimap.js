@@ -86,7 +86,12 @@ export class Minimap {
     this.bg = bg;
   }
 
-  draw(me, yaw, zone, markers = []) {
+  // Route des Drachen (Linie über die Karte), solange er fliegt
+  setDragon(route) {
+    this.dragonRoute = route;
+  }
+
+  draw(me, yaw, zone, markers = [], dragon = null) {
     const { ctx, canvas } = this;
     const W = canvas.width;
     const s = W / (ARENA_HALF * 2);
@@ -116,6 +121,37 @@ export class Minimap {
         ctx.stroke();
         ctx.setLineDash([]);
       }
+    }
+    const route = this.dragonRoute;
+    if (route && dragon) {
+      // Gestrichelte Flugroute und Drachensymbol
+      const ax = route.x0 + route.dx * (route.sStart - 50), az = route.z0 + route.dz * (route.sStart - 50);
+      const bx = route.x0 + route.dx * (route.sStart + 2000), bz = route.z0 + route.dz * (route.sStart + 2000);
+      ctx.save();
+      ctx.setLineDash([7, 5]);
+      ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(tx(ax), tx(az));
+      ctx.lineTo(tx(bx), tx(bz));
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.translate(tx(dragon.x), tx(dragon.z));
+      ctx.rotate(Math.atan2(route.dx, -route.dz));
+      ctx.fillStyle = '#9fd0ff';
+      ctx.strokeStyle = '#1d1530';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(0, -9);
+      ctx.lineTo(8, 2);
+      ctx.lineTo(2, 1);
+      ctx.lineTo(0, 7);
+      ctx.lineTo(-2, 1);
+      ctx.lineTo(-8, 2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
     }
     for (const m of markers) {
       ctx.fillStyle = m.color;

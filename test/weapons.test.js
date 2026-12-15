@@ -66,6 +66,7 @@ test('Server: Dauerfeuer erhöht die Streuung, Waffenwechsel setzt sie zurück',
   p.slots[1] = { w: 'rifle', ammo: 50 };
   p.slots[2] = { w: 'smg', ammo: 50 };
   p.gliding = false;
+  p.riding = false;
   p.onGround = true;
   p.active = 1;
   for (let i = 0; i < 10; i++) {

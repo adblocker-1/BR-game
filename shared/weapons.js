@@ -72,3 +72,12 @@ export function weaponIndex(id) {
 export function weaponById(id) {
   return WEAPONS[id] || WEAPONS.blade;
 }
+
+// Streuungsfaktor nach Haltung: geduckt ruhiger, im Slide, Sprint oder in der Luft ungenauer
+export function spreadFactor(s) {
+  if (s.sliding) return 1.3;
+  if (s.sprinting) return 1.8;
+  if (!s.onGround) return 1.5;
+  if (s.crouching) return 0.75;
+  return 1;
+}

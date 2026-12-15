@@ -1,16 +1,17 @@
 // Ein Raum = eine Partie. Der Raum simuliert serverseitig maßgeblich:
 // Bewegung, Treffer, Lebenspunkte, Beute, Zone, Ausscheiden und Sieg.
 import {
-  ARENA_HALF, TICK_DT, SNAPSHOT_EVERY_TICKS, KEY, FLAG, MAX_HP, MAX_ARMOR, PLAYER_HEIGHT,
-  PICKUP_RANGE, DROP_HEIGHT, HEADSHOT_HEIGHT, MEDKIT_HEAL, ARMOR_PICKUP,
+  TICK_DT, SNAPSHOT_EVERY_TICKS, KEY, FLAG, MAX_HP, MAX_ARMOR, PLAYER_HEIGHT,
+  PICKUP_RANGE, HEADSHOT_HEIGHT, MEDKIT_HEAL, ARMOR_PICKUP,
 } from '../../shared/constants.js';
 import { CHARACTER_IDS, BOT_NAMES } from '../../shared/characters.js';
-import { WEAPONS, WEAPON_IDS, weaponIndex, damageAtDistance, addBloom, decayBloom } from '../../shared/weapons.js';
+import { WEAPONS, WEAPON_IDS, weaponIndex, damageAtDistance, addBloom, decayBloom, spreadFactor } from '../../shared/weapons.js';
 import { mulberry32, pick, pickWeighted, randRange } from '../../shared/rng.js';
 import {
   createWorld, stepPlayer, aimPivot, aimDirection, raycastWorld, rayCylinder,
-  hasLineOfSight, findOpenPoint, reachableLoot,
+  hasLineOfSight, reachableLoot, bodyHeight, eyeHeight,
 } from '../../shared/world.js';
+import { createDragonRoute, dragonAt, dragonYaw } from '../../shared/dragon.js';
 import { Zone } from './Zone.js';
 import { BotBrain } from './Bot.js';
 
@@ -18,7 +19,7 @@ const MAX_QUEUE = 12;
 const MAX_TOKENS = 5;
 const IDLE_AFTER = 0.3; // Sekunden ohne Eingabe -> Server simuliert Leerlauf (Schwerkraft/Gleiten)
 const END_SCREEN_SECONDS = 12;
-const START_SPACING = 120; // Mindestabstand der Absprungpunkte (m)
+const DISMOUNT_SPREAD = 7; // m: Absprungpunkte nebeneinander, damit niemand ineinander startet
 const HIT_RADIUS = 0.55;
 // Sichtbarkeit in Snapshots (SEC-003)
 const VIS_NEAR = 22; // Meter: immer übertragen (verhindert Aufpoppen an Ecken)
@@ -270,22 +271,18 @@ export class Room {
       }
     }
 
-    // Verteilte Starts, auch bei ungünstigem Seed mit begrenzter Suche.
-    const starts = [];
+    // Alle starten auf dem Drachen, der in gerader Linie über die Karte fliegt (Leertaste: abspringen)
+    this.dragon = createDragonRoute(mulberry32(this.seed ^ 0x6d2b79f5));
+    const seat = dragonAt(this.dragon, 0);
     for (const p of this.players.values()) {
-      let pt;
-      for (let attempt = 0; attempt < 48; attempt++) {
-        pt = findOpenPoint(this.world, this.rand, ARENA_HALF - 18);
-        if (starts.every(q => Math.hypot(pt.x-q.x, pt.z-q.z) > START_SPACING)) break;
-      }
-      starts.push(pt);
-      p.x = pt.x;
-      p.z = pt.z;
-      p.y = DROP_HEIGHT + this.rand() * 10;
+      p.x = seat.x;
+      p.y = seat.y;
+      p.z = seat.z;
       p.vx = p.vz = p.vy = 0;
-      p.gliding = true;
+      p.riding = true;
+      p.gliding = true; // wie im Gleitflug: nicht treffbar, keine Beute, kein Zonenschaden
       p.onGround = false;
-      p.yaw = Math.atan2(p.x, p.z);
+      p.yaw = dragonYaw(this.dragon);
       p.lastInputAt = 0;
     }
 
@@ -305,6 +302,7 @@ export class Room {
         players: roster,
         loot,
         zone: this.zone.serialize(),
+        dragon: this.dragon,
         humans: humanCount,
         max: this.maxPlayers,
       });
@@ -418,6 +416,10 @@ export class Room {
   applyInput(p, inp, dt) {
     p.yaw = inp.y;
     p.pitch = inp.p;
+    if (p.riding) {
+      this.ride(p, inp);
+      return;
+    }
     if (inp.w >= 0 && inp.w <= 2 && p.slots[inp.w] && inp.w !== p.active) {
       p.active = inp.w;
       p.bloom = 0;
@@ -430,6 +432,33 @@ export class Room {
     p.prevKeys = inp.k;
     if (useEdge && !p.gliding) this.tryPickupWeapon(p);
     if ((inp.k & KEY.FIRE) && !p.gliding && p.cooldown <= 0) this.fire(p);
+  }
+
+  // Auf dem Drachen: Position folgt der Route; Leertaste springt ab (sobald über der Karte),
+  // am Ende der Route springen alle automatisch.
+  ride(p, inp) {
+    const d = this.dragon;
+    dragonAt(d, this.time, p);
+    p.vx = p.vz = p.vy = 0;
+    p.prevKeys = inp.k;
+    if (((inp.k & KEY.JUMP) && this.time >= d.open) || this.time >= d.forced) this.dismount(p);
+  }
+
+  dismount(p) {
+    const d = this.dragon;
+    const side = (((p.id * 0.6180339) % 1) - 0.5) * 2 * DISMOUNT_SPREAD;
+    p.x += -d.dz * side;
+    p.z += d.dx * side;
+    p.y = d.y - 3;
+    // Ein Teil des Flugtempos bleibt erhalten, dann bremst der Gleitschirm auf Gleittempo
+    p.vx = d.dx * d.speed * 0.45;
+    p.vz = d.dz * d.speed * 0.45;
+    p.vy = 0;
+    p.riding = false;
+    p.gliding = true;
+    p.onGround = false;
+    p.brain?.onDismount();
+    this.fx.push({ k: 'j', s: p.id });
   }
 
   // ---------- Kampf ----------
@@ -454,8 +483,7 @@ export class Room {
     p.cooldown = W.cooldown;
     const piv = aimPivot(p, p.yaw);
     const base = aimDirection(p.yaw, p.pitch);
-    const sprintPenalty = p.sprinting ? 1.8 : p.onGround ? 1 : 1.5;
-    const s = W.spread * sprintPenalty + (p.bloom || 0);
+    const s = W.spread * spreadFactor(p) + (p.bloom || 0);
     p.bloom = addBloom(W, p.bloom || 0);
     for (let i = 0; i < W.pellets; i++) {
       let dx = base.x + (this.rand() - 0.5) * 2 * s;
@@ -473,7 +501,7 @@ export class Room {
     let victim = null;
     for (const q of this.players.values()) {
       if (q === p || !q.alive || q.gliding) continue; // Absprungschutz: Gleitende sind nicht treffbar
-      const t = rayCylinder(piv.x, piv.y, piv.z, dx, dy, dz, q.x, q.z, HIT_RADIUS, q.y, q.y + PLAYER_HEIGHT);
+      const t = rayCylinder(piv.x, piv.y, piv.z, dx, dy, dz, q.x, q.z, HIT_RADIUS, q.y, q.y + bodyHeight(q));
       if (t < best) {
         best = t;
         victim = q;
@@ -484,7 +512,8 @@ export class Room {
     const ez = piv.z + dz * best;
     this.fx.push({ k: 't', s: p.id, w: weaponIndex(W.id), b: [r2(ex), r2(ey), r2(ez)], h: victim ? 1 : worldT !== Infinity ? 2 : 0 });
     if (victim) {
-      const head = ey - victim.y >= HEADSHOT_HEIGHT;
+      // Kopftreffer: oberer Teil der Figur (geduckt entsprechend tiefer)
+      const head = ey - victim.y >= HEADSHOT_HEIGHT * bodyHeight(victim) / PLAYER_HEIGHT;
       this.applyDamage(victim, damageAtDistance(W, best) * (head ? W.headshot : 1), p, W.id, head);
     }
   }
@@ -719,10 +748,12 @@ export class Room {
     const key = viewer.id < target.id ? `${viewer.id}:${target.id}` : `${target.id}:${viewer.id}`;
     let los = this.losCache.get(key);
     if (los === undefined) {
-      const ey = viewer.y + 1.6;
-      los = hasLineOfSight(this.world, viewer.x, ey, viewer.z, target.x, target.y + 1.55, target.z)
-        || hasLineOfSight(this.world, viewer.x, ey, viewer.z, target.x, target.y + 0.9, target.z)
-        || hasLineOfSight(this.world, viewer.x, viewer.y + 0.9, viewer.z, target.x, target.y + 1.55, target.z);
+      // Kopf und Körpermitte beider Figuren (geduckt tiefer, so wirkt Deckung hinter halbhohen Hindernissen)
+      const ey = viewer.y + eyeHeight(viewer);
+      const th = bodyHeight(target);
+      los = hasLineOfSight(this.world, viewer.x, ey, viewer.z, target.x, target.y + th * 0.86, target.z)
+        || hasLineOfSight(this.world, viewer.x, ey, viewer.z, target.x, target.y + th * 0.5, target.z)
+        || hasLineOfSight(this.world, viewer.x, viewer.y + bodyHeight(viewer) * 0.5, viewer.z, target.x, target.y + th * 0.86, target.z);
       this.losCache.set(key, los);
     }
     const memory = viewer.seenUntil || (viewer.seenUntil = new Map());
@@ -745,6 +776,9 @@ export class Room {
       if (p.onGround) flags |= FLAG.GROUND;
       if (p.sprinting) flags |= FLAG.SPRINT;
       if (p.isBot) flags |= FLAG.BOT;
+      if (p.crouching) flags |= FLAG.CROUCH;
+      if (p.sliding) flags |= FLAG.SLIDE;
+      if (p.riding) flags |= FLAG.RIDING;
       const slot = p.slots[p.active];
       entries.set(p.id, [p.id, r2(p.x), r2(p.y), r2(p.z), r3(p.yaw), r3(p.pitch), Math.max(0, Math.ceil(p.hp)), Math.ceil(p.armor), flags, weaponIndex(slot ? slot.w : 'blade'), p.kills]);
       // Für alle Spieler: nur Status und Eliminierungen (für Übersicht und Killfeed), keine Position
@@ -773,6 +807,9 @@ export class Room {
         x: r3(viewer.x), y: r3(viewer.y), z: r3(viewer.z), vx: r3(viewer.vx), vz: r3(viewer.vz), vy: r3(viewer.vy),
         g: viewer.onGround ? 1 : 0,
         gl: viewer.gliding ? 1 : 0,
+        // Ducken/Slide für den Abgleich der Vorhersage: [Taste gehalten, geduckt, rutscht, Slidezeit, Abklingzeit]
+        mv: [viewer.crouchHeld ? 1 : 0, viewer.crouching ? 1 : 0, viewer.sliding ? 1 : 0, r3(viewer.slideT || 0), r3(viewer.slideCd || 0)],
+        rd: viewer.riding ? 1 : 0,
         sl: viewer.slots.map((sl) => (sl ? [WEAPON_IDS.indexOf(sl.w), sl.ammo] : null)),
         ac: viewer.active,
         hp: Math.max(0, Math.ceil(viewer.hp)),

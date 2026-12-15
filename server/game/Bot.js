@@ -62,6 +62,7 @@ export class BotBrain {
   // Ein Simulationsschritt der KI: liefert dieselbe Eingabe wie ein menschlicher Client.
   // Die Teilschritte arbeiten auf einer gemeinsamen Absicht (Bewegungsrichtung, Tasten, Feuer).
   think(dt) {
+    if (this.p.riding) return this.ride();
     this.thinkTimer -= dt;
     if (this.thinkTimer <= 0) {
       this.thinkTimer = 0.22 + this.rand() * 0.12;
@@ -73,6 +74,26 @@ export class BotBrain {
     this.avoidZone(intent);
     this.handleStuck(dt, intent);
     return this.toInput(dt, intent);
+  }
+
+  // Auf dem Drachen: zu einem zufälligen Zeitpunkt der Route abspringen (verteilt die Landungen)
+  ride() {
+    const d = this.room.dragon;
+    if (this.jumpAt === undefined) {
+      const u = this.rand();
+      this.jumpAt = d.open + (d.forced - d.open) * (0.04 + 0.92 * u);
+      // seitliches Landeziel links oder rechts der Route (Gleitreichweite ~150 m)
+      this.dropSide = (this.rand() * 2 - 1) * 140;
+    }
+    return { k: this.room.time >= this.jumpAt ? KEY.JUMP : 0, y: this.p.yaw, p: 0, w: -1 };
+  }
+
+  onDismount() {
+    const d = this.room.dragon;
+    const side = this.dropSide ?? 0;
+    this.dropAt = { x: this.p.x - d.dz * side + d.dx * 40, z: this.p.z + d.dx * side + d.dz * 40 };
+    this.goal = null;
+    this.goalItem = null;
   }
 
   // Ziel verfolgen, zielen, Abstand halten und in Salven schießen
@@ -294,8 +315,9 @@ export class BotBrain {
   planLanding() {
     if (this.goal) return;
     const p = this.p;
-    const item = this.nearestLoot((it) => it.t === 'weapon', 60);
-    this.goal = item ? { x: item.x, z: item.z } : { x: p.x * 0.6, z: p.z * 0.6 };
+    const at = this.dropAt || p;
+    const item = this.nearestLoot((it) => it.t === 'weapon', 60, at);
+    this.goal = item ? { x: item.x, z: item.z } : this.dropAt ? { x: at.x, z: at.z } : { x: p.x * 0.6, z: p.z * 0.6 };
     this.goalItem = item;
   }
 
@@ -388,8 +410,8 @@ export class BotBrain {
     if (bestSlot !== p.active) this.wantSlot = bestSlot;
   }
 
-  nearestLoot(filter, maxDist) {
-    const p = this.p;
+  nearestLoot(filter, maxDist, from = this.p) {
+    const p = from;
     const zone = this.room.zone;
     let best = null;
     let bestD = maxDist * maxDist;

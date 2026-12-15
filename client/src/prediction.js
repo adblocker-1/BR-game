@@ -32,7 +32,8 @@ export class Predictor {
   // Eine Eingabe lokal anwenden und für den späteren Abgleich merken
   predict(seq, keys, yaw) {
     if (!this.state) return;
-    stepPlayer(this.world, this.state, keys, yaw, TICK_DT);
+    // Auf dem Drachen bestimmt allein der Server die Position (Absprung wird mit dem nächsten Snapshot übernommen)
+    if (!this.state.riding) stepPlayer(this.world, this.state, keys, yaw, TICK_DT);
     this.pending.push({ s: seq, k: keys, y: yaw });
     if (this.pending.length > MAX_PENDING) this.pending.shift();
   }
@@ -43,6 +44,7 @@ export class Predictor {
   reconcile(me, replay = true) {
     if (!this.state) {
       this.state = { x: me.x, y: me.y, z: me.z, vx: me.vx, vz: me.vz, vy: me.vy, onGround: !!me.g, gliding: !!me.gl };
+      applyStance(this.state, me);
       this.pending = this.pending.filter((p) => p.s > me.s);
       return true;
     }
@@ -58,8 +60,9 @@ export class Predictor {
     L.vy = me.vy;
     L.onGround = !!me.g;
     L.gliding = !!me.gl;
+    applyStance(L, me);
     this.pending = this.pending.filter((p) => p.s > me.s);
-    if (replay) for (const p of this.pending) stepPlayer(this.world, L, p.k, p.y, TICK_DT);
+    if (replay && !L.riding) for (const p of this.pending) stepPlayer(this.world, L, p.k, p.y, TICK_DT);
     const S = this.smooth;
     S.x += bx - L.x;
     S.y += by - L.y;
@@ -84,4 +87,15 @@ export class Predictor {
     out.z = L.z + this.smooth.z;
     return out;
   }
+}
+
+// Ducken/Slide und Drachenflug aus dem Snapshot übernehmen (mv = [Taste, geduckt, rutscht, Slidezeit, Abklingzeit])
+function applyStance(L, me) {
+  const mv = me.mv || [0, 0, 0, 0, 0];
+  L.crouchHeld = mv[0] === 1;
+  L.crouching = mv[1] === 1;
+  L.sliding = mv[2] === 1;
+  L.slideT = mv[3];
+  L.slideCd = mv[4];
+  L.riding = me.rd === 1;
 }

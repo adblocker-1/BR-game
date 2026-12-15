@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createWorld, stepPlayer, raycastWorld, rayCylinder, pointInsideCollider } from '../shared/world.js';
-import { KEY, TICK_DT, ARENA_HALF } from '../shared/constants.js';
+import { KEY, KEY_MASK, TICK_DT, ARENA_HALF } from '../shared/constants.js';
 import { Room } from '../server/game/Room.js';
 import { Zone } from '../server/game/Zone.js';
 import { mulberry32 } from '../shared/rng.js';
@@ -56,7 +56,7 @@ test('Validierung begrenzt ungültige Eingaben', () => {
   assert.equal(sanitizeInput(null), null);
   assert.equal(sanitizeInput({ s: 'x' }), null);
   const i = sanitizeInput({ s: 5, k: 99999, y: NaN, p: 99, w: 7 });
-  assert.equal(i.k, 99999 & 255);
+  assert.equal(i.k, 99999 & KEY_MASK);
   assert.equal(i.y, 0);
   assert.equal(i.p, 1.3);
   assert.equal(i.w, -1);
