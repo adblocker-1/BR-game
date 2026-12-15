@@ -627,27 +627,15 @@ body.paper #menu dialog .keybinds #keybind-reset { color: var(--ink); background
 #scope .sight > * { position: absolute; display: block; }
 #scope .sight::before { content: ''; position: absolute; }
 /* Rotpunkt (MP, Sturmflinte): Rahmen mit Leuchtpunkt */
-#scope[data-sight="red"] .sight::before {
-  width: 118px; height: 84px; left: -59px; top: -42px; border: 4px solid var(--ink-s); border-radius: 14px 14px 22px 22px;
-  background: radial-gradient(ellipse at 50% 40%, #fff6e014, #2a211822); box-shadow: 0 2px 0 #f4ecd966 inset;
-}
-#scope[data-sight="red"] .sight b { width: 7px; height: 7px; left: -3.5px; top: -3.5px; border-radius: 50%; background: #ff4636; box-shadow: 0 0 6px 2px #ff463699; }
+/* Rotpunkt (MP, Sturmflinte): Leuchtpunkt, der Rahmen ist das 3D-Visier auf der Waffe */
+#scope[data-sight="red"] .sight b { width: 6px; height: 6px; left: -3px; top: -3px; border-radius: 50%; background: #ff4636; box-shadow: 0 0 6px 2px #ff463699; }
 #scope[data-sight="red"] .sight i { display: none; }
-/* Leuchtkreis (Gewehr, MG): breiter Rahmen, roter Kreis mit Punkt */
-#scope[data-sight="holo"] .sight::before {
-  width: 150px; height: 104px; left: -75px; top: -52px; border: 5px solid var(--ink-s); border-radius: 10px;
-  background: #e8f3ff14; box-shadow: inset 0 0 0 2px #f4ecd955;
-}
-#scope[data-sight="holo"] .sight i:first-child { width: 40px; height: 40px; left: -20px; top: -20px; border: 2px solid #ff4636; border-radius: 50%; box-shadow: 0 0 5px #ff463688; }
+/* Leuchtkreis (Gewehr, MG): roter Kreis mit Punkt */
+#scope[data-sight="holo"] .sight i:first-child { width: 34px; height: 34px; left: -17px; top: -17px; border: 2px solid #ff4636; border-radius: 50%; box-shadow: 0 0 5px #ff463688; }
 #scope[data-sight="holo"] .sight i:nth-child(2) { display: none; }
 #scope[data-sight="holo"] .sight b { width: 4px; height: 4px; left: -2px; top: -2px; border-radius: 50%; background: #ff4636; box-shadow: 0 0 4px 1px #ff463699; }
-/* Kimme und Korn (Pistole, Revolver, Schrotflinte): Korn in der Mitte, Kimme mit Kerbe darunter */
-#scope[data-sight="iron"] .sight i:first-child { width: 6px; height: 30px; left: -3px; top: 0; background: var(--ink-s); border-radius: 1px; }
-#scope[data-sight="iron"] .sight i:nth-child(2) {
-  width: 104px; height: 26px; left: -52px; top: 6px; border-radius: 3px 3px 0 0;
-  background: linear-gradient(90deg, var(--ink-s) 0 calc(50% - 10px), transparent calc(50% - 10px) calc(50% + 10px), var(--ink-s) calc(50% + 10px));
-}
-#scope[data-sight="iron"] .sight b { width: 5px; height: 5px; left: -2.5px; top: -1px; border-radius: 50%; background: var(--red-s); box-shadow: 0 0 0 1px #f4ecd9aa; }
+/* Kimme und Korn sind ganz 3D (auf der Waffe), kein Overlay */
+#scope[data-sight="iron"] .sight { display: none; }
 #hud.aiming #crosshair { display: none; }
 #hud.scoped .hud-br { opacity: .6; }
 

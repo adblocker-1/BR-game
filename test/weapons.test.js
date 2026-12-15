@@ -161,7 +161,6 @@ test('Zielen: jede Schusswaffe hat ein eigenes Visier und wird beim Zielen präz
     assert.ok(W.aim.zoom >= 1.1 && W.aim.zoom <= 4, `${id}: Zoom ${W.aim.zoom}`);
     assert.ok(W.aim.spread < 1 && W.aim.spread >= 0, `${id}: Streuung beim Zielen ${W.aim.spread}`);
     assert.ok(['iron', 'red', 'holo', 'scope'].includes(W.aim.sight), id);
-    assert.equal(W.aim.sight === 'scope', W.aim.cam === 0, `${id}: nur Zielfernrohre schauen durchs Glas`);
   }
   assert.equal(WEAPONS.blade.aim, undefined, 'Klinge zielt nicht');
   const sniper = WEAPONS.sniper;
