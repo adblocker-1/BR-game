@@ -1,7 +1,7 @@
 # Kumo Royale – Anime-Battle-Royale für den Browser
 
 Ein originales, anime-inspiriertes 3D-Battle-Royale (Third Person) für Desktop-Browser mit Einzel- und Mehrspieler-Modus.
-Im Einzelspieler treten 40 Teilnehmer an (1 Mensch + 39 KI). Im Mehrspieler sind es standardmäßig 24 (einstellbar bis 40). Fehlende menschliche Spieler werden durch KI-Gegner ersetzt.
+Im Einzelspieler treten 40 Teilnehmer an (1 Mensch + 39 KI). Im Mehrspieler wird ebenfalls bis zur Kartengrenze aufgefüllt (Bergtal und Tokio 40, Kirschhof 16; per `MAX_PLAYERS` verkleinerbar). Fehlende menschliche Spieler werden durch KI-Gegner ersetzt.
 Modelle, Animationen, Effekte und Sounds entstehen prozedural im Code. Die gemalten Texturen (Himmel, Berge, Boden, Gebäude, Laub, Gesichter) wurden einmalig mit ElevenLabs erzeugt und liegen als feste Dateien im Projekt. Zur Laufzeit braucht das Spiel keinen externen Dienst, keine Zugangsdaten und keine Downloads.
 
 - **Backend:** Node.js 22 LTS, Express 5, Socket.IO 4, SQLite (`better-sqlite3`)
@@ -181,7 +181,7 @@ Laufzeitdaten (nicht im Repository): `dist/` (Build-Ergebnis), `data/kumo-royale
 | `PORT` | `3000` | HTTP- und WebSocket-Port (beides auf einem Port) |
 | `HOST` | `0.0.0.0` | Netzwerkschnittstelle. `0.0.0.0` = von anderen Geräten erreichbar. Hinter Nginx auf demselben Host: `127.0.0.1` |
 | `DB_PATH` | `data/kumo-royale.db` | Pfad der SQLite-Datei (relativ zum Projektordner oder absolut) |
-| `MAX_PLAYERS` | `24` | Teilnehmer pro Mehrspielerpartie (2–40), Rest wird mit KI aufgefüllt; Einzelspieler hat immer 40 |
+| `MAX_PLAYERS` | `40` | Teilnehmer pro Mehrspielerpartie (2–40, höchstens so viele, wie die Karte erlaubt: Kirschhof 16), Rest wird mit KI aufgefüllt. Kleinere Werte sparen Serverleistung |
 | `LOBBY_WAIT_SECONDS` | `30` | Wartezeit öffentlicher/privater Lobbys bis zum automatischen Start |
 | `MAX_ROOMS` | `40` | Maximale gleichzeitige Räume |
 | `MAX_CONNECTIONS_PER_IP` | `8` | Schutz gegen Verbindungsfluten |
@@ -413,7 +413,7 @@ Environment=HOST=0.0.0.0
 Environment=PORT=3000
 Environment=TRUST_PROXY=0
 Environment=DB_PATH=/opt/kumo-royale/data/kumo-royale.db
-Environment=MAX_PLAYERS=24
+Environment=MAX_PLAYERS=40
 Environment=LOBBY_WAIT_SECONDS=30
 Environment=MAX_ROOMS_PER_IP=3
 # Weitere Proxys (andere Rechner) bzw. zusätzliche Domains, kommagetrennt:

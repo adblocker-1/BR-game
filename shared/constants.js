@@ -16,8 +16,9 @@ export const SNAPSHOT_EVERY_TICKS = 2; // => 15 Zustands-Snapshots pro Sekunde
 // Arena
 export const ARENA_HALF = 450; // Arena reicht von -450 bis +450 (X und Z), 900 × 900 m
 export const WATER_LEVEL = -3.0; // flache Teiche in Senken (nur knöcheltief, leichtes Abbremsen)
-export const DEFAULT_MAX_PLAYERS = 24;
 export const MAX_PLAYERS_LIMIT = 40;
+// Mehrspieler: standardmäßig bis zur Kartengrenze mit KI auffüllen (Bergtal/Tokio 40, Kirschhof 16)
+export const DEFAULT_MAX_PLAYERS = MAX_PLAYERS_LIMIT;
 
 // Spielfigur
 export const PLAYER_RADIUS = 0.5;

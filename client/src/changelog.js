@@ -6,6 +6,14 @@
 
 export const CHANGELOG = [
   {
+    version: '1.5.0',
+    date: '2026-12-15',
+    title: 'Volle Lobbys im Mehrspieler',
+    changes: [
+      { type: 'besser', text: 'Online-Partien werden jetzt bis zur Kartengrenze mit KI-Gegnern aufgefüllt: 40 Teilnehmer auf Bergtal und Tokio (vorher 24), 16 auf Kirschhof.' },
+    ],
+  },
+  {
     version: '1.4.0',
     date: '2026-12-15',
     title: 'Siegesbild und Zeitlupe',
