@@ -122,6 +122,39 @@ export class Sfx {
   }
 
   // Rutschen über Gras/Kies
+  // ---------- Teams (Duo/Squad) ----------
+
+  // Selbst niedergeschlagen: dumpfer Aufprall und absteigender Ton
+  knocked() {
+    this.noise(0.3, 260, 0.8, 0.7, 'lowpass');
+    this.tone(330, 0.55, 0.18, 'triangle', 140, 0.05);
+  }
+
+  // Gegner niedergeschlagen (vom eigenen Schuss): zwei kurze, helle Klicks
+  knockConfirm() {
+    this.tone(1180, 0.07, 0.14, 'square');
+    this.tone(880, 0.1, 0.12, 'square', null, 0.07);
+  }
+
+  // Teammitglied am Boden: Warnsignal (zweimal fallender Ton)
+  teamDown() {
+    this.tone(740, 0.16, 0.16, 'triangle', 520);
+    this.tone(740, 0.16, 0.16, 'triangle', 520, 0.2);
+  }
+
+  // Wiederbeleben läuft: leiser Herzschlag-Puls (einmal pro Sekunde)
+  reviveTick(progress = 0) {
+    this.tone(220 + progress * 220, 0.12, 0.1, 'sine', null);
+    this.tone(330 + progress * 330, 0.1, 0.06, 'sine', null, 0.04);
+  }
+
+  // Wiederbelebt: aufsteigender Dreiklang
+  revived() {
+    this.tone(523, 0.14, 0.13, 'triangle');
+    this.tone(659, 0.14, 0.13, 'triangle', null, 0.1);
+    this.tone(784, 0.26, 0.15, 'triangle', null, 0.2);
+  }
+
   slide() {
     this.noise(0.55, 380, 0.6, 0.32, 'bandpass');
     this.noise(0.35, 1800, 0.8, 0.08, 'highpass');

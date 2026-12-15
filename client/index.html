@@ -67,10 +67,11 @@
           </div>
           <div class="match-options">
             <div id="map-list" class="map-list" role="radiogroup" aria-label="Karte"></div>
+            <div id="team-list" class="map-list team-list" role="radiogroup" aria-label="Modus: Solo, Duo oder Squad"></div>
             <label>Spielername
               <input id="name-input" type="text" maxlength="16" placeholder="Zufälliger Name" autocomplete="off" />
             </label>
-            <button id="btn-single"><span>Einzelspieler<small>Gegen KI</small></span><i></i></button>
+            <button id="btn-single"><span>Einzelspieler<small id="single-hint">Gegen KI</small></span><i></i></button>
             <button id="btn-multi"><span>Mehrspieler<small id="multi-hint">Online mit bis zu 50 Spielern</small></span><i></i></button>
             <label class="room">Raumcode
               <input id="code-input" type="text" maxlength="8" placeholder="Optional" autocomplete="off" />
@@ -117,6 +118,7 @@
                 <li><kbd data-key="crouch">C</kbd> ducken · im Sprint <kbd data-key="crouch">C</kbd> = Slide · <kbd data-key="jump">Leertaste</kbd> vom Drachen abspringen</li>
                 <li><kbd>Maus</kbd> umsehen · <kbd data-key="fire">Linksklick</kbd> angreifen/schießen</li>
                 <li><kbd data-key="slot1">1</kbd><kbd data-key="slot2">2</kbd><kbd data-key="slot3">3</kbd> / Mausrad Waffe wechseln · <kbd data-key="use">E</kbd> Waffe aufnehmen/tauschen</li>
+                <li><b>Duo/Squad:</b> neben einem Teammitglied am Boden <kbd data-key="use">E</kbd> drücken und 5 s stehen bleiben = wiederbeleben (Bewegen oder Schießen bricht ab) · am Boden selbst kann man nur kriechen</li>
                 <li><kbd data-key="vehicle">F</kbd> in Auto oder Motorrad ein- und aussteigen · am Steuer <kbd data-key="fwd">W</kbd> Gas, <kbd data-key="back">S</kbd> Bremse/Rückwärts, <kbd data-key="left">A</kbd><kbd data-key="right">D</kbd> lenken, <kbd data-key="jump">Leertaste</kbd> Handbremse (Tokio: Autos und Motorräder, Bergtal: Motorräder)</li>
                 <li><kbd data-key="scores">Tab</kbd> Teilnehmerübersicht · <kbd data-key="mute">M</kbd> Ton an/aus · <kbd>Esc</kbd> Maus freigeben</li>
                 <li>Munition, Medikits und Schilde werden beim Darüberlaufen automatisch aufgenommen.</li>
@@ -165,6 +167,8 @@
           <span id="zone-distance"></span>
         </div>
         <div id="ai-notice" class="pill notice small hidden"></div>
+        <!-- Eigenes Team (Duo/Squad): Name, Lebenspunkte, Zustand -->
+        <ul id="team-panel" class="team-panel hidden" aria-label="Dein Team"></ul>
       </div>
       <div class="hud-tr">
         <canvas id="minimap" width="180" height="180"></canvas>
@@ -183,6 +187,11 @@
         <div class="bar vhp"><div id="vehicle-fill"></div></div>
         <span id="vehicle-speed">0 km/h</span>
         <span id="vehicle-hint"></span>
+      </div>
+      <!-- Niedergeschlagen / Wiederbeleben (Duo/Squad): Text und Fortschritt -->
+      <div id="revive-panel" class="pill hidden" aria-live="polite">
+        <span id="revive-text"></span>
+        <div class="bar rv"><div id="revive-fill"></div></div>
       </div>
       <div class="hud-bl">
         <div class="bar armor"><div id="armor-fill"></div><span id="armor-text"></span></div>
@@ -264,7 +273,7 @@
           <figcaption id="victory-caption"></figcaption>
         </figure>
         <div class="v-text">
-          <p class="v-kicker">Letzte Person im Spiel</p>
+          <p id="victory-kicker" class="v-kicker">Letzte Person im Spiel</p>
           <h1 id="victory-stamp" class="v-stamp">Sieg!</h1>
           <p id="victory-name" class="v-name"></p>
           <ul id="victory-stats" class="v-stats"></ul>

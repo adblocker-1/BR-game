@@ -6,6 +6,20 @@
 
 export const CHANGELOG = [
   {
+    version: '1.10.0',
+    date: '2026-12-15',
+    title: 'Duo und Squad',
+    changes: [
+      { type: 'neu', text: 'Neuer Modus im Startmenü: Solo, Duo (2er-Teams) oder Squad (4er-Teams), auf allen drei Karten, allein gegen KI oder online. Freie Teamplätze übernimmt die KI, Menschen spielen in der Reihenfolge des Beitritts zusammen (mit Raumcode also mit Freunden).' },
+      { type: 'neu', text: 'Kein Eigenbeschuss: Kugeln fliegen durch das eigene Team, auch Explosionen und Anfahren verletzen es nicht.' },
+      { type: 'neu', text: 'Niederschlagen und Wiederbeleben: Wer im Team alle Lebenspunkte verliert, geht zu Boden und kriecht, solange noch jemand aus dem Team steht. Daneben E drücken (Handy: „Helfen“) und 5 Sekunden stehen bleiben belebt mit 30 LP wieder. Ohne Hilfe blutet man nach gut 30 Sekunden aus.' },
+      { type: 'neu', text: 'Das letzte Team gewinnt, alle Mitglieder bekommen den Sieg und das Siegesbild – auch wer vorher ausgeschieden ist.' },
+      { type: 'neu', text: 'Team-Übersicht mit Lebenspunkten oben links, farbige Markierungen über dem Team (auch durch Wände), Team-Punkte auf der Minikarte, Teamnummern in Übersicht und Ergebnis.' },
+      { type: 'neu', text: 'Sounds: Niedergeschlagen, Treffer zum Niederschlagen, Warnton wenn jemand aus dem Team am Boden liegt, Puls beim Wiederbeleben und ein Dreiklang, wenn es geklappt hat.' },
+      { type: 'besser', text: 'KI-Teammitglieder springen mit dir ab, bleiben in deiner Nähe und beleben dich wieder.' },
+    ],
+  },
+  {
     version: '1.9.1',
     date: '2026-12-15',
     title: 'Zielen in der Ich-Perspektive',

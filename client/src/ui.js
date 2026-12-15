@@ -1,8 +1,9 @@
 // DOM-Oberfläche: Menüs, Lobby, HUD und Ergebnisanzeige.
 import { CHARACTERS, getCharacter, characterTraits } from '../../shared/characters.js';
 import { WEAPONS, WEAPON_IDS, RARITY_COLORS, RARITY_NAMES, weaponStats } from '../../shared/weapons.js';
-import { MAX_HP, MAX_ARMOR } from '../../shared/constants.js';
+import { MAX_HP, MAX_ARMOR, TEAM_SIZES, DOWN_HP } from '../../shared/constants.js';
 import { MAPS, getMap } from '../../shared/maps.js';
+import { sanitizeTeamSize, teamModeName, teamPlayerCount } from '../../shared/teams.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -18,8 +19,11 @@ function fmtTime(s) {
 
 const CAUSE_TEXT = {
   zone: 'die Zone', fall: 'einen Sturz', disconnect: 'Verbindungsabbruch', leave: 'Verlassen',
-  car: 'Auto', moto: 'Motorrad', crash: 'einen Unfall', explosion: 'eine Explosion',
+  car: 'Auto', moto: 'Motorrad', crash: 'einen Unfall', explosion: 'eine Explosion', bleed: 'Ausbluten',
 };
+
+// Teamfarben (Duo/Squad): eigenes Team grün, Nummern 1–4 im Team mit eigenen Tönen
+export const MATE_COLORS = ['#5ff2a0', '#5fd4ff', '#ffb35f', '#e98bff'];
 
 // Winkel relativ zur Kamera. Bei akutem Schaden zählt der aktuelle Ring.
 export function zoneGuide(z, pos, yaw, outside) {
@@ -60,15 +64,54 @@ export class Hud {
     $('scoreboard').classList.add('hidden');
     this.scoreboardVisible = false;
     $('zone-vignette').classList.remove('on');
+    $('team-panel').innerHTML = '';
+    $('team-panel').classList.add('hidden');
+    $('revive-panel').classList.add('hidden');
+    this.root.classList.remove('downed');
   }
 
-  setHealth(hp, armor, maxHp = MAX_HP) {
-    const key = `${hp}|${armor}|${maxHp}`;
+  // Team-Übersicht links: rows = [{ id, name, hp, armor, maxHp, state: 'ok'|'down'|'revive'|'out', color, me }]
+  setTeam(rows) {
+    const key = rows ? JSON.stringify(rows) : '';
+    if (this.cache.team === key) return;
+    this.cache.team = key;
+    $('team-panel').classList.toggle('hidden', !rows);
+    if (!rows) return;
+    const label = { ok: '', down: 'am Boden', revive: 'wird belebt', out: 'raus' };
+    $('team-panel').innerHTML = rows.map((r) => {
+      const max = r.state === 'down' || r.state === 'revive' ? DOWN_HP : r.maxHp || MAX_HP;
+      const hp = r.state === 'out' ? 0 : Math.max(0, Math.min(1, r.hp / max)) * 100;
+      const ar = r.state === 'ok' ? Math.max(0, Math.min(1, r.armor / MAX_ARMOR)) * 100 : 0;
+      return `<li class="${r.state}${r.me ? ' me' : ''}" style="--mc:${r.color}"><i aria-hidden="true"></i><b>${escapeHtml(r.name)}</b>`
+        + `<span class="st">${label[r.state]}</span><span class="tb"><span class="ta" style="width:${ar}%"></span><span class="th" style="width:${hp}%"></span></span></li>`;
+    }).join('');
+  }
+
+  // Niedergeschlagen bzw. Wiederbeleben: { text, progress (0–1) } oder null; downed färbt das HUD
+  setRevive(info, downed) {
+    if (this.cache.downed !== downed) {
+      this.cache.downed = downed;
+      this.root.classList.toggle('downed', downed);
+    }
+    const key = info ? `${info.text}|${Math.round((info.progress ?? -1) * 100)}|${info.danger ? 1 : 0}` : '';
+    if (this.cache.revive === key) return;
+    this.cache.revive = key;
+    $('revive-panel').classList.toggle('hidden', !info);
+    if (!info) return;
+    $('revive-panel').classList.toggle('danger', !!info.danger);
+    $('revive-text').textContent = info.text;
+    $('revive-fill').style.width = `${Math.round((info.progress ?? 0) * 100)}%`;
+    $('revive-fill').parentElement.classList.toggle('hidden', info.progress === undefined);
+  }
+
+  setHealth(hp, armor, maxHp = MAX_HP, downed = false) {
+    const key = `${hp}|${armor}|${maxHp}|${downed}`;
     if (this.cache.health === key) return;
     this.cache.health = key;
     $('hp-fill').style.width = `${Math.min(1, Math.max(0, hp) / maxHp) * 100}%`;
     $('armor-fill').style.width = `${(Math.max(0, armor) / MAX_ARMOR) * 100}%`;
-    $('hp-text').textContent = `${hp} LP`;
+    $('hp-text').textContent = downed ? `Am Boden · ${hp} LP` : `${hp} LP`;
+    $('hp-fill').parentElement.classList.toggle('downed', downed);
     $('armor-text').textContent = armor > 0 ? `Schild ${armor}` : 'kein Schild';
     $('hp-fill').parentElement.classList.toggle('low', hp <= 30);
   }
@@ -106,8 +149,11 @@ export class Hud {
     this.set('zone-distance', text);
   }
 
-  setAlive(alive, total, kills) {
-    this.set('alive-info', `${alive} von ${total} übrig · ${kills} K. o.`);
+  // teams: lebende Teams (nur Duo/Squad, sonst null)
+  setAlive(alive, total, kills, teams = null) {
+    this.set('alive-info', teams === null
+      ? `${alive} von ${total} übrig · ${kills} K. o.`
+      : `${teams} ${teams === 1 ? 'Team' : 'Teams'} · ${alive} von ${total} übrig · ${kills} K. o.`);
   }
 
   setSpeedLines(on) {
@@ -167,13 +213,17 @@ export class Hud {
     if (text) $('spectate-text').textContent = text;
   }
 
-  addFeed(feed, myId) {
-    const cls = (id) => (id === myId ? 'me' : '');
+  // mates: IDs des eigenen Teams (werden grün hervorgehoben)
+  addFeed(feed, myId, mates = null) {
+    const cls = (id) => (id === myId ? 'me' : mates?.has(id) ? 'mate' : '');
     const killer = feed.killer ? `<b class="${cls(feed.killerId)}">${escapeHtml(feed.killer)}</b>` : '';
     const weapon = WEAPONS[feed.cause] ? WEAPONS[feed.cause].name : CAUSE_TEXT[feed.cause] || feed.cause;
     const victim = `<b class="${cls(feed.victimId)}">${escapeHtml(feed.victim)}</b>`;
-    const html = feed.killer ? `${killer} <i>[${escapeHtml(weapon)}]</i> ${victim}` : `${victim} <i>ausgeschieden durch ${escapeHtml(weapon)}</i>`;
+    let html = feed.killer ? `${killer} <i>[${escapeHtml(weapon)}]</i> ${victim}` : `${victim} <i>ausgeschieden durch ${escapeHtml(weapon)}</i>`;
+    // Niedergeschlagen (Duo/Squad): noch nicht ausgeschieden
+    if (feed.down) html = feed.killer ? `${killer} <i>[${escapeHtml(weapon)}]</i> ${victim} <i class="down">am Boden</i>` : `${victim} <i class="down">am Boden (${escapeHtml(weapon)})</i>`;
     const li = document.createElement('li');
+    if (feed.down) li.className = 'down';
     li.innerHTML = html;
     const list = $('killfeed');
     list.prepend(li);
@@ -226,8 +276,14 @@ export class Hud {
     document.getElementById('t-board')?.classList.toggle('active', show);
   }
 
-  renderScoreboard(rows, myId) {
-    rows.sort((a, b) => (b.alive - a.alive) || b.kills - a.kills);
+  // Im Duo/Squad (rows mit team) nach Teams sortiert, das eigene Team zuerst
+  renderScoreboard(rows, myId, myTeam = null) {
+    const teamMode = myTeam !== null;
+    if (teamMode) {
+      const teamAlive = new Map();
+      for (const r of rows) if (r.alive) teamAlive.set(r.team, true);
+      rows.sort((a, b) => (b.team === myTeam) - (a.team === myTeam) || (teamAlive.has(b.team) - teamAlive.has(a.team)) || a.team - b.team || (b.alive - a.alive) || b.kills - a.kills);
+    } else rows.sort((a, b) => (b.alive - a.alive) || b.kills - a.kills);
     // Ab 15 Teilnehmenden zwei Spalten nebeneinander, ab 33 bis zu vier schmale Spalten (je höchstens 25 Zeilen),
     // damit auch 100 Teilnehmende ohne Scrollen passen. Schmale Spalten lassen „Status“ weg (Ausgeschiedene sind durchgestrichen).
     const count = rows.length > 32 ? Math.min(4, Math.ceil(rows.length / 25)) : rows.length > 14 ? 2 : 1;
@@ -235,7 +291,7 @@ export class Hud {
     const columns = Array.from({ length: count }, (_, i) => rows.slice(i * per, (i + 1) * per));
     const compact = count > 2;
     const table = (list) => `<table><thead><tr><th>Name</th>${compact ? '' : '<th>Status</th>'}<th>Elim.</th></tr></thead><tbody>${list
-      .map((r) => `<tr class="${r.alive ? '' : 'dead'} ${r.id === myId ? 'me' : ''}"><td>${escapeHtml(r.name)}${r.bot ? ` <span class="muted">${compact ? 'KI' : '(KI)'}</span>` : ''}</td>${compact ? '' : `<td>${r.alive ? 'im Spiel' : 'raus'}</td>`}<td>${r.kills}</td></tr>`)
+      .map((r) => `<tr class="${r.alive ? '' : 'dead'} ${r.id === myId ? 'me' : ''} ${teamMode && r.team === myTeam ? 'mine' : ''}"><td>${teamMode ? `<span class="team-tag">T${r.team}</span> ` : ''}${escapeHtml(r.name)}${r.bot ? ` <span class="muted">${compact ? 'KI' : '(KI)'}</span>` : ''}</td>${compact ? '' : `<td>${r.alive ? (r.down ? 'am Boden' : 'im Spiel') : 'raus'}</td>`}<td>${r.kills}</td></tr>`)
       .join('')}</tbody></table>`;
     const alive = rows.filter((r) => r.alive).length;
     const html = `<h2>Teilnehmer <span class="muted">${alive} von ${rows.length} im Spiel</span><button class="score-close mob" aria-label="Übersicht schließen">×</button></h2><div class="score-cols">${columns.map(table).join('')}</div>`;
@@ -274,7 +330,21 @@ export class Menu {
       b.addEventListener('click', () => this.selectMap(m.id));
       $('map-list').append(b);
     }
+    // Modus: Solo, Duo (2er-Teams) oder Squad (4er-Teams); freie Teamplätze bekommen KI-Teammitglieder
+    this.team = sanitizeTeamSize(Number(localStorage.getItem('kumo.team')) || 1);
+    const sub = { 1: 'Jeder für sich', 2: '2er-Teams', 4: '4er-Teams' };
+    for (const size of TEAM_SIZES) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'map-card team-card';
+      b.dataset.team = String(size);
+      b.setAttribute('role', 'radio');
+      b.innerHTML = `<b>${teamModeName(size)}</b><small>${sub[size]}</small>`;
+      b.addEventListener('click', () => this.selectTeam(size));
+      $('team-list').append(b);
+    }
     this.selectMap(this.map);
+    this.selectTeam(this.team);
     const list = $('char-list');
     for (const c of CHARACTERS) {
       const b = document.createElement('button');
@@ -344,12 +414,28 @@ export class Menu {
     const m = getMap(id);
     this.map = m.id;
     localStorage.setItem('kumo.map', m.id);
-    for (const el of document.querySelectorAll('.map-card')) el.setAttribute('aria-checked', el.dataset.id === m.id);
+    for (const el of document.querySelectorAll('#map-list .map-card')) el.setAttribute('aria-checked', el.dataset.id === m.id);
     $('map-name').textContent = m.name;
     $('map-tagline').textContent = m.tagline;
     $('map-stage').style.setProperty('--map-img', `url('${import.meta.env.BASE_URL}${m.preview}')`);
     $('map-stage').dataset.map = m.id;
-    $('multi-hint').textContent = `Online mit bis zu ${m.maxPlayers} Spielern`;
+    this.updateHints();
+  }
+
+  selectTeam(size) {
+    this.team = sanitizeTeamSize(size);
+    localStorage.setItem('kumo.team', String(this.team));
+    for (const el of document.querySelectorAll('#team-list .team-card')) el.setAttribute('aria-checked', el.dataset.team === String(this.team));
+    this.updateHints();
+  }
+
+  // Untertitel der Startknöpfe passend zu Karte und Modus
+  updateHints() {
+    if (!this.team) return;
+    const m = getMap(this.map);
+    const n = teamPlayerCount(m.maxPlayers, this.team);
+    $('multi-hint').textContent = this.team === 1 ? `Online mit bis zu ${n} Spielern` : `${n / this.team} Teams à ${this.team} · KI füllt auf`;
+    $('single-hint').textContent = this.team === 1 ? 'Gegen KI' : `Mit KI-Team gegen ${n / this.team - 1} Teams`;
   }
 
   select(id) {
@@ -369,7 +455,7 @@ export class Menu {
     const code = $('code-input').value.trim();
     localStorage.setItem('kumo.name', name);
     localStorage.setItem('kumo.code', code);
-    return { name, code, character: this.selected, map: this.map };
+    return { name, code, character: this.selected, map: this.map, team: this.team };
   }
 
   play(mode) {
@@ -434,22 +520,24 @@ export class LobbyView {
   render(info, myId) {
     const single = info.mode === 'single';
     const where = single ? 'Einzelspieler-Partie' : info.code ? `Privater Raum ${info.code}` : 'Öffentliche Mehrspieler-Lobby';
-    $('lobby-title').textContent = `${where} · ${getMap(info.map).name}`;
+    const team = sanitizeTeamSize(info.team);
+    $('lobby-title').textContent = `${where} · ${getMap(info.map).name} · ${teamModeName(team)}`;
     let status;
     if (info.state === 'countdown') status = `Partie startet in ${info.countdown} …`;
     else if (single) status = 'Partie wird vorbereitet …';
-    else status = `${info.humans} ${info.humans === 1 ? 'Mensch' : 'Menschen'} + ${info.bots} KI = ${info.max} Teilnehmer · Start in ${info.lobbyTimer}s`;
+    else status = `${info.humans} ${info.humans === 1 ? 'Mensch' : 'Menschen'} + ${info.bots} KI = ${info.max} Teilnehmer${team > 1 ? ` in ${info.max / team} Teams` : ''} · Start in ${info.lobbyTimer}s`;
     $('lobby-status').textContent = status;
-    const players = info.players.map((p) => `<li>${escapeHtml(p.name)}${p.id === myId ? ' (du)' : ''}${p.id === info.hostId ? ' ★' : ''}</li>`);
+    const players = info.players.map((p) => `<li>${team > 1 && p.team ? `<span class="team-tag">Team ${p.team}</span> ` : ''}${escapeHtml(p.name)}${p.id === myId ? ' (du)' : ''}${p.id === info.hostId ? ' ★' : ''}</li>`);
     // Viele KI-Plätze (bis zu 99) als eine Kachel zusammenfassen statt die Lobby zu fluten
     if (info.bots > 6) players.push(`<li class="bot">+ ${info.bots} KI-Gegner</li>`);
     else for (let i = 0; i < info.bots; i++) players.push('<li class="bot">KI-Gegner</li>');
     $('lobby-players').innerHTML = players.join('');
-    $('lobby-notice').textContent = info.humans <= 1
+    const teamNote = team > 1 ? ` Teams à ${team}: Menschen spielen in Beitrittsreihenfolge zusammen, freie Teamplätze übernimmt die KI.` : '';
+    $('lobby-notice').textContent = (info.humans <= 1
       ? (single
         ? `Einzelspieler: Alle ${info.bots} Gegner sind KI-gesteuert.`
         : `Noch keine anderen menschlichen Spieler verbunden. Alle ${info.bots} freien Plätze werden beim Start mit KI-Gegnern gefüllt.`)
-      : `${info.humans} menschliche Spieler verbunden. Alle ${info.bots} freien Plätze werden mit KI-Gegnern gefüllt.`;
+      : `${info.humans} menschliche Spieler verbunden. Alle ${info.bots} freien Plätze werden mit KI-Gegnern gefüllt.`) + teamNote;
     $('lobby-share').textContent = single ? '' : `Andere Geräte: ${window.location.origin} öffnen, „Mehrspieler“ wählen${info.code ? ` und Raumcode ${info.code} eingeben` : ' (ohne Raumcode)'}.`;
     $('btn-start-now').classList.toggle('hidden', single || info.hostId !== myId || info.state !== 'lobby');
   }
@@ -459,12 +547,24 @@ export function showScreen(id) {
   for (const s of ['menu', 'lobby', 'results']) $(s).classList.toggle('hidden', s !== id);
 }
 
+// Hat das eigene Team gewonnen? (Solo: man selbst)
+export function wonMatch(data, myId) {
+  return !!data.winner && (data.winner.id === myId || (data.winnerTeam || []).includes(myId));
+}
+
 export function renderResults(data, myId, myPlace) {
-  const won = data.winner && data.winner.id === myId;
-  $('results-title').textContent = won ? '🌸 Sieg! Du bist die letzte Person im Spiel!' : data.winner ? `${data.winner.name}${data.winner.bot ? ' (KI)' : ''} hat gewonnen` : 'Partie beendet';
-  $('results-sub').textContent = `Deine Platzierung: #${myPlace || '–'} von ${data.standings.length} · Dauer ${fmtTime(data.duration)}`;
+  const won = wonMatch(data, myId);
+  const teamMode = (data.team || 1) > 1;
+  const mine = data.standings.find((s) => s.id === myId);
+  if (teamMode) {
+    $('results-title').textContent = won ? '🌸 Sieg! Euer Team ist als letztes übrig!' : data.winner ? `Team von ${data.winner.name}${data.winner.bot ? ' (KI)' : ''} hat gewonnen` : 'Partie beendet';
+    $('results-sub').textContent = `Platz deines Teams: #${myPlace || '–'} von ${data.teams} Teams · Dauer ${fmtTime(data.duration)}`;
+  } else {
+    $('results-title').textContent = won ? '🌸 Sieg! Du bist die letzte Person im Spiel!' : data.winner ? `${data.winner.name}${data.winner.bot ? ' (KI)' : ''} hat gewonnen` : 'Partie beendet';
+    $('results-sub').textContent = `Deine Platzierung: #${myPlace || '–'} von ${data.standings.length} · Dauer ${fmtTime(data.duration)}`;
+  }
   $('results-body').innerHTML = data.standings
-    .map((s) => `<tr class="${s.id === myId ? 'me' : ''}"><td>#${s.place}</td><td>${escapeHtml(s.name)}${s.bot ? ' <span class="muted">(KI)</span>' : ''}</td><td>${s.kills}</td><td>${s.damage}</td></tr>`)
+    .map((s) => `<tr class="${s.id === myId ? 'me' : teamMode && mine && s.team === mine.team ? 'mine' : ''}"><td>#${s.place}</td><td>${teamMode ? `<span class="team-tag">T${s.team}</span> ` : ''}${escapeHtml(s.name)}${s.bot ? ' <span class="muted">(KI)</span>' : ''}</td><td>${s.kills}</td><td>${s.damage}</td></tr>`)
     .join('');
 }
 
@@ -477,9 +577,14 @@ export function renderVictory(data, myId, photo) {
   if (photo) img.src = photo;
   else img.removeAttribute('src');
   $('victory-caption').textContent = `${ch.name} · ${ch.title}`;
-  $('victory-name').textContent = data.winner ? data.winner.name : '';
+  // Duo/Squad: alle Namen des Siegerteams
+  const team = (data.winnerTeam || []).map((id) => data.standings.find((s) => s.id === id)?.name).filter(Boolean);
+  $('victory-name').textContent = team.length > 1 ? team.join(' · ') : data.winner ? data.winner.name : '';
+  $('victory-name').classList.toggle('team', team.length > 1);
+  const teamMode = (data.team || 1) > 1;
+  $('victory-kicker').textContent = teamMode ? 'Letztes Team im Spiel' : 'Letzte Person im Spiel';
   const stats = [
-    ['Platz', `1 von ${data.standings.length}`],
+    [teamMode ? 'Teamplatz' : 'Platz', `1 von ${teamMode ? data.teams : data.standings.length}`],
     ['Elimi\u00adnierungen', mine.kills],
     ['Schaden', mine.damage],
     ['Dauer', fmtTime(data.duration)],

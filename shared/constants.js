@@ -2,7 +2,7 @@
 // Änderungen hier wirken auf Simulation (Server) und Vorhersage (Client) gleichermaßen.
 
 export const GAME_NAME = 'Kumo Royale';
-export const PROTOCOL_VERSION = 9; // 9: Fahrzeuge (Einsteigetaste, Fahrzeugliste und Fahrzustand im Snapshot)
+export const PROTOCOL_VERSION = 10; // 10: Teams (Solo/Duo/Squad), Niederschlagen und Wiederbeleben
 
 // Simulation
 export const TICK_RATE = 30; // Server-Simulationsschritte pro Sekunde
@@ -97,7 +97,23 @@ export const FLAG = Object.freeze({
   RIDING: 128, // sitzt noch auf dem Drachen (Figur unsichtbar)
   CLIMB: 256, // klettert an einer Wand
   DRIVE: 512, // sitzt in einem Fahrzeug
+  DOWN: 1024, // niedergeschlagen (nur Duo/Squad): kriecht, kann nicht kämpfen
+  REVIVE: 2048, // belebt gerade jemanden aus dem eigenen Team wieder
 });
+
+// Teams: Solo (1), Duo (2), Squad (4). Teammitglieder können sich nicht verletzen.
+// Wer im Duo/Squad alle Lebenspunkte verliert, wird erst niedergeschlagen, solange noch jemand
+// aus dem Team steht. Das Team kann ihn dann wiederbeleben. Werte sind Startannahmen ohne Playtest.
+export const TEAM_SIZES = Object.freeze([1, 2, 4]);
+export const TEAM_MODE_NAMES = Object.freeze({ 1: 'Solo', 2: 'Duo', 4: 'Squad' });
+export const DOWN_HP = 100; // eigene Lebenspunkte im niedergeschlagenen Zustand
+export const DOWN_BLEED = 3; // LP pro Sekunde (ohne Hilfe nach gut 33 s ausgeschieden)
+export const DOWN_SPEED = 1.6; // Kriechtempo in m/s
+export const DOWN_HEIGHT = 0.8; // Trefferhöhe am Boden
+export const DOWN_EYE_HEIGHT = 0.6;
+export const REVIVE_SECONDS = 5; // so lange muss man neben der Person bleiben
+export const REVIVE_RANGE = 2.4; // m
+export const REVIVE_HP = 30; // Lebenspunkte nach dem Wiederbeleben
 
 // Zonenphasen: Wartezeit, Schrumpfdauer, Zielradius, Schaden pro Sekunde außerhalb
 export const ZONE_START_RADIUS = Math.ceil(ARENA_HALF * Math.SQRT2);

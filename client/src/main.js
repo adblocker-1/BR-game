@@ -4,12 +4,14 @@ import './showcase.css';
 import './paper.css';
 import './changelog.css';
 import './victory.css';
+import './squad.css';
 import { Net } from './net.js';
 import { Input } from './input.js';
 import { Sfx } from './audio.js';
 import { Game } from './game.js';
 import { Minimap } from './minimap.js';
-import { Hud, Menu, LobbyView, showScreen, renderResults, renderVictory, showVictory, $ } from './ui.js';
+import { Hud, Menu, LobbyView, showScreen, renderResults, renderVictory, showVictory, wonMatch, $ } from './ui.js';
+import { teamModeName } from '../../shared/teams.js';
 import { preloadTextures } from './assets.js';
 import { mountKeybindEditor, refreshKeyHints } from './keybinds.js';
 import { setupChangelog } from './changelog.js';
@@ -51,7 +53,7 @@ async function play(mode, values) {
   menu.setBusy(true);
   // Während des Beitritts den Hauptthread für die Serverantwort freihalten.
   game.joining = true;
-  const res = await net.join({ mode, name: values.name, character: values.character, code: values.code, map: values.map });
+  const res = await net.join({ mode, name: values.name, character: values.character, code: values.code, map: values.map, team: values.team });
   game.joining = false;
   menu.setBusy(false);
   if (phase !== 'joining') return;
@@ -120,7 +122,13 @@ net.on('matchStart', (data) => {
   hud.show();
   game.start(data);
   const bots = data.players.filter((p) => p.bot).length;
-  if (data.mode === 'single') hud.setAiNotice(`Solo · ${bots} KI-Gegner`);
+  const team = data.team || 1;
+  if (team > 1) {
+    // Duo/Squad: Teamgröße, Zahl der Teams und KI im eigenen Team
+    const mine = data.players.find((p) => p.id === data.you)?.team;
+    const mateBots = data.players.filter((p) => p.team === mine && p.bot).length;
+    hud.setAiNotice(`${teamModeName(team)} · ${data.teams} Teams à ${team}${mateBots ? ` · ${mateBots} KI im Team` : ''}`);
+  } else if (data.mode === 'single') hud.setAiNotice(`Solo · ${bots} KI-Gegner`);
   else if (data.humans <= 1) hud.setAiNotice(`Nur KI-Gegner · ${bots} Bots`);
   else hud.setAiNotice(`${data.humans} Menschen · ${bots} KI-Gegner`);
   updateLockOverlay();
@@ -130,17 +138,32 @@ net.on('state', (common, me) => game.onState(common, me));
 
 net.on('feed', (feed) => {
   if (phase !== 'playing') return;
-  hud.addFeed(feed, myId);
+  hud.addFeed(feed, myId, game.mates);
   game.onFeed(feed);
-  if (feed.killerId === myId && feed.victimId !== myId) hud.center(`${feed.victim} eliminiert!`, `Noch ${feed.alive} übrig`, 1800);
+  if (feed.killerId !== myId || feed.victimId === myId) return;
+  if (feed.down) hud.center(`${feed.victim} am Boden!`, 'Noch nicht ausgeschieden – das Team kann helfen', 1500);
+  else hud.center(`${feed.victim} eliminiert!`, game.teamSize > 1 ? `Noch ${feed.teams} ${feed.teams === 1 ? 'Team' : 'Teams'} übrig` : `Noch ${feed.alive} übrig`, 1800);
 });
 
 net.on('eliminated', (d) => {
   if (phase !== 'playing') return;
   myPlace = d.place;
   game.onEliminated();
-  const reason = d.by ? `Eliminiert von ${d.by}` : d.cause === 'zone' ? 'Die Zone hat dich erwischt' : d.cause === 'fall' ? 'Zu tief gefallen' : 'Du hast die Partie verlassen';
-  hud.center(`Ausgeschieden – Platz ${d.place} von ${d.total}`, `${reason} · ${d.kills} Eliminierungen`, 6000);
+  const reason = d.by ? `Eliminiert von ${d.by}` : d.cause === 'zone' ? 'Die Zone hat dich erwischt' : d.cause === 'fall' ? 'Zu tief gefallen' : d.cause === 'bleed' ? 'Ausgeblutet' : 'Du hast die Partie verlassen';
+  if (!d.place) {
+    // Duo/Squad: Das Team spielt weiter, man schaut zu
+    hud.center('Ausgeschieden – dein Team kämpft weiter', `${reason} · ${d.kills} Eliminierungen · du schaust deinem Team zu`, 6000);
+    return;
+  }
+  const what = (d.team || 1) > 1 ? 'Dein Team ist raus' : 'Ausgeschieden';
+  hud.center(`${what} – Platz ${d.place} von ${d.total}`, `${reason} · ${d.kills} Eliminierungen`, 6000);
+});
+
+// Duo/Squad: Das restliche Team ist auch ausgeschieden (man war schon vorher raus)
+net.on('teamOut', (d) => {
+  if (phase !== 'playing') return;
+  myPlace = d.place;
+  hud.center(`Dein Team ist raus – Platz ${d.place} von ${d.total}`, '', 5000);
 });
 
 // Letzte Person übrig: Zeitlupe, die siegreiche Figur kann sich weiter bewegen
@@ -149,9 +172,12 @@ net.on('finale', (d) => {
   game.onFinale(d);
   document.body.classList.add('slowmo');
   const ms = d.seconds * 1000;
-  if (d.winner.id === myId) {
+  if (d.winner.id === myId || (d.team || []).includes(myId)) {
     sfx.victory();
-    hud.center('Letzte Person!', 'Genieß den Moment 🌸', ms);
+    if ((d.team || []).length > 1) hud.center('Euer Team gewinnt!', 'Genießt den Moment 🌸', ms);
+    else hud.center('Letzte Person!', 'Genieß den Moment 🌸', ms);
+  } else if ((d.team || []).length > 1) {
+    hud.center(`Team von ${d.winner.name} gewinnt!`, '', ms);
   } else {
     hud.center(`${d.winner.name} gewinnt!`, '', ms);
   }
@@ -163,7 +189,7 @@ net.on('matchEnd', (data) => {
   document.body.classList.remove('slowmo');
   const mine = data.standings.find((s) => s.id === myId);
   if (mine) myPlace = mine.place;
-  const won = data.winner && data.winner.id === myId;
+  const won = wonMatch(data, myId);
   renderResults(data, myId, myPlace);
   phase = 'results';
   document.body.classList.remove('in-match');
@@ -178,7 +204,7 @@ net.on('matchEnd', (data) => {
     }));
     return;
   }
-  hud.center(`${data.winner ? data.winner.name : 'Niemand'} gewinnt!`, '', 3000);
+  hud.center((data.team || 1) > 1 && data.winner ? `Team von ${data.winner.name} gewinnt!` : `${data.winner ? data.winner.name : 'Niemand'} gewinnt!`, '', 3000);
   setTimeout(() => {
     if (phase === 'results') showScreen('results');
   }, 1800);

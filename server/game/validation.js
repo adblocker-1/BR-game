@@ -2,6 +2,10 @@
 import { CHARACTER_IDS, MAX_WEAPON_SLOTS } from '../../shared/characters.js';
 import { KEY_MASK, MAX_PITCH } from '../../shared/constants.js';
 import { MAP_IDS, DEFAULT_MAP } from '../../shared/maps.js';
+import { sanitizeTeamSize } from '../../shared/teams.js';
+
+// Teamgröße aus dem Menü: 1 (Solo), 2 (Duo) oder 4 (Squad); alles andere = Solo
+export const sanitizeTeam = sanitizeTeamSize;
 
 const NAME_ALLOWED = /[^\p{L}\p{N} _.\-]/gu;
 

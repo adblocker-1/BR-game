@@ -1,0 +1,80 @@
+/* Teams (Duo/Squad): Moduswahl im Menü, Team-Übersicht, Niedergeschlagen und Wiederbeleben */
+
+/* Moduswahl unter der Kartenwahl (gleiche Karten wie die Kartenwahl) */
+.team-list { margin-top: -2px; }
+.team-tag {
+  display: inline-block; padding: 0 5px; margin-right: 2px; border-radius: 3px; font-size: .72em; font-weight: 800;
+  background: #2a211818; border: 1px solid #2a211855; vertical-align: 1px; font-style: normal; letter-spacing: .02em;
+}
+
+/* Team-Übersicht oben links (unter den Zonenhinweisen) */
+#hud .team-panel {
+  list-style: none; margin: 2px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; width: 210px;
+}
+#hud .team-panel li {
+  display: grid; grid-template-columns: 10px 1fr auto; grid-template-rows: auto 7px; column-gap: 6px; row-gap: 2px; align-items: center;
+  padding: 4px 7px 5px; color: var(--ink); background: var(--paper-bg, #f4ecd9); border: 1.5px solid var(--ink);
+  border-left: 5px solid var(--mc); box-shadow: 2px 3px 0 #2a211840; font-family: var(--type, inherit); font-size: .78rem;
+}
+#hud .team-panel li i { width: 10px; height: 10px; border-radius: 50%; background: var(--mc); border: 1.5px solid var(--ink); }
+#hud .team-panel li b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 800; }
+#hud .team-panel li .st { font-size: .66rem; text-transform: uppercase; letter-spacing: .04em; }
+#hud .team-panel li .tb { grid-column: 1 / -1; position: relative; height: 7px; background: #2a21181f; border: 1px solid #2a211866; overflow: hidden; }
+#hud .team-panel li .tb span { position: absolute; left: 0; top: 0; bottom: 0; }
+#hud .team-panel li .ta { background: #5b7bb5; opacity: .55; }
+#hud .team-panel li .th { background: repeating-linear-gradient(-45deg, #2f8a64 0 4px, #4cae86 4px 6px); top: 2px; }
+#hud .team-panel li.me b { color: var(--stamp, #c4392f); }
+#hud .team-panel li.down, #hud .team-panel li.revive { background: #ffe3dd; }
+#hud .team-panel li.down .st, #hud .team-panel li.revive .st { color: var(--stamp, #c4392f); font-weight: 800; }
+#hud .team-panel li.down .th { background: repeating-linear-gradient(-45deg, #c4392f 0 4px, #e0685c 4px 6px); animation: pulse .8s infinite; }
+#hud .team-panel li.revive .th { background: repeating-linear-gradient(-45deg, #d08a1a 0 4px, #f2b134 4px 6px); }
+#hud .team-panel li.out { opacity: .55; }
+#hud .team-panel li.out b { text-decoration: line-through; }
+
+/* Niedergeschlagen / Wiederbeleben: Hinweis mit Fortschrittsbalken über dem Hinweisfeld */
+#revive-panel {
+  position: absolute; left: 50%; top: 68%; transform: translateX(-50%) rotate(-.6deg); display: flex; flex-direction: column; align-items: center; gap: 5px;
+  min-width: 260px; white-space: nowrap; text-align: center;
+}
+#revive-panel .bar.rv { position: relative; width: 220px; height: 12px; }
+#revive-panel .bar.rv div { background: linear-gradient(90deg, #36d977, #b6ff6a); transition: width .1s linear; }
+#revive-panel .bar.rv.hidden { display: none; }
+body.paper #hud #revive-panel { color: var(--ink); background: var(--grain), var(--note); border: 0; box-shadow: 2px 4px 0 #2a211833, 0 10px 18px #1a10062e; }
+body.paper #hud #revive-panel.danger { color: #fff; background: var(--stamp); }
+body.paper #hud #revive-panel .bar.rv div { background: repeating-linear-gradient(-45deg, #2f8a64 0 5px, #4cae86 5px 8px); }
+
+/* Eigene Figur niedergeschlagen: roter Rand, Fadenkreuz und Waffen aus, Lebensbalken rot */
+#hud.downed::after {
+  content: ''; position: absolute; inset: 0; pointer-events: none; z-index: 0;
+  background: radial-gradient(ellipse at center, transparent 45%, #c4392f55 100%);
+  animation: pulse 1.4s infinite;
+}
+#hud.downed #crosshair, #hud.downed .hud-br { display: none; }
+body.paper #hud .bar.hp.downed div, #hud .bar.hp.downed div { background: repeating-linear-gradient(-45deg, #c4392f 0 5px, #e0685c 5px 8px); }
+
+/* Killfeed: Niederschlagen */
+#hud .killfeed li i.down { color: var(--stamp, #c4392f); font-weight: 800; }
+#hud .killfeed li b.mate { color: #2f8a64; }
+
+/* Übersicht (Tab) und Ergebnis: eigenes Team markiert */
+#scoreboard tr.mine td, .standings tr.mine td { background: #2f8a6418; }
+
+/* Siegesbild: mehrere Namen kleiner */
+#victory .v-name.team { font-size: clamp(1rem, 3.4vw, 1.9rem); line-height: 1.2; }
+
+/* Handy: Team-Übersicht schmaler, Hinweis höher (über den Tasten) */
+/* Handy: eine Zeile je Person (Punkt, Name, Balken), damit die Liste nicht in den Joystick ragt */
+/* Oben zwischen Pause-/Übersichtstasten und Minikarte (links sitzt auf dem Handy die zweite Feuertaste) */
+body.touch #hud .team-panel { position: fixed; top: calc(6px + env(safe-area-inset-top, 0px)); left: calc(50% + 56px); width: min(168px, calc(50vw - 172px)); gap: 2px; }
+body.touch #hud .team-panel li { font-size: .62rem; padding: 1px 5px; grid-template-columns: 8px 58px 1fr; grid-template-rows: auto; column-gap: 5px; border-left-width: 4px; }
+body.touch #hud .team-panel li i { width: 8px; height: 8px; border-width: 1px; }
+body.touch #hud .team-panel li .st { display: none; }
+body.touch #hud .team-panel li .tb { grid-column: auto; height: 6px; }
+body.touch #revive-panel { top: 56%; min-width: 0; font-size: .8rem; }
+/* Beim Wiederbeleben braucht man die Waffenfelder nicht (Schießen bricht ab): Platz für den Fortschritt */
+body.touch #hud:has(#revive-panel:not(.hidden)) .hud-br { display: none; }
+body.touch #revive-panel .bar.rv { width: 160px; }
+#touch-ui.downed :is(.t-fire, .t-fire2, .t-jump, .t-crouch, .t-aim, .t-vehicle) { display: none; }
+@media (max-height: 430px) {
+  #hud .team-panel li .st { display: none; }
+}

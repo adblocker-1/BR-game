@@ -207,5 +207,6 @@ function applyStance(L, me) {
   L.climbing = mv[5] === 1;
   L.jumpHeld = mv[6] === 1;
   L.airJumps = mv[7] || 0;
+  L.downed = mv[8] === 1; // niedergeschlagen: kriecht (Duo/Squad)
   L.riding = me.rd === 1;
 }

@@ -214,8 +214,14 @@ export class Minimap {
     for (const m of markers) {
       ctx.fillStyle = m.color;
       ctx.beginPath();
-      ctx.arc(tx(m.x), tx(m.z), 3, 0, Math.PI * 2);
+      ctx.arc(tx(m.x), tx(m.z), m.r || 3, 0, Math.PI * 2);
       ctx.fill();
+      if (m.ring) {
+        // Teammitglieder mit dunklem Rand (besser sichtbar auf der Karte)
+        ctx.strokeStyle = '#1d1530';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+      }
     }
     if (me) {
       ctx.save();

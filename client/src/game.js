@@ -1,7 +1,7 @@
 // Spielansicht: Three.js-Szene, Client-Vorhersage mit Server-Abgleich, Interpolation, Kamera, Effekte.
 import * as THREE from 'three';
 import { createWorld, groundHeight, reachableLoot, aimPivot, aimDirection, raycastWorld } from '../../shared/world.js';
-import { TICK_DT, FLAG, WATER_LEVEL, PICKUP_RANGE, KEY, MAX_PITCH } from '../../shared/constants.js';
+import { TICK_DT, FLAG, WATER_LEVEL, PICKUP_RANGE, KEY, MAX_PITCH, DOWN_HP, DOWN_BLEED, REVIVE_RANGE } from '../../shared/constants.js';
 import { WEAPON_IDS, RARITY_COLORS, weaponStats, weaponLabel, addBloom, decayBloom, spreadFactor, aimSpreadFactor } from '../../shared/weapons.js';
 import { dragonAt, dragonYaw } from '../../shared/dragon.js';
 import { DragonModel } from './scene/dragon.js';
@@ -15,6 +15,8 @@ import { Predictor } from './prediction.js';
 import { characterStats } from '../../shared/characters.js';
 import { VEHICLE_KINDS, ENTER_RANGE, vehicleStats, vehicleDistance, rayVehicle } from '../../shared/vehicles.js';
 import { VehicleModel } from './scene/vehicles.js';
+import { MateMarker } from './scene/mateMarker.js';
+import { MATE_COLORS } from './ui.js';
 
 const sunOffset = new THREE.Vector3(-60,48,-50);
 const lightRight = new THREE.Vector3(0,1,0).cross(sunOffset).normalize();
@@ -244,16 +246,33 @@ export class Game {
     this.zone = data.zone;
     this.aliveCount = data.players.length;
     this.total = data.players.length;
+    // Teams (Duo/Squad): eigenes Team mit Farben, Markierungen und Übersicht
+    this.teamSize = data.team || 1;
+    this.teamCount = data.teams || data.players.length;
+    this.aliveTeams = this.teamCount;
+    this.myTeam = data.players.find((p) => p.id === this.myId)?.team ?? 0;
+    const team = this.teamSize > 1 ? data.players.filter((p) => p.team === this.myTeam) : [];
+    this.teamIds = team.map((p) => p.id); // eigenes Team in fester Reihenfolge (für Farben und Übersicht)
+    this.mates = new Set(this.teamIds.filter((id) => id !== this.myId));
+    this.mateColors = new Map(this.teamIds.map((id, i) => [id, MATE_COLORS[i % MATE_COLORS.length]]));
+    this.reviveSecond = -1;
 
     this.players = new Map();
     for (const p of data.players) {
-      const model = new CharacterModel(p.character, { name: p.name, isBot: p.bot, nameTag: p.id !== this.myId });
+      const mate = this.mates.has(p.id);
+      const model = new CharacterModel(p.character, { name: p.name, isBot: p.bot, nameTag: p.id !== this.myId && !mate });
       this.scene.add(model.root);
       this.players.set(p.id, {
         ...p, model, alive: true, kills: 0, hp: 100, armor: 0, flags: FLAG.ALIVE | FLAG.GLIDING,
         pos: new THREE.Vector3(0, -100, 0), prev: new THREE.Vector3(0, -100, 0), yaw: 0, pitch: 0,
         weapon: 0, speed: 0, moveF: 1, moveR: 0, vy: 0, airTime: 0, dustT: 0, deadAt: 0, seen: false,
+        marker: null,
       });
+      if (mate) {
+        const marker = new MateMarker(p.name, this.mateColors.get(p.id));
+        this.scene.add(marker.sprite);
+        this.players.get(p.id).marker = marker;
+      }
     }
     this.loot = new Map();
     for (const it of data.loot) this.addLoot(it);
@@ -325,7 +344,12 @@ export class Game {
   }
 
   cleanup() {
-    if (this.players) for (const p of this.players.values()) p.model.dispose();
+    if (this.players) {
+      for (const p of this.players.values()) {
+        p.model.dispose();
+        p.marker?.dispose();
+      }
+    }
     if (this.loot) for (const l of this.loot.values()) disposeObject(l.mesh);
     if (this.worldGroup) this.disposeWorldGroup(this.worldGroup);
     if (this.zoneMesh) this.zoneMesh.wall.removeFromParent();
@@ -396,6 +420,7 @@ export class Game {
     if (this.snapshots.length > 40) this.snapshots.shift();
     this.zone = common.z;
     this.aliveCount = common.a;
+    this.aliveTeams = common.ta ?? common.a;
 
     // Der Server überträgt nur sichtbare Gegner; Status und Eliminierungen aller stehen in der Liste "r".
     for (const p of this.players.values()) p.inView = map.has(p.id);
@@ -404,6 +429,7 @@ export class Game {
       if (!p) continue;
       p.hp = arr[6];
       p.armor = arr[7];
+      p.flags = arr[8];
     }
     const roster = common.r || common.p.map((arr) => [arr[0], (arr[8] & FLAG.ALIVE) ? 1 : 0, arr[10]]);
     for (const [id, aliveFlag, kills] of roster) {
@@ -487,6 +513,10 @@ export class Game {
   }
 
   handleFx(f) {
+    if (f.k === 'dn' || f.k === 'rs' || f.k === 'rv') {
+      this.handleTeamFx(f);
+      return;
+    }
     if (f.k === 've' || f.k === 'vo') {
       const vol = f.s === this.myId ? 1 : this.volumeAt(f.x, f.z, 45);
       if (f.k === 've') this.sfx.vehicleEnter(f.t, vol);
@@ -591,6 +621,122 @@ export class Game {
     }
   }
 
+  // Teams: niedergeschlagen (dn), Wiederbeleben beginnt (rs) bzw. geschafft (rv)
+  handleTeamFx(f) {
+    const p = this.players.get(f.s);
+    const name = p ? p.name : '';
+    const useKey = this.input.touchMode ? '„Helfen“' : this.input.binds.label('use');
+    if (f.k === 'dn') {
+      if (p && (p.inView || f.s === this.myId)) this.effects.dust(p.pos, 8, '#efe3c8', 0.9);
+      if (f.s === this.myId) {
+        this.sfx.knocked();
+        this.trauma = Math.min(1, this.trauma + 0.6);
+        this.input.vibrate(120);
+        this.input.mouseDown = false;
+        this.hud.center('Niedergeschlagen!', 'Kriech zu deinem Team – es kann dich wiederbeleben', 3200);
+      } else if (this.mates.has(f.s)) {
+        this.sfx.teamDown();
+        this.hud.toast(`${name} ist am Boden – hinlaufen und ${useKey} drücken!`, 3500);
+      } else if (f.a === this.myId) {
+        this.sfx.knockConfirm();
+      }
+    } else if (f.k === 'rs') {
+      const helper = this.players.get(f.s);
+      if (f.v === this.myId && helper) this.hud.toast(`${helper.name} belebt dich wieder …`, 2200);
+    } else if (f.k === 'rv') {
+      const helper = this.players.get(f.a);
+      if (f.s === this.myId) {
+        this.sfx.revived();
+        this.hud.center('Wieder auf den Beinen!', helper ? `${helper.name} hat dich wiederbelebt` : '', 2200);
+      } else if (f.a === this.myId) {
+        this.sfx.revived();
+        this.hud.toast(`Du hast ${name} wiederbelebt`);
+      } else if (this.mates.has(f.s)) {
+        this.sfx.revived();
+        this.hud.toast(`${name} ist wieder dabei`);
+      }
+      if (p && p.inView) this.effects.star(this.tmpV.copy(p.pos).setY(p.pos.y + 1.2), '#b6ff6a', 1.4);
+    }
+  }
+
+  // Wird dieses Teammitglied gerade wiederbelebt? (eigene Hilfe aus dem Snapshot, sonst Flag REVIVE eines Teammitglieds daneben)
+  reviveOf(id) {
+    const rv = this.me?.rv;
+    if (rv && (rv[1] === id || (id === this.myId && rv[2] === 2))) return true;
+    const t = this.players.get(id);
+    if (!t) return false;
+    for (const mid of this.teamIds) {
+      const q = this.players.get(mid);
+      if (!q || mid === id || mid === this.myId || !q.alive || !(q.flags & FLAG.REVIVE)) continue;
+      if (q.pos.distanceTo(t.pos) < REVIVE_RANGE + 1) return true;
+    }
+    return false;
+  }
+
+  // Nächste niedergeschlagene Person aus dem Team in Reichweite (wie auf dem Server)
+  nearestDownedMate() {
+    const L = this.local;
+    let best = null;
+    let bestD = REVIVE_RANGE;
+    for (const id of this.mates) {
+      const q = this.players.get(id);
+      if (!q || !q.alive || !q.downed || !q.inView || Math.abs(q.pos.y - L.y) > 1.6) continue;
+      const d = Math.hypot(q.pos.x - L.x, q.pos.z - L.z);
+      if (d <= bestD) {
+        bestD = d;
+        best = q;
+      }
+    }
+    return best;
+  }
+
+  // Team-Übersicht, Hinweis beim Niedergeschlagen-Sein und Fortschritt beim Wiederbeleben
+  updateTeamHud(me) {
+    const hud = this.hud;
+    if (this.teamSize <= 1) {
+      hud.setTeam(null);
+      hud.setRevive(null, false);
+      return;
+    }
+    hud.setTeam(this.teamIds.map((id) => {
+      const p = this.players.get(id);
+      const self = id === this.myId;
+      const alive = self ? this.myAlive : !!p?.alive;
+      const down = alive && (self ? !!this.local?.downed : !!p?.downed);
+      return {
+        name: p?.name || '?',
+        hp: self && me ? me.hp : p?.hp ?? 0,
+        armor: self && me ? me.ar : p?.armor ?? 0,
+        maxHp: self ? this.myStats?.hp : characterStats(p?.character).hp,
+        state: !alive ? 'out' : down ? (this.reviveOf(id) ? 'revive' : 'down') : 'ok',
+        color: this.mateColors.get(id),
+        me: self,
+      };
+    }));
+    const downed = !!(this.myAlive && !this.ended && this.local?.downed);
+    const rv = this.myAlive && !this.ended && me?.rv ? me.rv : null;
+    let info = null;
+    if (rv) {
+      const other = this.players.get(rv[1]);
+      info = rv[2] === 1
+        ? { text: `Belebe ${other?.name || ''} wieder … nicht bewegen`, progress: rv[0] }
+        : { text: `${other?.name || 'Jemand'} belebt dich wieder …`, progress: rv[0] };
+      // Leiser Puls einmal pro Sekunde
+      const second = Math.floor(rv[0] * 5);
+      if (second !== this.reviveSecond) {
+        this.reviveSecond = second;
+        this.sfx.reviveTick(rv[0]);
+      }
+    } else {
+      this.reviveSecond = -1;
+      if (downed) {
+        const left = Math.max(0, Math.ceil((me?.hp ?? 0) / DOWN_BLEED));
+        info = { text: `Am Boden · noch ${left} s · kriech zu deinem Team`, danger: true };
+      }
+    }
+    hud.setRevive(info, downed);
+  }
+
   // Luftstoß unter den Füßen beim Doppelsprung
   airJumpPuff(p, distance = 0) {
     if (distance > 60) return;
@@ -600,9 +746,22 @@ export class Game {
   }
 
   onFeed(feed) {
-    if (!this.active) return;
+    if (!this.active || feed.down) return; // Niederschlagen ist noch kein Ausscheiden
     if (feed.victimId === this.myId) this.killerId = feed.killerId;
-    if (this.spectateId === feed.victimId) this.spectateId = feed.killerId && this.players.get(feed.killerId)?.alive ? feed.killerId : null;
+    if (this.spectateId === feed.victimId) {
+      // Im Team zuerst einem anderen Teammitglied zuschauen
+      const mate = this.aliveMate(feed.victimId);
+      this.spectateId = mate ? mate.id : feed.killerId && this.players.get(feed.killerId)?.alive ? feed.killerId : null;
+    }
+  }
+
+  // Ein lebendes Teammitglied (außer except), sonst null
+  aliveMate(except = 0) {
+    for (const id of this.mates) {
+      const p = this.players.get(id);
+      if (p && p.alive && id !== except) return p;
+    }
+    return null;
   }
 
   onEliminated() {
@@ -610,7 +769,8 @@ export class Game {
     this.input.mouseDown = false;
     this.sfx.eliminated();
     const killer = this.players.get(this.killerId);
-    this.spectateId = killer && killer.alive ? killer.id : null;
+    const mate = this.aliveMate();
+    this.spectateId = mate ? mate.id : killer && killer.alive ? killer.id : null;
   }
 
   // Letzte Person übrig: alles läuft in Zeitlupe weiter, die Steuerung bleibt aktiv
@@ -644,7 +804,9 @@ export class Game {
   }
 
   nextSpectate() {
-    const alive = [...this.players.values()].filter((p) => p.alive && p.id !== this.myId);
+    // Solange das eigene Team lebt, nur zwischen Teammitgliedern wechseln
+    const mates = [...this.mates].map((id) => this.players.get(id)).filter((p) => p && p.alive);
+    const alive = mates.length ? mates : [...this.players.values()].filter((p) => p.alive && p.id !== this.myId);
     if (!alive.length) return;
     const idx = alive.findIndex((p) => p.id === this.spectateId);
     this.spectateId = alive[(idx + 1) % alive.length].id;
@@ -679,7 +841,7 @@ export class Game {
     this.localCd = Math.max(0, this.localCd - step);
     const held = this.me?.sl[this.activeSlot];
     if (this.localBloom) this.localBloom = held ? decayBloom(weaponStats(WEAPON_IDS[held[0]], held[2]), this.localBloom, step) : 0;
-    if (!(keys & KEY.FIRE) || this.local.gliding || this.local.drive || this.localCd > 0 || !this.me) return;
+    if (!(keys & KEY.FIRE) || this.local.gliding || this.local.drive || this.local.downed || this.me?.rv?.[2] === 1 || this.localCd > 0 || !this.me) return;
     const slot = this.me.sl[this.activeSlot];
     if (!slot) return;
     const id = WEAPON_IDS[slot[0]];
@@ -959,6 +1121,8 @@ export class Game {
       let climb = false;
       let riding = false;
       let car = null; // Fahrzeug, in dem die Figur sitzt
+      let downed = false;
+      if (p.marker) p.marker.sprite.visible = false;
       if (p.id === this.myId && this.local && this.myAlive) {
         if (this.local.drive) car = this.vehicles.get(this.local.drive.id) || null;
         riding = this.riding;
@@ -975,6 +1139,7 @@ export class Game {
         crouch = !!this.local.crouching;
         slide = !!this.local.sliding;
         climb = !!this.local.climbing;
+        downed = !!this.local.downed;
         // Doppelsprung sofort zeigen (nicht erst mit dem Serverecho)
         const aj = this.local.airJumps || 0;
         if (aj > (p.airJumpsSeen || 0)) {
@@ -1019,6 +1184,7 @@ export class Game {
         crouch = (s.flags & FLAG.CROUCH) !== 0;
         slide = (s.flags & FLAG.SLIDE) !== 0;
         climb = (s.flags & FLAG.CLIMB) !== 0;
+        downed = (s.flags & FLAG.DOWN) !== 0;
       }
       // Geschwindigkeit und Bewegungsrichtung relativ zur Blickrichtung (für Lauf-, Rückwärts- und Seitwärtsschritte)
       const inv = 1 / Math.max(dt, 1e-3);
@@ -1106,10 +1272,18 @@ export class Game {
       const distant = p.id !== this.myId && camD2 > 55 ** 2;
       const [lodNear, lodFar] = this.quality.lod || [22, 60];
       m.setLod(camD2 > lodFar ** 2 ? 2 : camD2 > lodNear ** 2 ? 1 : 0);
-      m.update(dt, { distant, heightAt:this.world.heightAt, speed: riding ? 0 : p.speed, moveF: p.moveF, moveR: p.moveR, vy: riding ? 0 : p.vy, grounded: grounded || riding, gliding, alive: p.alive, pitch: p.pitch, sprint, crouch, slide, riding, climb });
+      m.update(dt, { distant, heightAt:this.world.heightAt, speed: riding ? 0 : p.speed, moveF: p.moveF, moveR: p.moveR, vy: riding ? 0 : p.vy, grounded: grounded || riding, gliding, alive: p.alive, pitch: p.pitch, sprint, crouch, slide, riding, climb, downed: downed && p.alive });
+      p.downed = downed && p.alive;
       if (m.nameTag) {
         const d = p.pos.distanceTo(this.camera.position);
         m.nameTag.visible = p.alive && d < 45;
+      }
+      if (p.marker && p.alive) {
+        // Teammitglied: Markierung über dem Kopf (am Boden tiefer und rot), nicht direkt vor der Kamera
+        const d = p.pos.distanceTo(this.camera.position);
+        p.marker.sprite.visible = d > 3.5 && !this.ended;
+        p.marker.sprite.position.set(p.pos.x, p.pos.y + (downed ? 1.0 : car && car.type === 'car' ? 2.1 : 2.15), p.pos.z);
+        p.marker.setState(downed ? (this.reviveOf(p.id) ? 'revive' : 'down') : 'ok');
       }
     }
   }
@@ -1206,7 +1380,7 @@ export class Game {
   updateScope(dt, gliding, riding) {
     const held = this.myAlive && !this.ended ? this.me?.sl[this.activeSlot] : null;
     const W = held ? weaponStats(WEAPON_IDS[held[0]], held[2]) : null;
-    const canScope = !!(W?.aim && this.local && !gliding && !riding);
+    const canScope = !!(W?.aim && this.local && !gliding && !riding && !this.local.downed);
     if (!canScope) this.input.aimToggle = false;
     const want = canScope && this.input.aiming && !this.local.sprinting && !this.local.sliding;
     if (want) {
@@ -1318,8 +1492,9 @@ export class Game {
     const me = this.me;
     const hud = this.hud;
     const selfP = this.players.get(this.myId);
+    const downed = !!(this.myAlive && this.local?.downed);
     if (me) {
-      hud.setHealth(me.hp, me.ar, this.myStats?.hp);
+      hud.setHealth(me.hp, me.ar, downed ? DOWN_HP : this.myStats?.hp, downed);
       hud.setSlots(me.sl, this.activeSlot, this.predictedAmmo);
       if (me.hp < this.lastHp && me.out) hud.damageFlash(0.35);
       this.lastHp = me.hp;
@@ -1338,12 +1513,19 @@ export class Game {
     const drive = this.myAlive && !this.ended ? this.local?.drive : null;
     hud.setSpeedLines(this.myAlive && !!this.local && (this.local.sprinting || this.local.gliding || this.local.sliding || (!!drive && Math.abs(drive.speed) > 18)));
     hud.setZone(this.zone);
-    hud.setAlive(this.aliveCount, this.total, selfP ? selfP.kills : 0);
+    hud.setAlive(this.aliveCount, this.total, selfP ? selfP.kills : 0, this.teamSize > 1 ? this.aliveTeams : null);
+    this.updateTeamHud(me);
 
     // Hinweis zum Aufnehmen von Waffen
     let prompt = null;
     let canUse = false;
-    if (this.myAlive && this.local && !this.local.gliding && !drive && me) {
+    const reviveMate = this.myAlive && !this.ended && this.local && !downed && !drive && !this.local.gliding && !me?.rv ? this.nearestDownedMate() : null;
+    if (reviveMate) {
+      // Wiederbeleben hat Vorrang vor dem Aufnehmen (gleiche Taste)
+      prompt = `${this.input.touchMode ? '' : `[${this.input.binds.label('use')}] `}Wiederbeleben: ${reviveMate.name}`;
+      canUse = true;
+      hud.setPromptColor('#5ff2a0');
+    } else if (this.myAlive && this.local && !this.local.gliding && !drive && !downed && me) {
       let best = null;
       let bestD = (PICKUP_RANGE + 0.2) ** 2;
       for (const l of this.loot.values()) {
@@ -1370,7 +1552,7 @@ export class Game {
       }
     }
     // Fahrzeug: Einsteigen anbieten bzw. am Steuer Zustand und Tempo zeigen
-    const near = !drive && this.myAlive && !this.ended && this.local && !this.local.gliding && !this.riding ? this.nearestVehicle() : null;
+    const near = !drive && !downed && this.myAlive && !this.ended && this.local && !this.local.gliding && !this.riding ? this.nearestVehicle() : null;
     const key = (id) => (this.input.touchMode ? '' : `[${this.input.binds.label(id)}] `);
     if (near && !prompt) {
       prompt = `${key('vehicle')}Einsteigen: ${vehicleStats(near.type).name}`;
@@ -1391,18 +1573,19 @@ export class Game {
     hud.setPrompt(prompt);
     this.input.touch?.setContext({
       riding: this.riding, gliding: !!(this.myAlive && this.local?.gliding), canUse, alive: this.myAlive && !this.ended, ...this.scopeState,
-      driving: !!drive, canDrive: !!near,
+      driving: !!drive, canDrive: !!near, useLabel: reviveMate ? 'Helfen' : 'Nehmen', downed,
     });
 
     if (!this.myAlive && !this.ended) {
       const s = this.players.get(this.spectateId);
-      hud.setSpectate(s && s.alive ? `Du schaust ${s.name} zu · ${this.input.touchMode ? 'Tippen' : 'Klick'}: nächster Spieler` : 'Zuschauermodus');
+      const teamText = this.mates.has(this.spectateId) ? ' (dein Team)' : '';
+      hud.setSpectate(s && s.alive ? `Du schaust ${s.name}${teamText} zu · ${this.input.touchMode ? 'Tippen' : 'Klick'}: nächster Spieler` : 'Zuschauermodus');
     } else {
       hud.setSpectate(null);
     }
 
     if (hud.scoreboardVisible) {
-      hud.renderScoreboard([...this.players.values()].map((p) => ({ id: p.id, name: p.name, bot: p.bot, alive: p.alive, kills: p.kills })), this.myId);
+      hud.renderScoreboard([...this.players.values()].map((p) => ({ id: p.id, name: p.name, bot: p.bot, alive: p.alive, kills: p.kills, team: p.team, down: !!p.downed })), this.myId, this.teamSize > 1 ? this.myTeam : null);
     }
 
     const dragonPos = this.dragon && this.dragon.root.visible ? this.dragon.root.position : null;
@@ -1410,6 +1593,11 @@ export class Game {
     const markers = [];
     for (const v of this.vehicles.values()) {
       if (v.inView && !v.dead && !v.driver) markers.push({ x: v.pos.x, z: v.pos.z, color: v.type === 'car' ? '#5fc8ff' : '#9fe4ff' });
+    }
+    // Teammitglieder als größere Punkte in ihrer Teamfarbe (am Boden rot)
+    for (const id of this.mates) {
+      const p = this.players.get(id);
+      if (p && p.alive && p.seen) markers.push({ x: p.pos.x, z: p.pos.z, color: p.downed ? '#c4392f' : this.mateColors.get(id), r: 4.5, ring: true });
     }
     this.minimap.draw(selfP && this.myAlive ? { x: selfP.pos.x, z: selfP.pos.z } : null, this.input.yaw, this.zone, markers, dragonPos);
   }
