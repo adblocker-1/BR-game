@@ -143,7 +143,7 @@ export function plantValley(group, world, animated, low, bark) {
 
 // Wege und weiche Bodenschatten in den Farbkanälen einer gemeinsamen Karte.
 export function landscapeMap(world) {
-  const N=1536, span=ARENA_HALF*2+24;
+  const N=2048, span=ARENA_HALF*2+24;
   const map = canvasTexture(N,N,ctx=>{
     ctx.fillStyle='#ff0000';
     ctx.fillRect(0,0,N,N);
@@ -184,10 +184,11 @@ export function landscapeMap(world) {
     }
     ctx.globalCompositeOperation='multiply';
     for(const d of world.decor){
-      if(!['tree','house','rock','wall','crate'].includes(d.type)) continue;
+      if(!['tree','house','rock','wall','crate','well','shrine','cart','tower'].includes(d.type)) continue;
       ctx.save();
       ctx.translate(d.x,d.z);
-      ctx.scale((d.hx||d.r||1.1)*1.5+1.6,(d.hz||d.r||1.1)*1.5+1.6);
+      const ext=d.type==='tower'?2.6:(d.hx||d.r||1.1), ezt=d.type==='tower'?2.6:(d.hz||d.r||1.1);
+      ctx.scale(ext*1.5+1.6,ezt*1.5+1.6);
       const shade=ctx.createRadialGradient(0,0,0,0,0,1);
       shade.addColorStop(0,'#31ffff');
       shade.addColorStop(1,'#ffffff');
@@ -220,7 +221,9 @@ export function foothills(group,world) {
       for(let j=0;j<=rows;j++){
         const f=j/rows;
         const r=start+layer*88+f*(layer?175:110);
-        const h=-5+Math.sin(f*Math.PI)*(crest+2*Math.sin(a*52+f*6)+rand()*2.2);
+        // Die vordere Kette setzt an der Geländehöhe des Kartenrands an (Hügel im Außenbereich), ohne Stufe
+        const base=layer? -5 : world.heightAt(x*start,z*start)*(1-f)-0.6-4.4*f;
+        const h=base+Math.sin(f*Math.PI)*(crest+2*Math.sin(a*52+f*6)+rand()*2.2);
         pos.setXYZ(j*(segments+1)+i,x*r,h,z*r);
         const tint=new THREE.Color(layer?'#57627c':'#27464d');
         tint.lerp(new THREE.Color('#a7a4aa'),Math.min(0.7,h/165+rand()*0.13));

@@ -18,7 +18,7 @@ Environment=HOST=0.0.0.0
 Environment=PORT=3000
 Environment=TRUST_PROXY=0
 Environment=DB_PATH=/opt/kumo-royale/data/kumo-royale.db
-Environment=MAX_PLAYERS=12
+Environment=MAX_PLAYERS=24
 Environment=LOBBY_WAIT_SECONDS=30
 Environment=MAX_ROOMS_PER_IP=3
 # Weitere Proxys (andere Rechner) bzw. zusätzliche Domains, kommagetrennt:

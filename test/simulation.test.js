@@ -76,7 +76,7 @@ test('Zone schrumpft über alle Phasen bis zum Ende', () => {
   assert.equal(z.r, 0);
 });
 
-test('Komplette Einzelspielerpartie: Mensch + 11 KI, endet mit genau einem Sieger', () => {
+test('Komplette Einzelspielerpartie: Mensch + 11 KI (12er-Raum), endet mit genau einem Sieger', () => {
   const transport = fakeTransport();
   const recorded = [];
   const room = new Room({

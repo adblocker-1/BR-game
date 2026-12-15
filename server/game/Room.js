@@ -18,6 +18,7 @@ const MAX_QUEUE = 12;
 const MAX_TOKENS = 5;
 const IDLE_AFTER = 0.3; // Sekunden ohne Eingabe -> Server simuliert Leerlauf (Schwerkraft/Gleiten)
 const END_SCREEN_SECONDS = 12;
+const START_SPACING = 120; // Mindestabstand der Absprungpunkte (m)
 const HIT_RADIUS = 0.55;
 // Sichtbarkeit in Snapshots (SEC-003)
 const VIS_NEAR = 22; // Meter: immer übertragen (verhindert Aufpoppen an Ecken)
@@ -275,7 +276,7 @@ export class Room {
       let pt;
       for (let attempt = 0; attempt < 48; attempt++) {
         pt = findOpenPoint(this.world, this.rand, ARENA_HALF - 18);
-        if (starts.every(q => Math.hypot(pt.x-q.x, pt.z-q.z) > 102)) break;
+        if (starts.every(q => Math.hypot(pt.x-q.x, pt.z-q.z) > START_SPACING)) break;
       }
       starts.push(pt);
       p.x = pt.x;
@@ -312,7 +313,7 @@ export class Room {
   }
 
   spawnLoot() {
-    const chance = { district: 1, center: 1, house: 0.85, crate: 0.8, open: 0.45 };
+    const chance = { district: 1, center: 1, tower: 1, shrine: 0.9, house: 0.85, crate: 0.8, well: 0.6, open: 0.45 };
     let weapons = 0;
     for (const spot of this.world.lootSpots) {
       if (this.rand() > (chance[spot.kind] ?? 0.5)) continue;

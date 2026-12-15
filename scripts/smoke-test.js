@@ -59,12 +59,13 @@ async function main() {
   if (res.ok && /^Spieler\d{4}$/.test(res.name)) ok(`Einzelspieler beigetreten, Standardname "${res.name}"`);
   else fail(`Einzelspieler-Beitritt fehlgeschlagen: ${JSON.stringify(res)}`);
   const [start] = await waitFor(solo, 'matchStart', 8000);
-  if (start.players.length === 12 && start.players.filter((p) => p.bot).length === 11) ok('Partie gestartet: 1 Mensch + 11 KI-Gegner');
+  const total = start.players.length;
+  if (total >= 2 && start.players.filter((p) => p.bot).length === total - 1) ok(`Partie gestartet: 1 Mensch + ${total - 1} KI-Gegner`);
   else fail(`Unerwartete Teilnehmer: ${start.players.length}`);
   let seq = 0;
   const sendInputs = setInterval(() => solo.emit('input', { s: ++seq, k: 1 | 32, y: 0.5, p: 0, w: -1 }), 33);
   const [common, me] = await waitFor(solo, 'state', 3000);
-  if (common.p.length === 12 && me && typeof me.hp === 'number') ok(`Zustand empfangen (HP ${me.hp}, ${common.a} lebend, Zone r=${common.z.r})`);
+  if (common.r.length === total && me && typeof me.hp === 'number') ok(`Zustand empfangen (HP ${me.hp}, ${common.a} lebend, Zone r=${common.z.r})`);
   else fail('Zustandspaket unvollständig');
   // Ungültige Nachrichten dürfen den Server nicht beschädigen
   solo.emit('input', null);
@@ -99,7 +100,7 @@ async function main() {
   b.emit('startNow'); // Nicht-Host: wird ignoriert
   a.emit('startNow'); // Host startet
   const [[sa], [sb]] = await Promise.all([startA, startB]);
-  if (sa.seed === sb.seed && sa.humans === 2 && sa.players.length === 12) ok('Mehrspieler-Partie gestartet: gleiche Arena, 2 Menschen + 10 KI');
+  if (sa.seed === sb.seed && sa.humans === 2 && sa.players.length === total) ok(`Mehrspieler-Partie gestartet: gleiche Arena, 2 Menschen + ${total - 2} KI`);
   else fail('Mehrspieler-Start inkonsistent');
   const late = await connect();
   const rl = await join(late, { mode: 'multi', name: 'Spät', code });
@@ -112,7 +113,8 @@ async function main() {
   if (feed.cause === 'disconnect') ok(`Verbindungsabbruch sauber behandelt („${feed.victim}“ ausgeschieden)`);
   else fail('Kein Abbruch-Ereignis erhalten');
   const [st] = await waitFor(b, 'state', 3000);
-  if (st.p.length === 12) ok('Partie läuft nach dem Abbruch weiter');
+  if (st.r.length === total) ok(`Partie läuft nach dem Abbruch weiter (${st.a} von ${total} im Spiel)`);
+  else fail('Partie nach dem Abbruch unvollständig');
   b.disconnect();
 
   const health2 = await fetch(`${URL}/api/health`).then((r) => r.json());

@@ -1,7 +1,7 @@
 # Kumo Royale – Anime-Battle-Royale für den Browser
 
 Ein originales, anime-inspiriertes 3D-Battle-Royale (Third Person) für Desktop-Browser mit Einzel- und Mehrspieler-Modus.
-Bis zu 12 Teilnehmer pro Partie. Fehlende menschliche Spieler werden durch KI-Gegner ersetzt.
+Standardmäßig 24 Teilnehmer pro Partie (einstellbar bis 32). Fehlende menschliche Spieler werden durch KI-Gegner ersetzt.
 Modelle, Animationen, Effekte und Sounds entstehen prozedural im Code. Die gemalten Texturen (Himmel, Berge, Boden, Gebäude, Laub, Gesichter) wurden einmalig mit ElevenLabs erzeugt und liegen als feste Dateien im Projekt. Zur Laufzeit braucht das Spiel keinen externen Dienst, keine Zugangsdaten und keine Downloads.
 
 - **Backend:** Node.js 22 LTS, Express 5, Socket.IO 4, SQLite (`better-sqlite3`)
@@ -29,14 +29,14 @@ Interpolation anderer Spieler               • Matchmaking/Lobbys (RoomManager)
 
 - **Server-Autorität:** Der Client sendet nur Tastenzustände, Blickrichtung und gewünschten Waffenslot. Positionen, Treffer, Schaden, Munition, Beute, Zone, Ausscheiden und Sieg berechnet ausschließlich der Server. Behauptungen des Clients über Treffer oder Siege gibt es im Protokoll gar nicht.
 - **Gemeinsamer Code (`shared/`):** Arena-Generator (deterministisch per Seed), Bewegung, Kollision und Strahltests werden von Server *und* Client verwendet. Der Client sagt so seine eigene Bewegung exakt vorher und gleicht sie mit dem Server ab (Client-Side Prediction + Reconciliation).
-- **Einzelspieler** ist ein privater Raum auf demselben Server: 1 Mensch + 11 KI. Er funktioniert ohne andere Browser.
+- **Einzelspieler** ist ein privater Raum auf demselben Server: 1 Mensch + 23 KI. Er funktioniert ohne andere Browser.
 - **Mehrspieler:** automatisches öffentliches Matchmaking oder private Räume über einen frei wählbaren **Raumcode**. Nach Ablauf der Lobby-Wartezeit (Standard 30 s) oder per „Jetzt starten“ (nur Host) füllen KI-Gegner die freien Plätze auf.
 
 ### Funktionen
 
 - **Anime-Grafik:** Cel-Shading mit abgestuften Schatten, warmem Sonnenlicht, blauer Luftperspektive und weichen Kontaktschatten, Randlicht, Tuschekonturen und Kantenglättung (SMAA auf Hoch); Modellierte Gesichtsprofile mit gemalten Augen, animierten Lidern und geschwungenen Haarsträhnen; gemaltes Himmels- und Bergpanorama; gemalte Texturen für Wiese, Pflaster, Hauswände, Ziegeldächer, Kisten und Felsen; Gras im Wind, Teiche, Bloom, Treffersterne und Geschwindigkeitslinien; 3D-Charakterstudio und kontrastreiches HUD
-- **Karte und Gebäude.** Die Arena misst 600 × 600 Meter. Die Minikarte markiert die Wolkenakademie im Norden, das Talarchiv im Südwesten und das Sonnenatelier im Südosten. Alle drei haben vier Räume, einen Kreuzgang, vier Zugänge, Mobiliar und Beute. Die Glasflächen sind undurchsichtig. Die normalen Dorfhäuser bleiben geschlossen.
-- **Rundenlänge.** Sieben Zonenphasen dauern zusammen 8 Minuten 45 Sekunden. Sobald nur noch eine Figur lebt, endet die Runde. Die eigene Spielzeit kann also deutlich kürzer ausfallen. Mit `node scripts/round-times.js` lassen sich zwölf Partien mit identischen Startwerten (Seeds 1 bis 12), einem passiven Spieler und elf Bots vergleichen.
+- **Karte und Gebäude.** Die Arena misst 900 × 900 Meter. Die Minikarte markiert sieben große Gebäude: Wolkenakademie, Talarchiv und Sonnenatelier in der Mitte, dazu Kranichspeicher, Teehaus der Winde, Mondbibliothek und Halle der Wächter in den vier Ecken. Alle haben vier Räume, einen Kreuzgang, vier Zugänge, Mobiliar und Beute. Rund 34 Dörfer mit Brunnen liegen auf vier quadratischen Ringen bis in die Kartenecken. Im hügeligen Außenbereich stehen 12 Wachtürme, deren Plattform man im Gleitflug ansteuern kann, außerdem 28 Wegschreine und 48 Heukarren als Deckung. Die Glasflächen sind undurchsichtig. Die normalen Dorfhäuser bleiben geschlossen.
+- **Rundenlänge.** Sieben Zonenphasen dauern zusammen 9 Minuten 47 Sekunden. Sobald nur noch eine Figur lebt, endet die Runde. Die eigene Spielzeit kann also deutlich kürzer ausfallen. Mit `node scripts/round-times.js` lassen sich zwölf Partien mit identischen Startwerten (Seeds 1 bis 12), einem passiven Spieler und 23 Bots vergleichen.
 - **Bergtal:** Ein Wegenetz verbindet die Häuser mit dem zentralen Tor. Der Boden nutzt dieselbe Karte für Wegkanten, Schatten und Grasbewuchs. Baumkronen und Wildblumen entstehen aus prozeduralen Blattgruppen. Die beiden Pagoden außerhalb des Spielfelds dienen der Orientierung. Kirschhaine, bewegte Stoffbanner, Schilf und Seerosen gliedern die Landschaft.
 - **Licht und Wasser.** Auf „Hoch“ berechnet das Spiel Kontaktschatten aus dem Tiefenbild. In Ufernähe rendert eine zweite Kamera die Spiegelung mit 512 × 288 Pixeln. Das erhöht die GPU-Last. In der Ferne, im Gleitflug und auf „Mittel“ oder „Niedrig“ wird eine Himmelsreflexion berechnet. Auf „Niedrig“ entfallen zusätzlich Wildblumen, Grashalme, Schilf, dynamische Schlagschatten und Bloom.
 - **Bewegung.** Die Figuren beschleunigen und bremsen, behalten beim Sprung Schwung und können in der Luft begrenzt lenken. Die Knie federn je nach Fallgeschwindigkeit ab. Auf dem Gelände passen sich die Füße der Hangneigung an. Im seichten Wasser hinterlassen Schritte Wellenringe.
@@ -73,7 +73,7 @@ Interpolation anderer Spieler               • Matchmaking/Lobbys (RoomManager)
 - **Keine Konten:** Statistiken werden dem *Namen* zugeordnet. Jeder kann jeden Namen benutzen.
 - Die flachen Teiche bremsen am Boden leicht. Schwimmen und eine vollständige Flüssigkeitssimulation sind nicht vorgesehen. Die Fenster der öffentlichen Gebäude zeigen eine gezeichnete Spiegelung.
 - Hitscan-Waffen ohne Nachladen (Munition ist ein Vorrat). Spieler kollidieren nicht miteinander. Hindernisse sind achsenparallele Quader oder Zylinder. Die KI verwendet lokale Ausweichbewegungen und kann an verwinkelten Innenwänden hängen bleiben.
-- Ein Serverprozess hält alle Räume im Speicher (keine horizontale Skalierung). Für die Prototyp-Größenordnung von höchstens 12 Teilnehmern und einigen Dutzend Räumen reicht das.
+- Ein Serverprozess hält alle Räume im Speicher (keine horizontale Skalierung). Für die Prototyp-Größenordnung von höchstens 32 Teilnehmern und einigen Dutzend Räumen reicht das.
 - Steuerung ist für Tastatur und Maus optimiert. Touch-Steuerung gibt es nicht; Menüs und HUD skalieren aber auf kleine Bildschirme.
 - Benötigt WebGL (jeder aktuelle Desktop-Browser).
 - Die Figuren tragen individuell geschnittene Uniformen mit beweglichen Mantelschößen oder Haarsträhnen. Die Animationen sind prozedural. Die Stoffsimulation arbeitet mit verknüpften Punkten und einer vereinfachten Körperhülle. Bei großen Bewegungen können einzelne Stoffteile ineinandergreifen. Ab 55 Metern Kameradistanz entfallen die beweglichen Bänder und Umhänge anderer Figuren. Die Finger sind modelliert und bleiben in einer festen Pose.
@@ -166,7 +166,7 @@ Laufzeitdaten (nicht im Repository): `dist/` (Build-Ergebnis), `data/kumo-royale
 | `PORT` | `3000` | HTTP- und WebSocket-Port (beides auf einem Port) |
 | `HOST` | `0.0.0.0` | Netzwerkschnittstelle. `0.0.0.0` = von anderen Geräten erreichbar. Hinter Nginx auf demselben Host: `127.0.0.1` |
 | `DB_PATH` | `data/kumo-royale.db` | Pfad der SQLite-Datei (relativ zum Projektordner oder absolut) |
-| `MAX_PLAYERS` | `12` | Teilnehmer pro Partie (2–12), Rest wird mit KI aufgefüllt |
+| `MAX_PLAYERS` | `24` | Teilnehmer pro Partie (2–32), Rest wird mit KI aufgefüllt |
 | `LOBBY_WAIT_SECONDS` | `30` | Wartezeit öffentlicher/privater Lobbys bis zum automatischen Start |
 | `MAX_ROOMS` | `40` | Maximale gleichzeitige Räume |
 | `MAX_CONNECTIONS_PER_IP` | `8` | Schutz gegen Verbindungsfluten |
@@ -398,7 +398,7 @@ Environment=HOST=0.0.0.0
 Environment=PORT=3000
 Environment=TRUST_PROXY=0
 Environment=DB_PATH=/opt/kumo-royale/data/kumo-royale.db
-Environment=MAX_PLAYERS=12
+Environment=MAX_PLAYERS=24
 Environment=LOBBY_WAIT_SECONDS=30
 Environment=MAX_ROOMS_PER_IP=3
 # Weitere Proxys (andere Rechner) bzw. zusätzliche Domains, kommagetrennt:

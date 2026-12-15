@@ -9,7 +9,7 @@ export class Minimap {
   }
 
   setWorld(world) {
-    const size = 360;
+    const size = 512;
     const bg = document.createElement('canvas');
     bg.width = size;
     bg.height = size;
@@ -22,7 +22,7 @@ export class Minimap {
     for (let y = 0; y < size; y += 6) {
       for (let x = 0; x < size; x += 6) {
         const h = world.heightAt(x / s - ARENA_HALF, y / s - ARENA_HALF);
-        ctx.fillStyle = h > 0 ? `rgba(255,255,220,${Math.min(0.25, h * 0.05)})` : `rgba(20,60,40,${Math.min(0.25, -h * 0.05)})`;
+        ctx.fillStyle = h > 0 ? `rgba(255,255,220,${Math.min(0.3, h * 0.035)})` : `rgba(20,60,40,${Math.min(0.25, -h * 0.05)})`;
         ctx.fillRect(x, y, 6, 6);
       }
     }
@@ -45,6 +45,22 @@ export class Minimap {
         ctx.beginPath();
         ctx.arc(tx(d.x), tx(d.z), 1.8 * s, 0, Math.PI * 2);
         ctx.fill();
+      } else if (d.type === 'well' || d.type === 'shrine' || d.type === 'cart') {
+        ctx.fillStyle = d.type === 'shrine' ? '#e05a4a' : d.type === 'well' ? '#8fd0e0' : '#d9b860';
+        ctx.fillRect(tx(d.x) - 1.5, tx(d.z) - 1.5, 3, 3);
+      } else if (d.type === 'tower') {
+        // Wachturm: kleines Dreieck als Orientierungspunkt
+        const x = tx(d.x), y = tx(d.z);
+        ctx.fillStyle = '#ffe6a6';
+        ctx.strokeStyle = '#192334';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(x, y - 6);
+        ctx.lineTo(x + 5, y + 4);
+        ctx.lineTo(x - 5, y + 4);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
       } else if (d.type === 'rock') {
         ctx.fillStyle = '#9ea3bd';
         ctx.beginPath();
@@ -60,7 +76,7 @@ export class Minimap {
       ctx.fillStyle='#ffc176';
       ctx.fillRect(x-10,y-7,20,14);
       ctx.textAlign='center';
-      ctx.font='bold 19px sans-serif';
+      ctx.font='bold 21px sans-serif';
       ctx.lineWidth=5;
       ctx.strokeStyle='#192334';
       ctx.strokeText(site.label,x,y-11);

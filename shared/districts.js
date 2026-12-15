@@ -1,8 +1,14 @@
 // Gebäudegrundrisse sind Teil der gemeinsamen Welt, inklusive Dach und Mobiliar.
+// style wählt die Inneneinrichtung (school, archive, atelier).
 export const DISTRICTS = [
-  { x: 0, z: -112, name: 'Wolkenakademie', label: 'Schule', color: '#356477' },
-  { x: -158, z: 92, name: 'Talarchiv', label: 'Archiv', color: '#874033' },
-  { x: 162, z: 74, name: 'Sonnenatelier', label: 'Atelier', color: '#67557e' },
+  { x: 0, z: -112, name: 'Wolkenakademie', label: 'Schule', color: '#356477', style: 'school' },
+  { x: -158, z: 92, name: 'Talarchiv', label: 'Archiv', color: '#874033', style: 'archive' },
+  { x: 162, z: 74, name: 'Sonnenatelier', label: 'Atelier', color: '#67557e', style: 'atelier' },
+  // Außenring (große Karte)
+  { x: -300, z: -255, name: 'Kranichspeicher', label: 'Speicher', color: '#6b5a2e', style: 'archive' },
+  { x: 305, z: -235, name: 'Teehaus der Winde', label: 'Teehaus', color: '#2f6b55', style: 'atelier' },
+  { x: 320, z: 270, name: 'Mondbibliothek', label: 'Bibliothek', color: '#3c4a86', style: 'archive' },
+  { x: -315, z: 285, name: 'Halle der Wächter', label: 'Halle', color: '#8a3b4f', style: 'school' },
 ];
 
 export function addDistrict(world, site) {

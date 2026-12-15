@@ -58,7 +58,7 @@
               <input id="name-input" type="text" maxlength="16" placeholder="Zufälliger Name" autocomplete="off" />
             </label>
             <button id="btn-single"><span>Einzelspieler<small>Gegen KI</small></span><i></i></button>
-            <button id="btn-multi"><span>Mehrspieler<small>Online mit bis zu 12 Spielern</small></span><i></i></button>
+            <button id="btn-multi"><span>Mehrspieler<small>Online mit bis zu 24 Spielern</small></span><i></i></button>
             <label class="room">Raumcode
               <input id="code-input" type="text" maxlength="8" placeholder="Optional" autocomplete="off" />
             </label>
@@ -170,10 +170,12 @@
       <div class="panel results-panel">
         <h2 id="results-title">Ergebnis</h2>
         <p id="results-sub"></p>
-        <table class="standings">
-          <thead><tr><th>Platz</th><th>Name</th><th>Eliminierungen</th><th>Schaden</th></tr></thead>
-          <tbody id="results-body"></tbody>
-        </table>
+        <div class="standings-scroll">
+          <table class="standings">
+            <thead><tr><th>Platz</th><th>Name</th><th>Eliminierungen</th><th>Schaden</th></tr></thead>
+            <tbody id="results-body"></tbody>
+          </table>
+        </div>
         <div class="row">
           <button id="btn-again" class="big-btn primary">Nochmal spielen</button>
           <button id="btn-results-menu" class="big-btn">Hauptmenü</button>
