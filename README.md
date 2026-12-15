@@ -1,7 +1,7 @@
 # Kumo Royale – Anime-Battle-Royale für den Browser
 
 Ein originales, anime-inspiriertes 3D-Battle-Royale (Third Person) für Desktop-Browser mit Einzel- und Mehrspieler-Modus.
-Jede Karte hat ihre eigene Teilnehmerzahl: Bergtal 50, Kirschhof 32, Tokio 100. Im Einzelspieler und im Mehrspieler wird bis dahin mit KI aufgefüllt (Mehrspieler per `MAX_PLAYERS` verkleinerbar). Fehlende menschliche Spieler werden durch KI-Gegner ersetzt.
+Jede Karte hat ihre eigene Teilnehmerzahl: Bergtal 50, Kirschhof 32, Tokio 100. Im Einzelspieler und im Mehrspieler wird bis dahin mit KI aufgefüllt Fehlende menschliche Spieler werden durch KI-Gegner ersetzt.
 Modelle, Animationen, Effekte und Sounds entstehen prozedural im Code. Die gemalten Texturen (Himmel, Berge, Boden, Gebäude, Laub, Gesichter) wurden einmalig mit ElevenLabs erzeugt und liegen als feste Dateien im Projekt. Zur Laufzeit braucht das Spiel keinen externen Dienst, keine Zugangsdaten und keine Downloads.
 
 - **Backend:** Node.js 22 LTS, Express 5, Socket.IO 4, SQLite (`better-sqlite3`)
@@ -88,7 +88,7 @@ Interpolation anderer Spieler               • Matchmaking/Lobbys (RoomManager)
 - **Keine Konten:** Statistiken werden dem *Namen* zugeordnet. Jeder kann jeden Namen benutzen.
 - Die flachen Teiche bremsen am Boden leicht. Schwimmen und eine vollständige Flüssigkeitssimulation sind nicht vorgesehen. Die Fenster der öffentlichen Gebäude zeigen eine gezeichnete Spiegelung.
 - Hitscan-Waffen ohne Nachladen (Munition ist ein Vorrat). Spieler kollidieren nicht miteinander. Hindernisse sind achsenparallele Quader oder Zylinder. Die KI verwendet lokale Ausweichbewegungen und kann an verwinkelten Innenwänden hängen bleiben.
-- Ein Serverprozess hält alle Räume im Speicher (keine horizontale Skalierung). Für die Prototyp-Größenordnung von höchstens 32 Teilnehmern und einigen Dutzend Räumen reicht das.
+- Ein Serverprozess hält alle Räume im Speicher (keine horizontale Skalierung). Für bis zu 100 Teilnehmer pro Partie und einige Dutzend Räume reicht das.
 - Steuerung ist für Tastatur und Maus optimiert. Touch-Steuerung gibt es nicht; Menüs und HUD skalieren aber auf kleine Bildschirme.
 - Benötigt WebGL (jeder aktuelle Desktop-Browser).
 - Die Figuren tragen individuell geschnittene Uniformen mit beweglichen Mantelschößen oder Haarsträhnen. Die Animationen sind prozedural. Die Stoffsimulation arbeitet mit verknüpften Punkten und einer vereinfachten Körperhülle. Bei großen Bewegungen können einzelne Stoffteile ineinandergreifen. Ab 55 Metern Kameradistanz entfallen die beweglichen Bänder und Umhänge anderer Figuren. Die Finger sind modelliert und bleiben in einer festen Pose.
@@ -181,9 +181,8 @@ Laufzeitdaten (nicht im Repository): `dist/` (Build-Ergebnis), `data/kumo-royale
 | `PORT` | `3000` | HTTP- und WebSocket-Port (beides auf einem Port) |
 | `HOST` | `0.0.0.0` | Netzwerkschnittstelle. `0.0.0.0` = von anderen Geräten erreichbar. Hinter Nginx auf demselben Host: `127.0.0.1` |
 | `DB_PATH` | `data/kumo-royale.db` | Pfad der SQLite-Datei (relativ zum Projektordner oder absolut) |
-| `MAX_PLAYERS` | `100` | Obergrenze für Teilnehmer pro Mehrspielerpartie (2–100). Es gilt der kleinere Wert aus dieser Grenze und der Karte (Bergtal 50, Kirschhof 32, Tokio 100), Rest wird mit KI aufgefüllt. Eine volle Tokio-Partie kostet rund 1,5 ms pro Tick (Budget 33 ms); bei vielen gleichzeitigen Räumen auf schwacher Hardware hilft ein kleinerer Wert oder `MAX_ROOMS` |
 | `LOBBY_WAIT_SECONDS` | `30` | Wartezeit öffentlicher/privater Lobbys bis zum automatischen Start |
-| `MAX_ROOMS` | `40` | Maximale gleichzeitige Räume |
+| `MAX_ROOMS` | `40` | Maximale gleichzeitige Räume. Die Teilnehmerzahl ist nicht einstellbar, sie kommt immer von der Karte (Bergtal 50, Kirschhof 32, Tokio 100), freie Plätze bekommen KI. Eine volle Tokio-Partie kostet rund 1,5 ms pro Tick (Budget 33 ms), auf schwacher Hardware mit vielen Räumen diesen Wert senken |
 | `MAX_CONNECTIONS_PER_IP` | `8` | Schutz gegen Verbindungsfluten |
 | `MAX_ROOMS_PER_IP` | `3` | Höchstens so viele gleichzeitige Partien darf eine IP-Adresse eröffnen (Schutz davor, dass ein Skript alle Räume belegt) |
 | `TRUST_PROXY` | `0` | Auf `1` setzen hinter Nginx. `X-Forwarded-For` wird **nur** ausgewertet, wenn die Verbindung von `127.0.0.1`/`::1` oder einer Adresse aus `TRUSTED_PROXIES` kommt; verwendet wird der letzte (vom Proxy selbst angehängte) Eintrag. Gefälschte Header direkter Clients werden ignoriert. |
@@ -413,7 +412,6 @@ Environment=HOST=0.0.0.0
 Environment=PORT=3000
 Environment=TRUST_PROXY=0
 Environment=DB_PATH=/opt/kumo-royale/data/kumo-royale.db
-Environment=MAX_PLAYERS=100
 Environment=LOBBY_WAIT_SECONDS=30
 Environment=MAX_ROOMS_PER_IP=3
 # Weitere Proxys (andere Rechner) bzw. zusätzliche Domains, kommagetrennt:

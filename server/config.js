@@ -1,7 +1,6 @@
 // Konfiguration über Umgebungsvariablen (mit sinnvollen Standardwerten).
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { DEFAULT_MAX_PLAYERS, MAX_PLAYERS_LIMIT } from '../shared/constants.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -36,7 +35,6 @@ export const config = {
   host: process.env.HOST || '0.0.0.0',
   dbPath: path.resolve(ROOT, process.env.DB_PATH || 'data/kumo-royale.db'),
   distDir: path.resolve(ROOT, 'dist'),
-  maxPlayers: intEnv('MAX_PLAYERS', DEFAULT_MAX_PLAYERS, 2, MAX_PLAYERS_LIMIT),
   lobbyWaitSeconds: intEnv('LOBBY_WAIT_SECONDS', 30, 5, 600),
   maxRooms: intEnv('MAX_ROOMS', 40, 1, 500),
   maxConnectionsPerIp: intEnv('MAX_CONNECTIONS_PER_IP', 8, 1, 1000),

@@ -92,14 +92,14 @@ export class RoomManager {
   createRoom(mode, code, ip = null, mapId = undefined) {
     const id = `${mode === 'single' ? 'S' : 'M'}-${randomBytes(4).toString('hex')}`;
     const map = getMap(mapId);
-    // Einzelspieler: so viele Teilnehmende, wie die Karte vorsieht; Mehrspieler: Servereinstellung, höchstens Kartengrenze
-    const single = map.singlePlayers;
+    // Jede Partie hat so viele Teilnehmende, wie die Karte vorsieht; alle freien Plätze bekommen KI-Gegner.
+    // Bewusst ohne Servereinstellung, damit eine alte MAX_PLAYERS-Zeile die Partien nicht verkleinert.
     const room = new Room({
       id,
       mode,
       code,
       map: map.id,
-      maxPlayers: mode === 'single' ? single : Math.min(this.config.maxPlayers, map.maxPlayers),
+      maxPlayers: mode === 'single' ? map.singlePlayers : map.maxPlayers,
       lobbyWait: this.config.lobbyWaitSeconds,
       transport: this.transport,
       db: this.db,

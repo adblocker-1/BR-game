@@ -6,6 +6,15 @@
 
 export const CHANGELOG = [
   {
+    version: '1.7.1',
+    date: '2026-12-15',
+    title: 'Immer volle Partien',
+    changes: [
+      { type: 'fix', text: 'Online-Partien werden immer bis zur Teilnehmerzahl der Karte mit KI-Gegnern gefüllt (Bergtal 50, Kirschhof 32, Tokio 100). Eine alte Servereinstellung konnte das vorher auf 24 oder 40 begrenzen.' },
+      { type: 'besser', text: 'Die Lobby zeigt, wie viele Menschen und wie viele KI-Gegner mitspielen.' },
+    ],
+  },
+  {
     version: '1.7.0',
     date: '2026-12-15',
     title: 'Mehr Teilnehmer pro Karte',

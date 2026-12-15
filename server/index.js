@@ -190,7 +190,7 @@ server.on('error', (err) => {
 });
 
 server.listen(config.port, config.host, () => {
-  log.info(`${GAME_NAME} läuft auf http://${config.host}:${config.port} (max. ${config.maxPlayers} Teilnehmer pro Partie, Lobby-Wartezeit ${config.lobbyWaitSeconds}s)`);
+  log.info(`${GAME_NAME} läuft auf http://${config.host}:${config.port} (Teilnehmer je Karte, Rest KI; Lobby-Wartezeit ${config.lobbyWaitSeconds}s)`);
   if (config.host === '0.0.0.0') log.info(`Lokal: http://localhost:${config.port} – andere Geräte: http://<IP-dieses-Servers>:${config.port}`);
 });
 
