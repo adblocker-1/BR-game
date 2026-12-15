@@ -6,6 +6,15 @@
 
 export const CHANGELOG = [
   {
+    version: '1.7.0',
+    date: '2026-12-15',
+    title: 'Mehr Teilnehmer pro Karte',
+    changes: [
+      { type: 'neu', text: 'Bergtal hat jetzt 50 Teilnehmer, Kirschhof 32 und Tokio 100. Freie Plätze werden im Einzel- und im Mehrspieler mit KI-Gegnern aufgefüllt.' },
+      { type: 'besser', text: 'Die Teilnehmerübersicht (Tab) zeigt große Runden in bis zu vier Spalten, die Lobby fasst die KI-Plätze in einer Kachel zusammen.' },
+    ],
+  },
+  {
     version: '1.6.0',
     date: '2026-12-15',
     title: 'Doppelsprung und Fallschaden',

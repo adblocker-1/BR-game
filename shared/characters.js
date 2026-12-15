@@ -115,5 +115,10 @@ export const BOT_NAMES = [
   'Hana', 'Kaede', 'Shin', 'Mio', 'Daichi', 'Emi', 'Jun', 'Saki', 'Ryo', 'Kana',
   'Itsuki', 'Aoi', 'Hinata', 'Sena', 'Takumi', 'Noa', 'Sota', 'Yuzu', 'Kohaku', 'Akira',
   'Tsubasa', 'Mana', 'Hayato', 'Koharu', 'Hotaru', 'Minato', 'Ayane', 'Shun', 'Shiori', 'Yuto',
-  'Chiyo', 'Kazuki',
+  'Chiyo', 'Kazuki', 'Airi', 'Akane', 'Arata', 'Ayumi', 'Chihiro', 'Eiji', 'Fumika', 'Futaba',
+  'Genta', 'Goro', 'Hajime', 'Haruka', 'Hibiki', 'Hiro', 'Honoka', 'Ibuki', 'Isamu', 'Izumi',
+  'Kai', 'Kanon', 'Kei', 'Kiko', 'Kirara', 'Kota', 'Kyo', 'Madoka', 'Makoto', 'Mamoru',
+  'Masa', 'Michi', 'Midori', 'Mika', 'Misaki', 'Mitsu', 'Momo', 'Nagisa', 'Nao', 'Natsu',
+  'Nozomi', 'Rei', 'Renji', 'Ruka', 'Sachi', 'Satsuki', 'Seiji', 'Shota', 'Subaru', 'Suzu',
+  'Taiga', 'Tamaki', 'Tetsu', 'Tomo', 'Umi', 'Wataru', 'Yamato', 'Yoshi', 'Yuki', 'Yuma',
 ];

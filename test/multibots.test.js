@@ -35,3 +35,15 @@ test('Mehrspieler: MAX_PLAYERS kann die Partie weiter verkleinern', () => {
   const r = m.join(socket('s-klein'), { mode: 'multi', name: 'Klein', map: 'tokio' });
   assert.equal(r.lobby.max, 20);
 });
+
+test('Teilnehmer je Karte: Bergtal 50, Kirschhof 32, Tokio 100, auch im Einzelspieler', () => {
+  const want = { bergtal: 50, kirschhof: 32, tokio: 100 };
+  for (const [id, n] of Object.entries(want)) {
+    assert.equal(getMap(id).maxPlayers, n);
+    assert.ok(n <= MAX_PLAYERS_LIMIT);
+    const m = manager();
+    const r = m.join(socket(`e-${id}`), { mode: 'single', name: `Solo${id.length}`, map: id });
+    assert.ok(r.ok, r.error);
+    assert.equal(r.lobby.max, n, `${id}: Einzelspieler`);
+  }
+});

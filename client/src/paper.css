@@ -257,3 +257,4 @@ body.paper #menu .map-list .map-card small { font-family: var(--type); color: va
 body.paper #menu .map-list .map-card[aria-checked="true"] {
   background: linear-gradient(transparent 12%, #ffd95ad9 12% 88%, transparent 88%), var(--paper-bg); transform: rotate(-1.5deg);
 }
+body.paper .lobby-players li.bot { background: #2a211812; color: var(--ink-2); border: 1px dashed #2a211855; }

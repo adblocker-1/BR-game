@@ -1,7 +1,7 @@
 # Kumo Royale – Anime-Battle-Royale für den Browser
 
 Ein originales, anime-inspiriertes 3D-Battle-Royale (Third Person) für Desktop-Browser mit Einzel- und Mehrspieler-Modus.
-Im Einzelspieler treten 40 Teilnehmer an (1 Mensch + 39 KI). Im Mehrspieler wird ebenfalls bis zur Kartengrenze aufgefüllt (Bergtal und Tokio 40, Kirschhof 16; per `MAX_PLAYERS` verkleinerbar). Fehlende menschliche Spieler werden durch KI-Gegner ersetzt.
+Jede Karte hat ihre eigene Teilnehmerzahl: Bergtal 50, Kirschhof 32, Tokio 100. Im Einzelspieler und im Mehrspieler wird bis dahin mit KI aufgefüllt (Mehrspieler per `MAX_PLAYERS` verkleinerbar). Fehlende menschliche Spieler werden durch KI-Gegner ersetzt.
 Modelle, Animationen, Effekte und Sounds entstehen prozedural im Code. Die gemalten Texturen (Himmel, Berge, Boden, Gebäude, Laub, Gesichter) wurden einmalig mit ElevenLabs erzeugt und liegen als feste Dateien im Projekt. Zur Laufzeit braucht das Spiel keinen externen Dienst, keine Zugangsdaten und keine Downloads.
 
 - **Backend:** Node.js 22 LTS, Express 5, Socket.IO 4, SQLite (`better-sqlite3`)
@@ -37,9 +37,9 @@ Interpolation anderer Spieler               • Matchmaking/Lobbys (RoomManager)
 - **Anime-Grafik:** Cel-Shading mit abgestuften Schatten, warmem Sonnenlicht, blauer Luftperspektive und weichen Kontaktschatten, Randlicht, Tuschekonturen und Kantenglättung (SMAA auf Hoch); Modellierte Gesichtsprofile mit gemalten Augen, animierten Lidern und geschwungenen Haarsträhnen; gemaltes Himmels- und Bergpanorama; gemalte Texturen für Wiese, Pflaster, Hauswände, Ziegeldächer, Kisten und Felsen; Gras im Wind, Teiche, Bloom, Treffersterne und Geschwindigkeitslinien; 3D-Charakterstudio und kontrastreiches HUD
 - **Karte und Gebäude.** Die Arena misst 900 × 900 Meter. Die Minikarte markiert sieben große Gebäude: Wolkenakademie, Talarchiv und Sonnenatelier in der Mitte, dazu Kranichspeicher, Teehaus der Winde, Mondbibliothek und Halle der Wächter in den vier Ecken. Alle haben vier Räume, einen Kreuzgang, vier Zugänge, Mobiliar und Beute. Rund 34 Dörfer mit Brunnen liegen auf vier quadratischen Ringen bis in die Kartenecken. Im hügeligen Außenbereich stehen 12 Wachtürme, deren Plattform man im Gleitflug ansteuern kann, außerdem 28 Wegschreine und 48 Heukarren als Deckung. Die Glasflächen sind undurchsichtig. Die normalen Dorfhäuser bleiben geschlossen.
 - **Kartenwahl (Startmenü, über den Spielmodi).** Drei Karten stehen zur Wahl; Mehrspieler-Lobbys werden je Karte getrennt gefüllt:
-  - **Bergtal** – die große Talkarte (900 × 900 m, bis zu 40 Teilnehmende, rund 8 Minuten), unverändert wie unten beschrieben.
-  - **Kirschhof** – kleine Karte für schnelle Runden: 380 × 380 m mit einer Halle in der Mitte, zwei Dorfringen und vier Hotspots. 16 Teilnehmende, alle starten mit einer Kirschpistole, mehr und bessere Beute, fünf kurze Zonenphasen; nach gut 3 Minuten ist die Zone zu (Testpartien enden meist nach 1,5–2 Minuten).
-  - **Tokio** – große Stadtkarte (1000 × 1000 m, bis zu 40 Teilnehmende) nach dem Vorbild Tokios: Straßenraster mit Alleen, Zebrastreifen und parkenden Autos, Hochhäuser mit Läden, Leuchtschildern und Videowänden (im Zentrum am höchsten, alle erkletterbar), Altstadtviertel mit Holzhäusern, eine große Kreuzung mit diagonalen Zebrastreifen, ein rot-weißer Fernsehturm mit Aussichtsplattform in 24 m (über die Beine erreichbar), ein Schreinpark mit Tor und Wald, ein Fluss mit Brücken und eine Hochbahn mit abgestellten Zügen (über die Stützen erreichbar). Fünf große Gebäude (Hauptbahnhof, Kaufhaus, Bibliothek, Rathaus, Hafenmarkt) haben Innenräume und Beute.
+  - **Bergtal** – die große Talkarte (900 × 900 m, 50 Teilnehmende, rund 6 Minuten), unverändert wie unten beschrieben.
+  - **Kirschhof** – kleine Karte für schnelle Runden: 380 × 380 m mit einer Halle in der Mitte, zwei Dorfringen und vier Hotspots. 32 Teilnehmende, alle starten mit einer Kirschpistole, mehr und bessere Beute, fünf kurze Zonenphasen; nach gut 3 Minuten ist die Zone zu (Testpartien enden meist nach 1,5–2 Minuten).
+  - **Tokio** – große Stadtkarte (1000 × 1000 m, 100 Teilnehmende) nach dem Vorbild Tokios: Straßenraster mit Alleen, Zebrastreifen und parkenden Autos, Hochhäuser mit Läden, Leuchtschildern und Videowänden (im Zentrum am höchsten, alle erkletterbar), Altstadtviertel mit Holzhäusern, eine große Kreuzung mit diagonalen Zebrastreifen, ein rot-weißer Fernsehturm mit Aussichtsplattform in 24 m (über die Beine erreichbar), ein Schreinpark mit Tor und Wald, ein Fluss mit Brücken und eine Hochbahn mit abgestellten Zügen (über die Stützen erreichbar). Fünf große Gebäude (Hauptbahnhof, Kaufhaus, Bibliothek, Rathaus, Hafenmarkt) haben Innenräume und Beute.
   - Größe, Zonenablauf und Teilnehmerzahl stehen in `shared/maps.js`, der Stadtaufbau in `shared/city.js`. `node scripts/round-times.js tokio 6` misst Rundenlängen je Karte.
 - **Rundenlänge.** Sechs Zonenphasen werden immer schneller (Wartezeit 70 → 14 s, Schrumpfen 50 → 16 s). Danach wandert die letzte, kleine Zone 75 Sekunden lang alle 7 Sekunden an eine neue Stelle und wird dabei bis auf null kleiner. Insgesamt dauert das 8 Minuten. Sobald nur noch eine Figur lebt, endet die Runde. Die eigene Spielzeit kann also deutlich kürzer ausfallen. Mit `node scripts/round-times.js` lassen sich zwölf Partien mit identischen Startwerten (Seeds 1 bis 12), einem passiven Spieler und 23 Bots vergleichen.
 - **Bergtal:** Ein Wegenetz verbindet die Häuser mit dem zentralen Tor. Der Boden nutzt dieselbe Karte für Wegkanten, Schatten und Grasbewuchs. Baumkronen und Wildblumen entstehen aus prozeduralen Blattgruppen. Die beiden Pagoden außerhalb des Spielfelds dienen der Orientierung. Kirschhaine, bewegte Stoffbanner, Schilf und Seerosen gliedern die Landschaft.
@@ -181,7 +181,7 @@ Laufzeitdaten (nicht im Repository): `dist/` (Build-Ergebnis), `data/kumo-royale
 | `PORT` | `3000` | HTTP- und WebSocket-Port (beides auf einem Port) |
 | `HOST` | `0.0.0.0` | Netzwerkschnittstelle. `0.0.0.0` = von anderen Geräten erreichbar. Hinter Nginx auf demselben Host: `127.0.0.1` |
 | `DB_PATH` | `data/kumo-royale.db` | Pfad der SQLite-Datei (relativ zum Projektordner oder absolut) |
-| `MAX_PLAYERS` | `40` | Teilnehmer pro Mehrspielerpartie (2–40, höchstens so viele, wie die Karte erlaubt: Kirschhof 16), Rest wird mit KI aufgefüllt. Kleinere Werte sparen Serverleistung |
+| `MAX_PLAYERS` | `100` | Obergrenze für Teilnehmer pro Mehrspielerpartie (2–100). Es gilt der kleinere Wert aus dieser Grenze und der Karte (Bergtal 50, Kirschhof 32, Tokio 100), Rest wird mit KI aufgefüllt. Eine volle Tokio-Partie kostet rund 1,5 ms pro Tick (Budget 33 ms); bei vielen gleichzeitigen Räumen auf schwacher Hardware hilft ein kleinerer Wert oder `MAX_ROOMS` |
 | `LOBBY_WAIT_SECONDS` | `30` | Wartezeit öffentlicher/privater Lobbys bis zum automatischen Start |
 | `MAX_ROOMS` | `40` | Maximale gleichzeitige Räume |
 | `MAX_CONNECTIONS_PER_IP` | `8` | Schutz gegen Verbindungsfluten |
@@ -413,7 +413,7 @@ Environment=HOST=0.0.0.0
 Environment=PORT=3000
 Environment=TRUST_PROXY=0
 Environment=DB_PATH=/opt/kumo-royale/data/kumo-royale.db
-Environment=MAX_PLAYERS=40
+Environment=MAX_PLAYERS=100
 Environment=LOBBY_WAIT_SECONDS=30
 Environment=MAX_ROOMS_PER_IP=3
 # Weitere Proxys (andere Rechner) bzw. zusätzliche Domains, kommagetrennt:

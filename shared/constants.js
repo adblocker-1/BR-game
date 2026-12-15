@@ -16,8 +16,8 @@ export const SNAPSHOT_EVERY_TICKS = 2; // => 15 Zustands-Snapshots pro Sekunde
 // Arena
 export const ARENA_HALF = 450; // Arena reicht von -450 bis +450 (X und Z), 900 × 900 m
 export const WATER_LEVEL = -3.0; // flache Teiche in Senken (nur knöcheltief, leichtes Abbremsen)
-export const MAX_PLAYERS_LIMIT = 40;
-// Mehrspieler: standardmäßig bis zur Kartengrenze mit KI auffüllen (Bergtal/Tokio 40, Kirschhof 16)
+export const MAX_PLAYERS_LIMIT = 100;
+// Mehrspieler: standardmäßig bis zur Kartengrenze mit KI auffüllen (Bergtal 50, Kirschhof 32, Tokio 100)
 export const DEFAULT_MAX_PLAYERS = MAX_PLAYERS_LIMIT;
 
 // Spielfigur
@@ -111,8 +111,6 @@ export const ZONE_PHASES = [
 // Wandernde Endzone: springt alle `hop` Sekunden zu einem neuen Ziel und schrumpft dabei bis auf 0
 export const ZONE_MOVE = { time: 75, hop: 7, speed: 3.2, dps: 15 };
 export const ZONE_FINAL_DPS = 20;
-// Einzelspieler: mehr KI-Gegner als im Mehrspieler-Standard
-export const SINGLE_PLAYER_COUNT = 40;
 
 export const LOOT_TYPES = Object.freeze(['weapon', 'ammo', 'medkit', 'armor']);
 export const MEDKIT_HEAL = 40;
