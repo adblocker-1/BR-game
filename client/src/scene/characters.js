@@ -1012,6 +1012,38 @@ export class CharacterModel {
    * @param {{speed:number, moveF?:number, moveR?:number, vy?:number, grounded:boolean, gliding:boolean,
    *          alive:boolean, pitch:number, sprint:boolean, lobby?:boolean, heightAt?:Function}} s
    */
+  // Detailstufen nach Entfernung: kleine Teile und feine Umrisse, die auf dem Bildschirm
+  // kleiner als ein paar Pixel wären, wandern auf Ebene 1 (wird von Kamera und Schatten nicht
+  // gezeichnet). Das spart auf Distanz rund die Hälfte der Draw-Calls je Figur.
+  // Ebene statt visible, damit die Animation Sichtbarkeiten weiter frei setzen kann.
+  buildLod() {
+    this.lodParts = [];
+    const s = new THREE.Vector3();
+    this.root.updateMatrixWorld(true);
+    const rootScale = Math.max(this.root.scale.x, 1e-6);
+    this.root.traverse((o) => {
+      if (!o.isMesh || o === this.shadow || o.userData.isOutline || !o.geometry) return;
+      if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere();
+      o.getWorldScale(s);
+      const r = (o.geometry.boundingSphere.radius * Math.max(s.x, s.y, s.z)) / rootScale;
+      const outline = o.children.find((c) => c.userData.isOutline) || null;
+      this.lodParts.push({ o, outline, r });
+    });
+  }
+
+  // level 0 = alles, 1 = mittlere Entfernung, 2 = weit entfernt
+  setLod(level) {
+    if (level === this.lod) return;
+    if (!this.lodParts) this.buildLod();
+    this.lod = level;
+    for (const { o, outline, r } of this.lodParts) {
+      const hide = level === 2 ? r < 0.12 : level === 1 ? r < 0.05 : false;
+      const hideLine = hide || level === 2 || (level === 1 && r < 0.15);
+      o.layers.set(hide ? 1 : 0);
+      if (outline) outline.layers.set(hideLine ? 1 : 0);
+    }
+  }
+
   update(dt, s) {
     const L = this.legs;
     // Die Bodenanpassung ist nur für das aktuelle Bild bestimmt und

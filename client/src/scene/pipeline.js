@@ -11,9 +11,9 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { SMAAPass } from 'three/examples/jsm/postprocessing/SMAAPass.js';
 
 export const QUALITY = {
-  high: { label: 'Hoch', pixelRatio: 2, shadows: 2048, reflections: true, bloom: true, grass: 110000 },
-  medium: { label: 'Mittel', pixelRatio: 1.25, shadows: 1024, bloom: true, grass: 45000 },
-  low: { label: 'Niedrig', pixelRatio: 1, shadows: 0, bloom: false, grass: 0 },
+  high: { label: 'Hoch', pixelRatio: 2, shadows: 2048, reflections: true, bloom: true, grass: 110000, lod: [24, 65], terrainStep: 1.5, lootRange: [145, 55], viewRange: 1 },
+  medium: { label: 'Mittel', pixelRatio: 1.25, shadows: 1024, bloom: true, grass: 45000, lod: [18, 50], terrainStep: 2, lootRange: [120, 45], viewRange: 0.8 },
+  low: { label: 'Niedrig', pixelRatio: 1, shadows: 0, bloom: false, grass: 0, lod: [12, 38], terrainStep: 3, lootRange: [95, 35], viewRange: 0.5 },
 };
 
 export function getQuality(name) {

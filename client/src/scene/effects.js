@@ -54,6 +54,9 @@ export class Effects {
       ctx.fillRect(0, 0, w, h);
     });
     this.puffs = [];
+    // Wiederverwendung: Leuchtspuren, Sterne, Staub und Funken behalten Mesh + Material,
+    // statt bei jedem Schuss neue Materialien anzulegen (spart Speicher und Shader-Updates)
+    this.pool = { tracer: [], flash: [], star: [], puff: [], spark: [] };
     this.petals = this.createPetals();
     scene.add(this.petals);
   }
@@ -62,7 +65,9 @@ export class Effects {
     const dir = new THREE.Vector3().subVectors(to, from);
     const len = dir.length();
     if (len < 0.05) return;
-    const m = new THREE.Mesh(this.tracerGeo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9, depthWrite: false, blending: THREE.AdditiveBlending }));
+    const m = this.take('tracer', () => new THREE.Mesh(this.tracerGeo, new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.9, depthWrite: false, blending: THREE.AdditiveBlending })));
+    m.material.color.set(color);
+    m.material.opacity = 0.9;
     m.position.copy(from);
     m.quaternion.setFromUnitVectors(UP, dir.normalize());
     m.scale.set(1, len, 1);
@@ -71,7 +76,7 @@ export class Effects {
   }
 
   muzzle(pos) {
-    const s = new THREE.Sprite(this.flashMat);
+    const s = this.take('flash', () => new THREE.Sprite(this.flashMat));
     s.position.copy(pos);
     s.scale.setScalar(0.7);
     this.scene.add(s);
@@ -81,7 +86,11 @@ export class Effects {
 
   // Trefferstern, der kurz aufploppt
   star(pos, color = '#ffffff', size = 1.1) {
-    const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.starTex, color, transparent: true, depthWrite: false, depthTest: false, rotation: Math.random() * Math.PI }));
+    const m = this.take('star', () => new THREE.Sprite(new THREE.SpriteMaterial({ map: this.starTex, transparent: true, depthWrite: false, depthTest: false })));
+    m.material.color.set(color);
+    m.material.rotation = Math.random() * Math.PI;
+    m.material.opacity = 1;
+    m.scale.setScalar(0.01);
     m.position.copy(pos);
     m.renderOrder = 8;
     this.scene.add(m);
@@ -91,7 +100,10 @@ export class Effects {
   // Staubwölkchen am Boden, die sich ausbreiten und verblassen
   dust(pos, count = 6, color = '#f3ead6', spread = 1) {
     for (let i = 0; i < count; i++) {
-      const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.puffTex, color, transparent: true, depthWrite: false, opacity: 0.8 }));
+      const m = this.take('puff', () => new THREE.Sprite(new THREE.SpriteMaterial({ map: this.puffTex, transparent: true, depthWrite: false })));
+      m.material.color.set(color);
+      m.material.opacity = 0.8;
+      m.scale.setScalar(0.01);
       const a = Math.random() * Math.PI * 2;
       m.position.set(pos.x + Math.cos(a) * 0.15, pos.y + 0.12, pos.z + Math.sin(a) * 0.15);
       const v = new THREE.Vector3(Math.cos(a) * (0.8 + Math.random() * 1.4) * spread, 0.35 + Math.random() * 0.5, Math.sin(a) * (0.8 + Math.random() * 1.4) * spread);
@@ -110,7 +122,9 @@ export class Effects {
 
   impact(pos, color = '#ffe08a', count = 6) {
     for (let i = 0; i < count; i++) {
-      const m = new THREE.Mesh(this.sparkGeo, new THREE.MeshBasicMaterial({ color, transparent: true }));
+      const m = this.take('spark', () => new THREE.Mesh(this.sparkGeo, new THREE.MeshBasicMaterial({ transparent: true })));
+      m.material.color.set(color);
+      m.material.opacity = 1;
       m.position.copy(pos);
       const v = new THREE.Vector3((Math.random() - 0.5) * 6, Math.random() * 5, (Math.random() - 0.5) * 6);
       this.scene.add(m);
@@ -139,14 +153,25 @@ export class Effects {
     return pts;
   }
 
+  take(kind, make) {
+    return this.pool[kind].pop() || make();
+  }
+
+  // Effekt aus der Szene nehmen und für später aufheben (höchstens 96 je Art)
+  give(kind, m) {
+    m.removeFromParent();
+    const list = this.pool[kind];
+    if (list.length < 96) list.push(m);
+    else if (m.material !== this.flashMat) m.material.dispose();
+  }
+
   update(dt, cameraPos, time) {
     for (let i = this.tracers.length - 1; i >= 0; i--) {
       const t = this.tracers[i];
       t.t -= dt;
       t.m.material.opacity = Math.max(0, t.t / 0.09);
       if (t.t <= 0) {
-        t.m.removeFromParent();
-        t.m.material.dispose();
+        this.give('tracer', t.m);
         this.tracers.splice(i, 1);
       }
     }
@@ -154,7 +179,7 @@ export class Effects {
       const f = this.flashes[i];
       f.t -= dt;
       if (f.t <= 0) {
-        f.m.removeFromParent();
+        this.give('flash', f.m);
         this.flashes.splice(i, 1);
       }
     }
@@ -165,8 +190,7 @@ export class Effects {
       s.m.scale.setScalar(s.size * (0.35 + Math.sin(Math.min(1, k * 1.6) * Math.PI * 0.5) * 0.9));
       s.m.material.opacity = k < 0.6 ? 1 : Math.max(0, 1 - (k - 0.6) / 0.4);
       if (s.t <= 0) {
-        s.m.removeFromParent();
-        s.m.material.dispose();
+        this.give('star', s.m);
         this.stars.splice(i, 1);
       }
     }
@@ -179,8 +203,7 @@ export class Effects {
       p.m.scale.setScalar(p.size * (0.6 + k * 1.8));
       p.m.material.opacity = 0.8 * (1 - k) ** 1.5;
       if (p.t <= 0) {
-        p.m.removeFromParent();
-        p.m.material.dispose();
+        this.give('puff', p.m);
         this.puffs.splice(i, 1);
       }
     }
@@ -191,8 +214,7 @@ export class Effects {
       s.m.position.addScaledVector(s.v, dt);
       s.m.material.opacity = Math.max(0, s.t / 0.35);
       if (s.t <= 0) {
-        s.m.removeFromParent();
-        s.m.material.dispose();
+        this.give('spark', s.m);
         this.sparks.splice(i, 1);
       }
     }
@@ -213,8 +235,9 @@ export class Effects {
   }
 
   clear() {
-    for (const list of [this.tracers, this.sparks, this.flashes, this.stars, this.puffs]) {
-      for (const t of list) t.m.removeFromParent();
+    const lists = { tracer: this.tracers, spark: this.sparks, flash: this.flashes, star: this.stars, puff: this.puffs };
+    for (const [kind, list] of Object.entries(lists)) {
+      for (const t of list) this.give(kind, t.m);
       list.length = 0;
     }
   }
@@ -248,6 +271,18 @@ export function createZoneMesh() {
 }
 
 // ---------- Beute ----------
+// Lichtsäulen und Bodenringe der Beute teilen sich Geometrie und Material je Farbe
+const lootCache = new Map();
+function lootShared(key, make) {
+  let v = lootCache.get(key);
+  if (!v) {
+    v = make();
+    v.userData.shared = true;
+    lootCache.set(key, v);
+  }
+  return v;
+}
+
 export function createLootMesh(item) {
   const g = new THREE.Group();
   const holder = new THREE.Group();
@@ -279,13 +314,17 @@ export function createLootMesh(item) {
     color = '#5ab8ff';
   }
   holder.position.y = 0.7;
+  const tall = item.t === 'weapon';
   const beam = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.28, 0.28, item.t === 'weapon' ? 5 : 2.2, 10, 1, true),
-    new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.22, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }),
+    lootShared(`beamGeo:${tall}`, () => new THREE.CylinderGeometry(0.28, 0.28, tall ? 5 : 2.2, 10, 1, true)),
+    lootShared(`beam:${color}`, () => new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.22, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide })),
   );
-  beam.position.y = item.t === 'weapon' ? 2.5 : 1.1;
+  beam.position.y = tall ? 2.5 : 1.1;
   g.add(beam);
-  const ring = new THREE.Mesh(new THREE.RingGeometry(0.4, 0.55, 24), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.8, side: THREE.DoubleSide, depthWrite: false }));
+  const ring = new THREE.Mesh(
+    lootShared('ringGeo', () => new THREE.RingGeometry(0.4, 0.55, 24)),
+    lootShared(`ring:${color}`, () => new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.8, side: THREE.DoubleSide, depthWrite: false })),
+  );
   ring.rotation.x = -Math.PI / 2;
   ring.position.y = 0.06;
   g.add(ring);
@@ -296,7 +335,7 @@ export function createLootMesh(item) {
 
 export function disposeObject(obj) {
   obj.traverse((o) => {
-    if (o.geometry) o.geometry.dispose();
+    if (o.geometry && !o.geometry.userData.shared) o.geometry.dispose();
     if (o.material?.userData.ownMap) o.material.map.dispose();
     if (o.isInstancedMesh) o.dispose();
     if (o.material?.userData.transient || o.material?.isShaderMaterial) o.material.dispose();

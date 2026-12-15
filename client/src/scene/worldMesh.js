@@ -128,7 +128,7 @@ function roofMaterial(color) {
 
 // ---------- Hauptaufbau ----------
 
-export function buildWorldMesh(world, { grass = 60000, reflections = false } = {}) {
+export function buildWorldMesh(world, { grass = 60000, reflections = false, terrainStep = 1.5 } = {}) {
   const group = new THREE.Group();
   const rand = mulberry32(world.seed ^ 0xabcdef);
   const b = new Batcher();
@@ -140,7 +140,7 @@ export function buildWorldMesh(world, { grass = 60000, reflections = false } = {
 
   const land = landscapeMap(world);
   group.userData.land = land;
-  group.add(buildTerrain(world, land));
+  group.add(buildTerrain(world, land, terrainStep));
   shrineFlags(group, animated, world);
   plantValley(group, world, animated, grass === 0, tile('bark.jpg'));
   if (grass > 0) wildflowers(world,group,land);
@@ -466,9 +466,10 @@ function getTerrainMaterial(land) {
   return terrainMaterial;
 }
 
-function buildTerrain(world, land) {
+// step: Abstand der Geländepunkte in Metern (Qualitätsstufe; 1,5 m ≈ 346k Dreiecke, 3 m ≈ 87k)
+function buildTerrain(world, land, step = 1.5) {
   const size = ARENA_HALF * 2 + 24;
-  const seg = Math.ceil(size/1.5);
+  const seg = Math.ceil(size / step);
   const geo = new THREE.PlaneGeometry(size, size, seg, seg);
   geo.rotateX(-Math.PI / 2);
   const pos = geo.attributes.position;

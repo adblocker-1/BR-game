@@ -177,10 +177,11 @@ export class Game {
 
   animateWorld(group) {
     this.sky.position.copy(this.camera.position);
+    const rangeScale = this.quality.viewRange ?? 1;
     for (const mesh of group.children) {
       if (mesh.userData.range) {
         const {center,radius} = mesh.boundingSphere;
-        mesh.visible = center.distanceToSquared(this.camera.position) < (mesh.userData.range+radius)**2;
+        mesh.visible = center.distanceToSquared(this.camera.position) < (mesh.userData.range*rangeScale+radius)**2;
       }
     }
     for (const mat of group.userData.animated) mat.uniforms.uTime.value = this.time;
@@ -652,7 +653,10 @@ export class Game {
       m.setWeapon(p.weapon);
       // Eigene Figur bei sehr naher Kamera ausblenden (z. B. an Wänden)
       if (p.id === this.myId) m.root.visible = m.root.visible && this.camDist > 1.0;
-      const distant = p.id !== this.myId && p.pos.distanceToSquared(this.camera.position) > 55 ** 2;
+      const camD2 = p.pos.distanceToSquared(this.camera.position);
+      const distant = p.id !== this.myId && camD2 > 55 ** 2;
+      const [lodNear, lodFar] = this.quality.lod || [22, 60];
+      m.setLod(camD2 > lodFar ** 2 ? 2 : camD2 > lodNear ** 2 ? 1 : 0);
       m.update(dt, { distant, heightAt:this.world.heightAt, speed: p.speed, moveF: p.moveF, moveR: p.moveR, vy: p.vy, grounded, gliding, alive: p.alive, pitch: p.pitch, sprint });
       if (m.nameTag) {
         const d = p.pos.distanceTo(this.camera.position);
@@ -739,10 +743,11 @@ export class Game {
     }
     for (const l of this.loot.values()) {
       const distance = l.mesh.position.distanceToSquared(this.camera.position);
-      l.mesh.visible = distance < 145 ** 2;
+      const [lootFar, lootNear] = this.quality.lootRange || [145, 55];
+      l.mesh.visible = distance < lootFar ** 2;
       if (!l.mesh.visible) continue;
       const u = l.mesh.userData;
-      u.holder.visible = distance < 55 ** 2;
+      u.holder.visible = distance < lootNear ** 2;
       u.holder.rotation.y += dt * 1.6;
       u.holder.position.y = 0.7 + Math.sin(this.time * 2.2 + u.phase) * 0.12;
     }
