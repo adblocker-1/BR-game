@@ -19,7 +19,7 @@ const MOUNT = {
   sniper: { y: 0.14 },
   // Panzerfaust: Klappvisier links neben dem Rohr (side), das Auge sitzt dahinter; das Rohr liegt rechts
   // unten im Bild und ragt hinter das Auge (rear = Augenpunkt statt Waffenende)
-  rocket: { y: 0.05, mid: -0.3, side: -0.13, rear: -0.12 },
+  rocket: { y: 0.05, mid: -0.32, side: -0.17, rear: 0.2 },
 };
 
 const metal = new THREE.MeshStandardMaterial({ color: '#1c1e29', metalness: 0.3, roughness: 0.45 });
@@ -70,8 +70,8 @@ export function createViewModel(id, rarity) {
     const leaf = new THREE.Group();
     leaf.position.x = m.side;
     group.add(leaf);
-    frame(leaf, 0.09, 0.08, 0.007, line, m.mid, line - 0.046);
-    block(group, Math.abs(m.side) - 0.04, 0.014, 0.05, (m.side - 0.06) / 2, line - 0.047, m.mid); // Halter am Rohr
+    frame(leaf, 0.12, 0.1, 0.006, line, m.mid, line - 0.056);
+    block(group, Math.abs(m.side) - 0.05, 0.014, 0.05, (m.side - 0.05) / 2, line - 0.057, m.mid); // Halter am Rohr
   } else if (sight === 'holo') {
     line = m.y + 0.044;
     frame(group, 0.088, 0.066, 0.009, line, m.mid, m.y);
