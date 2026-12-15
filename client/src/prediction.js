@@ -22,6 +22,7 @@ export class Predictor {
   constructor(world, stats = null) {
     this.world = world;
     this.stats = stats;
+    this.timeScale = 1; // Siegeszeitlupe: Physik läuft wie auf dem Server verlangsamt
     this.reset();
   }
 
@@ -47,7 +48,7 @@ export class Predictor {
     if (!this.state) return;
     this.savePrev();
     // Auf dem Drachen bestimmt allein der Server die Position (Absprung wird mit dem nächsten Snapshot übernommen)
-    if (!this.state.riding) stepPlayer(this.world, this.state, keys, yaw, TICK_DT);
+    if (!this.state.riding) stepPlayer(this.world, this.state, keys, yaw, TICK_DT * this.timeScale);
     this.pending.push({ s: seq, k: keys, y: yaw });
     if (this.pending.length > MAX_PENDING) this.pending.shift();
   }
@@ -77,7 +78,7 @@ export class Predictor {
     L.gliding = !!me.gl;
     applyStance(L, me);
     this.pending = this.pending.filter((p) => p.s > me.s);
-    if (replay && !L.riding) for (const p of this.pending) stepPlayer(this.world, L, p.k, p.y, TICK_DT);
+    if (replay && !L.riding) for (const p of this.pending) stepPlayer(this.world, L, p.k, p.y, TICK_DT * this.timeScale);
     const S = this.smooth;
     S.x += bx - L.x;
     S.y += by - L.y;

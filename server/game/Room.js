@@ -1,7 +1,7 @@
 // Ein Raum = eine Partie. Der Raum simuliert serverseitig maßgeblich:
 // Bewegung, Treffer, Lebenspunkte, Beute, Zone, Ausscheiden und Sieg.
 import {
-  TICK_DT, SNAPSHOT_EVERY_TICKS, KEY, FLAG, MAX_ARMOR, PLAYER_HEIGHT,
+  TICK_DT, FINALE_SECONDS, FINALE_TIME_SCALE, SNAPSHOT_EVERY_TICKS, KEY, FLAG, MAX_ARMOR, PLAYER_HEIGHT,
   PICKUP_RANGE, HEADSHOT_HEIGHT, MEDKIT_HEAL, ARMOR_PICKUP,
 } from '../../shared/constants.js';
 import { CHARACTER_IDS, BOT_NAMES, characterStats } from '../../shared/characters.js';
@@ -90,6 +90,7 @@ export class Room {
     this.createdAt = Date.now();
     this.startedAt = null;
     this.winner = null;
+    this.finale = null; // { winner, left }: Siegeszeitlupe läuft
   }
 
   // ---------- Verwaltung ----------
@@ -160,7 +161,9 @@ export class Room {
       }
       this.lobbyDirty = true;
     } else if (this.state === 'playing' && p.alive) {
-      this.eliminate(p, null, reason === 'disconnect' ? 'disconnect' : 'leave');
+      // Wer in der Siegeszeitlupe geht, hat trotzdem gewonnen: Partie sofort beenden
+      if (this.finale) this.endMatch(this.finale.winner);
+      else this.eliminate(p, null, reason === 'disconnect' ? 'disconnect' : 'leave');
     }
     if (this.connectedHumans.length === 0 && this.state !== 'closed') {
       this.close(`keine verbundenen Spieler mehr (${reason})`);
@@ -378,33 +381,40 @@ export class Room {
     if (this.loot.delete(id)) this.lootRemoved.push(id);
   }
 
+  // Schrittweite der Physik: in der Siegeszeitlupe verlangsamt. Die Partiezeit (this.time)
+  // läuft weiter in Echtzeit, damit Snapshots, Lag-Ausgleich und Drachenroute stimmen.
+  get simScale() {
+    return this.finale ? FINALE_TIME_SCALE : 1;
+  }
+
   tickPlaying(dt) {
     this.time += dt;
     this.diedThisTick.length = 0;
+    const sdt = dt * this.simScale;
 
     for (const p of this.players.values()) {
       if (!p.alive) continue;
       if (p.isBot) {
         let input;
         try {
-          input = p.brain.think(dt);
+          input = p.brain.think(sdt);
         } catch (err) {
           this.log.error?.(`[Raum ${this.id}] KI-Fehler: ${err.message}`);
           input = { k: 0, y: p.yaw, p: 0, w: -1 };
         }
-        this.applyInput(p, input, dt);
+        this.applyInput(p, input, sdt);
       } else {
-        this.processHuman(p, dt);
+        this.processHuman(p, sdt);
       }
     }
 
     if (this.state !== 'playing') return;
 
     this.recordHistory();
-    this.zone.update(dt);
+    this.zone.update(sdt);
     const dps = this.zone.dps;
     for (const p of this.players.values()) {
-      if (!p.alive || p.gliding) continue;
+      if (!p.alive || p.gliding || this.finale) continue;
       if (this.zone.isOutside(p.x, p.z)) {
         p.zoneAcc += dps * dt;
         if (p.zoneAcc >= 1) {
@@ -419,7 +429,13 @@ export class Room {
     }
 
     this.autoPickups();
-    this.checkEnd();
+    if (this.finale) {
+      this.finale.left -= dt;
+      if (this.finale.left <= 0) {
+        this.endMatch(this.finale.winner);
+        return;
+      }
+    } else this.checkEnd();
 
     if (this.state === 'playing' && this.tickCount % SNAPSHOT_EVERY_TICKS === 0) this.sendSnapshot();
   }
@@ -430,7 +446,7 @@ export class Room {
     while (p.queue.length && p.tokens >= 1 && p.alive) {
       const inp = p.queue.shift();
       p.tokens -= 1;
-      this.applyInput(p, inp, TICK_DT);
+      this.applyInput(p, inp, TICK_DT * this.simScale);
       p.lastSeq = inp.s;
       processed++;
     }
@@ -648,7 +664,7 @@ export class Room {
   }
 
   eliminate(v, killer, cause) {
-    if (!v.alive) return;
+    if (!v.alive || this.finale) return;
     v.alive = false;
     v.hp = 0;
     v.queue.length = 0;
@@ -773,9 +789,13 @@ export class Room {
   // ---------- Matchende ----------
 
   checkEnd() {
-    if (this.state !== 'playing') return;
+    if (this.state !== 'playing' || this.finale) return;
     const alive = [...this.players.values()].filter((p) => p.alive);
     if (alive.length > 1) return;
+    if (alive.length === 1 && FINALE_SECONDS > 0) {
+      this.startFinale(alive[0]);
+      return;
+    }
     let winner = alive[0] || null;
     if (!winner && this.diedThisTick.length) {
       // Alle gleichzeitig ausgeschieden: der zuletzt ausgeschiedene gewinnt
@@ -784,7 +804,21 @@ export class Room {
     this.endMatch(winner);
   }
 
+  // Siegeszeitlupe: Alles läuft verlangsamt weiter, die siegreiche Figur bleibt steuerbar,
+  // es scheidet niemand mehr aus. Nach FINALE_SECONDS folgt endMatch().
+  startFinale(winner) {
+    this.finale = { winner, left: FINALE_SECONDS };
+    winner.place = 1;
+    this.transport.toRoom(this.id, 'finale', {
+      winner: { id: winner.id, name: winner.name, character: winner.character, bot: winner.isBot },
+      seconds: FINALE_SECONDS,
+      scale: FINALE_TIME_SCALE,
+    });
+  }
+
   endMatch(winner) {
+    if (this.state !== 'playing') return;
+    this.finale = null;
     this.sendSnapshot();
     this.state = 'ended';
     this.endTimer = END_SCREEN_SECONDS;

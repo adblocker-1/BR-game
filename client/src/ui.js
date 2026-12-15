@@ -443,4 +443,29 @@ export function renderResults(data, myId, myPlace) {
     .join('');
 }
 
+// Siegesbild im Vollbild: Foto vom letzten Moment, Stempel, Werte der Partie
+export function renderVictory(data, myId, photo) {
+  const mine = data.standings.find((s) => s.id === myId) || { kills: 0, damage: 0 };
+  const ch = getCharacter(data.winner?.character);
+  const img = $('victory-photo');
+  img.parentElement.classList.toggle('empty', !photo);
+  if (photo) img.src = photo;
+  else img.removeAttribute('src');
+  $('victory-caption').textContent = `${ch.name} · ${ch.title}`;
+  $('victory-name').textContent = data.winner ? data.winner.name : '';
+  const stats = [
+    ['Platz', `1 von ${data.standings.length}`],
+    ['Elimi\u00adnierungen', mine.kills],
+    ['Schaden', mine.damage],
+    ['Dauer', fmtTime(data.duration)],
+  ];
+  $('victory-stats').innerHTML = stats.map(([k, v]) => `<li><span>${k}</span><b>${escapeHtml(String(v))}</b></li>`).join('');
+}
+
+export function showVictory(show) {
+  const el = $('victory');
+  el.classList.toggle('hidden', !show);
+  el.classList.toggle('play', show);
+}
+
 export { $ };
