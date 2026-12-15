@@ -5,6 +5,7 @@ import { TICK_DT, FLAG, WATER_LEVEL, PICKUP_RANGE, KEY, MAX_PITCH } from '../../
 import { WEAPON_IDS, RARITY_COLORS, weaponStats, weaponLabel, addBloom, decayBloom, spreadFactor, aimSpreadFactor } from '../../shared/weapons.js';
 import { dragonAt, dragonYaw } from '../../shared/dragon.js';
 import { DragonModel } from './scene/dragon.js';
+import { createViewModel } from './scene/viewmodel.js';
 import { buildWorldMesh } from './scene/worldMesh.js';
 import { CharacterModel } from './scene/characters.js';
 import { Effects, createZoneMesh, createLootMesh, disposeObject } from './scene/effects.js';
@@ -63,6 +64,8 @@ export class Game {
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(70, 1, 0.1, 3000);
     this.camera.rotation.order = 'YXZ';
+    this.scene.add(this.camera); // Kinder der Kamera (Waffe in der Ich-Sicht) werden mitgezeichnet
+    this.viewModel = null;
     const lights = setupLights(this.scene);
     this.sun = lights.sun;
     this.hemi = lights.hemi;
@@ -296,7 +299,7 @@ export class Game {
     this.scopeState = { canScope: false, scoped: false };
     this.scopeT = 0; // 0 = Schulterkamera, 1 = ganz im Zielfernrohr
     this.scopeZoom = 1;
-    this.aimCam = CAM_DIST;
+    this.vmKick = 0;
     this.scopeShown = -1;
     this.sightShown = '';
     // Drachenflug zum Start (Route aus dem Server, Position aus der Partiezeit)
@@ -708,7 +711,10 @@ export class Game {
     }
     const to = new THREE.Vector3(piv.x + dir.x * t, piv.y + dir.y * t, piv.z + dir.z * t);
     if (me) {
-      const from = me.model.muzzleWorldPosition(new THREE.Vector3());
+      // In der Ich-Sicht kommt der Schuss aus der Mündung der Waffe vor der Kamera
+      const vm = this.viewModel?.group.visible ? this.viewModel : null;
+      const from = vm ? vm.group.localToWorld(vm.muzzle.clone()) : me.model.muzzleWorldPosition(new THREE.Vector3());
+      if (vm) this.vmKick = 1;
       this.effects.tracer(from, to, tracerColor(id, W.rarity));
       this.effects.muzzle(from);
       me.model.recoil();
@@ -1157,9 +1163,9 @@ export class Game {
     // Sofort einziehen, nach Verlassen einer Wand sanft zurückfahren.
     dist = Math.min(dist, THREE.MathUtils.damp(this.camDist,dist,9,dt));
     this.camDist = dist;
-    // Beim Zielen rückt die Kamera an die Schulter, im Zielfernrohr sitzt sie im Drehpunkt.
-    // Sie bleibt immer auf der Schusslinie, die Bildmitte ist also genau dort, wo der Schuss hingeht.
-    if (this.scopeT > 0) dist = THREE.MathUtils.lerp(dist, Math.min(dist, this.aimCam), this.scopeT);
+    // Beim Zielen wechselt die Kamera in die Ich-Perspektive (Drehpunkt der Schusslinie):
+    // die Bildmitte ist genau dort, wo der Schuss hingeht.
+    if (this.scopeT > 0) dist = THREE.MathUtils.lerp(dist, 0, THREE.MathUtils.smoothstep(this.scopeT, 0, 0.75));
     this.viewDist = dist;
     this.camera.position.set(piv.x - dir.x * dist, piv.y - dir.y * dist, piv.z - dir.z * dist);
     this.camera.rotation.set(pitch, yaw, 0, 'YXZ');
@@ -1181,6 +1187,7 @@ export class Game {
       this.camera.fov = fov;
       this.camera.updateProjectionMatrix();
     }
+    this.updateViewModel(dt, fov);
     // Umsehen im Zielfernrohr so verlangsamen, dass es sich gleich schnell anfühlt wie ohne
     this.input.lookScale = Math.min(1, fov / 70);
     // In der Lichtebene auf ganze Schattenpixel einrasten. Das stabilisiert
@@ -1204,7 +1211,6 @@ export class Game {
     const want = canScope && this.input.aiming && !this.local.sprinting && !this.local.sliding;
     if (want) {
       this.scopeZoom = W.aim.zoom;
-      this.aimCam = W.aim.cam;
       if (this.sightShown !== W.id) {
         // Visier wechseln (z. B. nach Waffenwechsel): Klassen für das passende Overlay setzen
         this.sightShown = W.id;
@@ -1236,6 +1242,38 @@ export class Game {
       this.scopeHinted = true;
       this.hud.toast(this.input.touchMode ? 'Zielen: Knopf „Zielen“ antippen (weniger Streuung)' : `Zielen: ${this.input.binds.label('aim')} gedrückt halten (weniger Streuung)`);
     }
+  }
+
+  // Waffe in der Ich-Sicht: hebt sich beim Zielen aus der Hüfte vor das Auge, Visierlinie in der Bildmitte.
+  // Beim Zielfernrohr verschwindet sie hinter dem Glas, sobald das Fernrohr ganz vor dem Auge ist.
+  updateViewModel(dt, fov) {
+    const held = this.myAlive && !this.ended ? this.me?.sl[this.activeSlot] : null;
+    const id = held ? WEAPON_IDS[held[0]] : null;
+    const show = !!(id && this.scopeT > 0 && this.viewDist < 1.0 && weaponStats(id, held[2]).aim);
+    this.vmKick = Math.max(0, this.vmKick - dt * 9);
+    if (!show) {
+      if (this.viewModel) this.viewModel.group.visible = false;
+      return;
+    }
+    const key = `${id}:${held[2] || 0}`;
+    if (this.viewModel?.key !== key) {
+      if (this.viewModel) this.camera.remove(this.viewModel.group);
+      this.viewModel = { key, ...createViewModel(id, held[2] || 0) };
+      this.camera.add(this.viewModel.group);
+    }
+    const vm = this.viewModel;
+    vm.group.visible = !(vm.sight === 'scope' && this.scopeShown > 0.85);
+    // Gleich groß auf dem Bildschirm, egal wie stark gezoomt wird: Waffe mit dem Zoom um die Kamera skalieren
+    const k = Math.tan(THREE.MathUtils.degToRad(35)) / Math.tan(THREE.MathUtils.degToRad(fov / 2));
+    const e = THREE.MathUtils.smoothstep(this.scopeT, 0.25, 1);
+    const back = vm.rear + 0.3;
+    vm.group.position.set(
+      THREE.MathUtils.lerp(0.2, 0, e),
+      THREE.MathUtils.lerp(-0.2, 0, e) - vm.line,
+      -back - THREE.MathUtils.lerp(0.12, 0, e) + this.vmKick * 0.04,
+    ).multiplyScalar(k);
+    vm.group.scale.setScalar(k); // Lage und Größe gemeinsam skalieren: die Visierlinie bleibt in der Bildmitte
+    vm.group.rotation.set(this.vmKick * 0.05 + (1 - e) * 0.1, (1 - e) * 0.18, (1 - e) * -0.12);
   }
 
   updateWorldFx(dt) {

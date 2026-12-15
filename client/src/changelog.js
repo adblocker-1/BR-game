@@ -6,6 +6,15 @@
 
 export const CHANGELOG = [
   {
+    version: '1.9.1',
+    date: '2026-12-15',
+    title: 'Zielen in der Ich-Perspektive',
+    changes: [
+      { type: 'besser', text: 'Beim Zielen wechselt die Sicht in die Ich-Perspektive: Du hebst die Waffe vors Auge und schaust über Kimme und Korn, durch Rotpunkt oder Leuchtkreis.' },
+      { type: 'besser', text: 'Die Waffe bleibt beim Zoomen gleich groß im Bild und federt beim Schießen zurück, Schüsse kommen aus ihrer Mündung.' },
+    ],
+  },
+  {
     version: '1.9.0',
     date: '2026-12-15',
     title: 'Zielen mit allen Waffen',

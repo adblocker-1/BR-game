@@ -6,8 +6,8 @@
 //   bloom:   Streuungszuwachs je Schuss, bloomDecay: Abbau pro Sekunde (exponentiell), bloomMax: Obergrenze
 //   pierce:  Anteil des Schadens, der am Schild vorbei direkt auf die Lebenspunkte geht
 //   minR:    niedrigste Seltenheit, in der die Waffe vorkommt; tier: Grundstärke (für Bots und Beuteverteilung)
-//   aim:     Zielen (Rechtsklick): zoom = Vergrößerung, spread = Faktor auf die Streuung beim Zielen,
-//            cam = Kameraabstand beim Zielen (0 = durchs Fernrohr), sight = Visier im Client
+//   aim:     Zielen (Rechtsklick, Ich-Perspektive): zoom = Vergrößerung, spread = Faktor auf die Streuung
+//            beim Zielen, sight = Visier im Client
 //            (iron = Kimme und Korn, red = Rotpunkt, holo = Leuchtkreis, scope = Zielfernrohr)
 export const BASE_WEAPONS = {
   blade: {
@@ -18,54 +18,54 @@ export const BASE_WEAPONS = {
     id: 'pistol', name: 'Kirschpistole', type: 'gun', tier: 1, minR: 0, maxR: 2,
     dmg: [19, 21, 23, 25], cooldown: 0.28, spread: 0.008, range: 100, pellets: 1, ammoPickup: 42, headshot: 1.75,
     falloff: [40, 100, 0.75],
-    aim: { zoom: 1.25, spread: 0.6, cam: 1.8, sight: 'iron' },
+    aim: { zoom: 1.25, spread: 0.6, sight: 'iron' },
   },
   revolver: {
     id: 'revolver', name: 'Donnerrevolver', type: 'gun', tier: 2, minR: 0, maxR: 3,
     dmg: [38, 42, 46, 51], cooldown: 0.62, spread: 0.004, range: 110, pellets: 1, ammoPickup: 24, headshot: 2,
     falloff: [35, 110, 0.7],
-    aim: { zoom: 1.4, spread: 0.5, cam: 1.8, sight: 'iron' },
+    aim: { zoom: 1.4, spread: 0.5, sight: 'iron' },
   },
   smg: {
     id: 'smg', name: 'Wirbel-MP', type: 'gun', tier: 2, minR: 0, maxR: 3,
     dmg: [10, 11, 12, 13], cooldown: 0.085, spread: 0.032, range: 55, pellets: 1, ammoPickup: 90, headshot: 1.5,
     falloff: [12, 45, 0.5], bloom: 0.003, bloomDecay: 4, bloomMax: 0.015,
-    aim: { zoom: 1.25, spread: 0.65, cam: 1.8, sight: 'red' },
+    aim: { zoom: 1.25, spread: 0.65, sight: 'red' },
   },
   shotgun: {
     id: 'shotgun', name: 'Taifun-Schrotflinte', type: 'gun', tier: 2, minR: 0, maxR: 3,
     dmg: [13, 14, 15, 16], cooldown: 0.9, spread: 0.075, range: 28, pellets: 8, ammoPickup: 20, headshot: 1.25,
     falloff: [6, 24, 0.35],
-    aim: { zoom: 1.15, spread: 0.75, cam: 1.9, sight: 'iron' },
+    aim: { zoom: 1.15, spread: 0.75, sight: 'iron' },
   },
   autoshotgun: {
     id: 'autoshotgun', name: 'Sturmflinte', type: 'gun', tier: 2, minR: 1, maxR: 3,
     dmg: [8, 9, 10, 11], cooldown: 0.42, spread: 0.06, range: 22, pellets: 6, ammoPickup: 30, headshot: 1.25,
     falloff: [5, 20, 0.35],
-    aim: { zoom: 1.15, spread: 0.75, cam: 1.9, sight: 'red' },
+    aim: { zoom: 1.15, spread: 0.75, sight: 'red' },
   },
   rifle: {
     id: 'rifle', name: 'Himmelsgewehr', type: 'gun', tier: 3, minR: 0, maxR: 3,
     dmg: [16, 17, 18, 20], cooldown: 0.16, spread: 0.01, range: 130, pellets: 1, ammoPickup: 75, headshot: 1.5,
     falloff: [60, 130, 0.7], bloom: 0.005, bloomDecay: 3.5, bloomMax: 0.022,
-    aim: { zoom: 1.6, spread: 0.5, cam: 1.7, sight: 'holo' },
+    aim: { zoom: 1.6, spread: 0.5, sight: 'holo' },
   },
   lmg: {
     id: 'lmg', name: 'Gewitter-MG', type: 'gun', tier: 3, minR: 1, maxR: 3,
     dmg: [12, 13, 14, 15], cooldown: 0.12, spread: 0.026, range: 80, pellets: 1, ammoPickup: 120, headshot: 1.4,
     falloff: [25, 80, 0.55], bloom: 0.004, bloomDecay: 2, bloomMax: 0.03,
-    aim: { zoom: 1.5, spread: 0.6, cam: 1.7, sight: 'holo' },
+    aim: { zoom: 1.5, spread: 0.6, sight: 'holo' },
   },
   dmr: {
     id: 'dmr', name: 'Falkenauge', type: 'gun', tier: 3, minR: 1, maxR: 3,
     dmg: [33, 36, 40, 44], cooldown: 0.42, spread: 0.003, range: 150, pellets: 1, ammoPickup: 30, headshot: 1.8,
     falloff: [60, 150, 0.6],
-    aim: { zoom: 2.5, spread: 0.35, cam: 0, sight: 'scope' },
+    aim: { zoom: 2.5, spread: 0.35, sight: 'scope' },
   },
   sniper: {
     id: 'sniper', name: 'Mondlicht-Präzisionsgewehr', type: 'gun', tier: 4, minR: 1, maxR: 3,
     dmg: [72, 80, 88, 95], cooldown: 1.4, spread: 0.02, range: 260, pellets: 1, ammoPickup: 12, headshot: 2,
-    aim: { zoom: 4, spread: 0, cam: 0, sight: 'scope' }, // aus der Hüfte ungenau, im Zielfernrohr exakt
+    aim: { zoom: 4, spread: 0, sight: 'scope' }, // aus der Hüfte ungenau, im Zielfernrohr exakt
   },
 };
 
