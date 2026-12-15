@@ -18,8 +18,10 @@ export const SNAP_DISTANCE = 5; // größere Korrekturen (Teleport, Respawn) sof
 export const SMOOTH_RATE = 12; // Abbau des Korrekturversatzes pro Sekunde (exponentiell)
 
 export class Predictor {
-  constructor(world) {
+  // stats: Attribute der eigenen Figur (Tempo, Sprung, Klettern, Gleiten), wie auf dem Server
+  constructor(world, stats = null) {
     this.world = world;
+    this.stats = stats;
     this.reset();
   }
 
@@ -55,7 +57,7 @@ export class Predictor {
   // Rückgabe: true, wenn das der erste Zustand war.
   reconcile(me, replay = true) {
     if (!this.state) {
-      this.state = { x: me.x, y: me.y, z: me.z, vx: me.vx, vz: me.vz, vy: me.vy, onGround: !!me.g, gliding: !!me.gl };
+      this.state = { x: me.x, y: me.y, z: me.z, vx: me.vx, vz: me.vz, vy: me.vy, onGround: !!me.g, gliding: !!me.gl, stats: this.stats };
       applyStance(this.state, me);
       this.pending = this.pending.filter((p) => p.s > me.s);
       this.savePrev();

@@ -18,6 +18,7 @@ export const ACTIONS = [
   { id: 'slot1', label: 'Nahkampf (Feld 1)', keys: ['Digit1', ''] },
   { id: 'slot2', label: 'Waffe 2', keys: ['Digit2', ''] },
   { id: 'slot3', label: 'Waffe 3', keys: ['Digit3', ''] },
+  { id: 'slot4', label: 'Waffe 4 (nur Yuna)', keys: ['Digit4', ''] },
   { id: 'scores', label: 'Teilnehmerübersicht', keys: ['Tab', ''] },
   { id: 'mute', label: 'Ton an/aus', keys: ['KeyM', ''] },
 ];
@@ -65,12 +66,11 @@ export class Keybinds {
           const v = saved[a.id];
           if (Array.isArray(v)) this.map[a.id] = [0, 1].map((i) => (typeof v[i] === 'string' && !RESERVED.has(v[i]) ? v[i] : ''));
         }
-      }
-      // Neue Aktionen (z. B. nach einem Update) bekommen ihre Standardtaste nur, wenn sie noch frei ist
-      if (saved && typeof saved === 'object') {
-        const used = new Set(ACTIONS.filter((a) => Array.isArray(saved[a.id])).flatMap((a) => this.map[a.id]));
+        // Neue Aktion (nach dem Speichern dazugekommen): Standardtaste nur nehmen, wenn sie noch frei ist
         for (const a of ACTIONS) {
-          if (!Array.isArray(saved[a.id])) this.map[a.id] = this.map[a.id].map((c) => (used.has(c) ? '' : c));
+          if (Array.isArray(saved[a.id])) continue;
+          const used = new Set(ACTIONS.filter((o) => o !== a).flatMap((o) => this.map[o.id]));
+          this.map[a.id] = this.map[a.id].map((c) => (c && used.has(c) ? '' : c));
         }
       }
     } catch { /* kaputter Eintrag: Standard verwenden */ }

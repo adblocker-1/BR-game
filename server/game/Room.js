@@ -1,10 +1,10 @@
 // Ein Raum = eine Partie. Der Raum simuliert serverseitig maßgeblich:
 // Bewegung, Treffer, Lebenspunkte, Beute, Zone, Ausscheiden und Sieg.
 import {
-  TICK_DT, SNAPSHOT_EVERY_TICKS, KEY, FLAG, MAX_HP, MAX_ARMOR, PLAYER_HEIGHT,
+  TICK_DT, SNAPSHOT_EVERY_TICKS, KEY, FLAG, MAX_ARMOR, PLAYER_HEIGHT,
   PICKUP_RANGE, HEADSHOT_HEIGHT, MEDKIT_HEAL, ARMOR_PICKUP,
 } from '../../shared/constants.js';
-import { CHARACTER_IDS, BOT_NAMES } from '../../shared/characters.js';
+import { CHARACTER_IDS, BOT_NAMES, characterStats } from '../../shared/characters.js';
 import { WEAPON_IDS, weaponIndex, weaponStats, clampRarity, BASE_WEAPONS, damageAtDistance, addBloom, decayBloom, spreadFactor } from '../../shared/weapons.js';
 import { mulberry32, pick, pickWeighted, randRange } from '../../shared/rng.js';
 import {
@@ -108,11 +108,12 @@ export class Room {
 
   createPlayer({ name, character, isBot, socketId }) {
     const id = this.nextId++;
+    const stats = characterStats(character);
     const p = {
       id, name, character, isBot, socketId: socketId || null, connected: !isBot,
       x: 0, y: 0, z: 0, vx: 0, vz: 0, vy: 0, onGround: false, gliding: false, moving: false, sprinting: false,
-      yaw: 0, pitch: 0, hp: MAX_HP, armor: 0, alive: true,
-      slots: [{ w: 'blade', r: 0, ammo: 0 }, null, null], active: 0, cooldown: 0, bloom: 0,
+      yaw: 0, pitch: 0, hp: stats.hp, maxHp: stats.hp, armor: 0, alive: true, stats,
+      slots: emptySlots(stats), active: 0, cooldown: 0, bloom: 0,
       queue: [], tokens: 3, lastSeq: -1, lastQueuedSeq: -1, lastInputAt: 0, prevKeys: 0,
       kills: 0, damage: 0, place: 0, killedBy: null, zoneAcc: 0, brain: null,
       hist: [], viewT: null,
@@ -447,7 +448,7 @@ export class Room {
       this.ride(p, inp);
       return;
     }
-    if (inp.w >= 0 && inp.w <= 2 && p.slots[inp.w] && inp.w !== p.active) {
+    if (inp.w >= 0 && inp.w < p.slots.length && p.slots[inp.w] && inp.w !== p.active) {
       p.active = inp.w;
       p.bloom = 0;
     }
@@ -510,7 +511,7 @@ export class Room {
     p.cooldown = W.cooldown;
     const piv = aimPivot(p, p.yaw);
     const base = aimDirection(p.yaw, p.pitch);
-    const s = W.spread * spreadFactor(p) + (p.bloom || 0);
+    const s = W.spread * p.stats.spread * spreadFactor(p) + (p.bloom || 0);
     p.bloom = addBloom(W, p.bloom || 0);
     for (let i = 0; i < W.pellets; i++) {
       let dx = base.x + (this.rand() - 0.5) * 2 * s;
@@ -596,7 +597,9 @@ export class Room {
     if (victim) {
       // Kopftreffer: oberer Teil der Figur (geduckt entsprechend tiefer)
       const head = ey - victimY >= HEADSHOT_HEIGHT * victimHeight / PLAYER_HEIGHT;
-      this.applyDamage(victim, damageAtDistance(W, best) * (head ? W.headshot : 1), p, W.id, head);
+      // Kopftreffer-Attribut verstärkt nur den Bonus über 1 hinaus
+      const hs = head ? 1 + (W.headshot - 1) * p.stats.headshot : 1;
+      this.applyDamage(victim, damageAtDistance(W, best) * hs, p, W.id, head);
     }
   }
 
@@ -623,7 +626,7 @@ export class Room {
         best = q;
       }
     }
-    if (best) this.applyDamage(best, W.damage, p, W.id, false, W.pierce || 0);
+    if (best) this.applyDamage(best, W.damage * p.stats.blade, p, W.id, false, W.pierce || 0);
   }
 
   applyDamage(v, rawAmount, attacker, weaponId, head, pierce = 0) {
@@ -664,7 +667,7 @@ export class Room {
       this.addLoot({ t: 'weapon', w: slot.w, r: slot.r, a: Math.max(slot.ammo, Math.ceil(BASE_WEAPONS[slot.w].ammoPickup / 3)), x: v.x + Math.cos(a) * 1.2, z: v.z + Math.sin(a) * 1.2 });
     }
     if (this.rand() < 0.5) this.addLoot({ t: 'medkit', x: v.x, z: v.z });
-    v.slots = [{ w: 'blade', r: 0, ammo: 0 }, null, null];
+    v.slots = emptySlots(v.stats);
     v.active = 0;
 
     const feed = {
@@ -704,7 +707,7 @@ export class Room {
             if (it.r > same.r) same.r = it.r;
             this.removeLoot(it.id);
           } else {
-            const empty = p.slots[1] ? (p.slots[2] ? -1 : 2) : 1;
+            const empty = p.slots.indexOf(null, 1);
             if (empty > 0) {
               p.slots[empty] = { w: it.w, r: it.r, ammo: it.a };
               if (p.active === 0) p.active = empty;
@@ -721,8 +724,8 @@ export class Room {
           }
           if (any) this.removeLoot(it.id);
         } else if (it.t === 'medkit') {
-          if (p.hp < MAX_HP) {
-            p.hp = Math.min(MAX_HP, p.hp + MEDKIT_HEAL);
+          if (p.hp < p.maxHp) {
+            p.hp = Math.min(p.maxHp, p.hp + MEDKIT_HEAL);
             this.removeLoot(it.id);
           }
         } else if (it.t === 'armor') {
@@ -758,7 +761,8 @@ export class Room {
       this.removeLoot(best.id);
       return;
     }
-    let target = !p.slots[1] ? 1 : !p.slots[2] ? 2 : p.active >= 1 ? p.active : 1;
+    const free = p.slots.indexOf(null, 1);
+    const target = free > 0 ? free : p.active >= 1 ? p.active : 1;
     const old = p.slots[target];
     p.slots[target] = { w: best.w, r: best.r, ammo: best.a };
     p.active = target;
@@ -912,6 +916,11 @@ export class Room {
     this.lootAdded = [];
     this.lootRemoved = [];
   }
+}
+
+// Feld 0: Energieklinge, danach so viele Waffenplätze, wie die Figur tragen kann
+function emptySlots(stats) {
+  return [{ w: 'blade', r: 0, ammo: 0 }, ...Array(stats.slots).fill(null)];
 }
 
 export function serializeLoot(it) {

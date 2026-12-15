@@ -6,12 +6,23 @@
 
 export const CHANGELOG = [
   {
-    version: '1.2.0',
+    version: '1.3.0',
     date: '2026-12-15',
     title: 'Zielfernrohr für das Präzisionsgewehr',
     changes: [
       { type: 'neu', text: 'Das Mondlicht-Präzisionsgewehr hat ein Zielfernrohr mit vierfacher Vergrößerung: am PC Rechtsklick gedrückt halten (in der Tastenbelegung änderbar).' },
       { type: 'neu', text: 'Handy: Mit der Sniper in der Hand erscheint ein Knopf „Zielen“, Antippen schaltet das Zielfernrohr an und aus.' },
+    ],
+  },
+  {
+    version: '1.2.0',
+    date: '2026-12-15',
+    title: 'Jede Figur spielt sich anders',
+    changes: [
+      { type: 'neu', text: 'Figuren haben eigene Stärken und Schwächen, zu sehen in der Figurenwahl.' },
+      { type: 'neu', text: 'Kaito läuft schneller, Takeshi hält mehr aus, Aiko klettert, springt und gleitet besser.' },
+      { type: 'neu', text: 'Ren trifft hart mit der Klinge, Hikari schießt präziser, Yuna trägt eine dritte Waffe (Taste 4).' },
+      { type: 'besser', text: 'Auch die KI-Gegner spielen mit den Werten ihrer Figur.' },
     ],
   },
   {

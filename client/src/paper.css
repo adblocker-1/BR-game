@@ -185,6 +185,9 @@ body.paper .roster::before {
 body.paper #char-desc { text-shadow: none; }
 body.paper #char-desc h2 { font-family: var(--serif); color: var(--ink); text-transform: none; letter-spacing: -.01em; }
 body.paper #char-desc span { font-family: var(--type); color: var(--ink-2); }
+body.paper #char-desc .char-traits { font-family: var(--type); color: var(--ink); font-weight: 600; }
+body.paper #char-desc .char-traits i { background: none; border: 1.5px solid #2f7a4f; color: #2f7a4f; font-weight: 800; }
+body.paper #char-desc .char-traits .con i { border-color: var(--stamp); color: var(--stamp); }
 body.paper #menu .char-card {
   border: 0; border-radius: 1px; overflow: visible; background: #fffdf6;
   padding: 5px 5px 20px; box-shadow: 1px 2px 0 #2a211840, 0 4px 10px #1a100622;
