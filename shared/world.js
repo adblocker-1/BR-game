@@ -11,6 +11,7 @@ import {
   WALK_SPEED, SPRINT_SPEED, AIR_ACCELERATION, JUMP_SPEED, CLIMB_SPEED, GRAVITY, GLIDE_FALL_SPEED, GLIDE_SPEED,
   EYE_HEIGHT, SHOULDER_OFFSET, CROUCH_HEIGHT, CROUCH_EYE_HEIGHT, CROUCH_SPEED, SLIDE_MIN_SPEED,
   SLIDE_BOOST_SPEED, SLIDE_FRICTION, SLIDE_SLOPE_GRAVITY, SLIDE_END_SPEED, SLIDE_MAX_TIME, SLIDE_COOLDOWN, SLIDE_STEER,
+  AIR_JUMPS, AIR_JUMP_SPEED, FALL_SAFE_HEIGHT, FALL_DAMAGE_PER_M,
 } from './constants.js';
 
 const CELL = 16;
@@ -704,12 +705,18 @@ export function groundHeight(world, x, z, y) {
 }
 
 /**
- * Ein Bewegungsschritt. s = { x, y, z, vx, vy, vz, onGround, gliding, crouchHeld, crouching, sliding, slideT, slideCd }.
+ * Ein Bewegungsschritt. s = { x, y, z, vx, vy, vz, onGround, gliding, crouchHeld, crouching, sliding, slideT, slideCd,
+ *   jumpHeld, airJumps, fallTop, fallDrop }.
  * Wird identisch auf Server (maßgeblich) und Client (Vorhersage) ausgeführt.
  *
  * Ducken (KEY.CROUCH halten): langsamer, niedriger (Deckung hinter halbhohen Hindernissen), ruhiger zielen.
  * Slide: Ducken im Sprint startet eine Rutschpartie mit Schwung, die abbremst, bergab länger trägt und
  * sich leicht lenken lässt. Springen aus dem Slide behält den Schwung.
+ *
+ * Doppelsprung: in der Luft (nicht im Gleitflug) springt ein neuer Tastendruck noch einmal (AIR_JUMPS),
+ * die Richtung lässt sich dabei neu wählen. Boden und Klettern geben den Sprung zurück.
+ * Fallschaden: s.fallTop merkt sich den höchsten Punkt in der Luft; bei der Landung steht die Fallhöhe
+ * in s.fallDrop (nur in diesem Schritt > 0). Den Schaden rechnet der Server aus (fallDamage).
  */
 export function stepPlayer(world, s, keys, yaw, dt) {
   let f = 0;
@@ -723,6 +730,12 @@ export function stepPlayer(world, s, keys, yaw, dt) {
   let mx = -sin * f + cos * r;
   let mz = -cos * f - sin * r;
   const len = Math.hypot(mx, mz);
+
+  // Sprungtaste: der Doppelsprung braucht einen neuen Tastendruck (gehalten springt man nur am Boden erneut)
+  const jumpKey = (keys & KEY.JUMP) !== 0;
+  const jumpEdge = jumpKey && !s.jumpHeld;
+  s.jumpHeld = jumpKey;
+  s.fallDrop = 0;
 
   // Ducken und Slide-Beginn (nur am Boden; ein neuer Slide braucht einen neuen Tastendruck)
   const crouchKey = (keys & KEY.CROUCH) !== 0 && !s.gliding;
@@ -794,6 +807,15 @@ export function stepPlayer(world, s, keys, yaw, dt) {
       s.onGround = false;
       if (s.sliding) endSlide(s);
       s.crouching = false;
+    } else if (jumpEdge && !s.onGround && (s.airJumps ?? 0) < AIR_JUMPS) {
+      // Doppelsprung: neuer Schub nach oben, Richtung folgt der Eingabe (Tempo bleibt erhalten)
+      s.airJumps = (s.airJumps ?? 0) + 1;
+      s.vy = AIR_JUMP_SPEED * (st ? st.jump : 1);
+      if (len > 0) {
+        const h = Math.max(Math.hypot(s.vx, s.vz), WALK_SPEED * run);
+        s.vx = (mx / speed) * h;
+        s.vz = (mz / speed) * h;
+      }
     }
     s.vy = Math.max(s.vy - GRAVITY * dt, -45);
   }
@@ -833,6 +855,8 @@ export function stepPlayer(world, s, keys, yaw, dt) {
   if (wall && (s.climbing || facing)) {
     s.climbing = true;
     s.onGround = false;
+    s.airJumps = 0; // an der Wand gibt es den Doppelsprung zurück
+    s.fallTop = null; // Fallhöhe zählt ab dem Loslassen
     if (s.vy < climbSpeed) s.vy = climbSpeed;
     // an der Wand halten (kein Wegdriften), Vorwärtsdruck bleibt für das Übersteigen
     s.vx = -sin * f * 2;
@@ -858,18 +882,32 @@ export function stepPlayer(world, s, keys, yaw, dt) {
     }
     s.y = g;
     if (s.vy < 0) s.vy = 0;
+    // Fallhöhe der Landung (im Gleitflug immer sicher)
+    if (!s.gliding && s.fallTop != null) s.fallDrop = Math.max(0, s.fallTop - g);
+    s.fallTop = null;
+    s.airJumps = 0;
     s.onGround = true;
     s.gliding = false;
   } else if (s.onGround && s.vy <= 0 && s.y - g < 0.45) {
     s.y = g;
     s.vy = 0;
+    s.fallTop = null;
+    s.airJumps = 0;
   } else {
+    // In der Luft: höchsten Punkt merken (Gleiten und Klettern zählen nicht als Fall)
+    s.fallTop = s.gliding || s.climbing ? null : Math.max(s.fallTop ?? prevY, s.y);
     s.onGround = false;
     // Über eine Kante gerutscht: in der Luft endet der Slide, die Figur richtet sich auf
     if (s.sliding) endSlide(s);
     s.crouching = false;
   }
   return s;
+}
+
+// Schaden einer Landung aus `drop` Metern Höhe. Bessere Springer (stats.jump) fangen sich etwas höher ab.
+export function fallDamage(drop, stats = null) {
+  const safe = FALL_SAFE_HEIGHT * (stats ? stats.jump : 1);
+  return drop > safe ? Math.round((drop - safe) * FALL_DAMAGE_PER_M) : 0;
 }
 
 // Rutschen: lenken (begrenzt), Hangabtrieb und Reibung

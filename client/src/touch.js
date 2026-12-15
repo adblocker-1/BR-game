@@ -149,6 +149,7 @@ export class TouchControls {
     if (name === 'crouch') this.crouchAsSink = this.context.gliding;
     // Kurzes Antippen zwischen zwei Eingabepaketen soll trotzdem schießen
     if (name === 'fire' || name === 'fire2') this.fireLatch = true;
+    if (name === 'jump') this.jumpLatch = true; // kurzer Tipp zählt (Doppelsprung)
     // Mit der Feuertaste lässt sich gleichzeitig zielen
     if (name === 'fire' && this.fireLookId === null) {
       this.fireLookId = e.pointerId;
@@ -201,6 +202,7 @@ export class TouchControls {
     this.vec.x = this.vec.y = 0;
     this.held.clear();
     this.fireLatch = false;
+    this.jumpLatch = false;
     this.last.clear();
     this.joy.classList.remove('on', 'sprint');
     this.knob.style.transform = '';
@@ -233,7 +235,8 @@ export class TouchControls {
     const h = this.held;
     if (h.has('fire') || h.has('fire2') || this.fireLatch) bits |= KEY.FIRE;
     this.fireLatch = false;
-    if (h.has('jump')) bits |= KEY.JUMP;
+    if (h.has('jump') || this.jumpLatch) bits |= KEY.JUMP;
+    this.jumpLatch = false;
     // Im Gleitflug wird die Ducken-Taste zu „Sinken“ (wie Shift)
     if (h.has('crouch')) bits |= this.crouchAsSink ? KEY.SPRINT : KEY.CROUCH;
     return bits;

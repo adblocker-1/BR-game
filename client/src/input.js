@@ -16,6 +16,7 @@ export class Input {
     this.sensitivity = Number(localStorage.getItem('kumo.sens')) || 1;
     this.useLatch = false;
     this.fireLatch = false; // kurzer Klick zwischen zwei Eingabepaketen soll trotzdem schießen
+    this.jumpLatch = false; // ebenso ein kurzer Sprungtipp (wichtig für den Doppelsprung)
     this.slotRequest = -1;
     this.wheel = 0;
     this.aimToggle = false; // Zielfernrohr per Touch-Knopf (an/aus statt halten)
@@ -87,6 +88,7 @@ export class Input {
     this.keys.clear();
     this.useLatch = false;
     this.fireLatch = false;
+    this.jumpLatch = false;
     this.aimToggle = false;
     this.slotRequest = -1;
     this.wheel = 0;
@@ -172,6 +174,7 @@ export class Input {
       if (action === 'scores' && !repeat) this.emit('tab', true);
       if (action === 'use' && !repeat) this.useLatch = true;
       if (action === 'fire' && !repeat) this.fireLatch = true;
+      if (action === 'jump' && !repeat) this.jumpLatch = true;
       if (action === 'slot1') this.slotRequest = 0;
       if (action === 'slot2') this.slotRequest = 1;
       if (action === 'slot3') this.slotRequest = 2;
@@ -189,6 +192,7 @@ export class Input {
     if (!this.locked) {
       this.useLatch = false;
       this.fireLatch = false;
+      this.jumpLatch = false;
       return 0;
     }
     const k = this.keys;
@@ -198,7 +202,8 @@ export class Input {
     if (b.held('back', k)) bits |= KEY.BACK;
     if (b.held('left', k)) bits |= KEY.LEFT;
     if (b.held('right', k)) bits |= KEY.RIGHT;
-    if (b.held('jump', k)) bits |= KEY.JUMP;
+    if (b.held('jump', k) || this.jumpLatch) bits |= KEY.JUMP;
+    this.jumpLatch = false;
     if (b.held('sprint', k)) bits |= KEY.SPRINT;
     if (b.held('crouch', k)) bits |= KEY.CROUCH; // Ducken (im Sprint: Slide)
     if (b.held('fire', k) || this.fireLatch) bits |= KEY.FIRE;

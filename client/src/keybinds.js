@@ -9,7 +9,7 @@ export const ACTIONS = [
   { id: 'back', label: 'Rückwärts', keys: ['KeyS', 'ArrowDown'] },
   { id: 'left', label: 'Links', keys: ['KeyA', 'ArrowLeft'] },
   { id: 'right', label: 'Rechts', keys: ['KeyD', 'ArrowRight'] },
-  { id: 'jump', label: 'Springen / Abspringen', keys: ['Space', ''] },
+  { id: 'jump', label: 'Springen / Doppelsprung / Abspringen', keys: ['Space', ''] },
   { id: 'sprint', label: 'Sprinten / Sinken', keys: ['ShiftLeft', ''] },
   { id: 'crouch', label: 'Ducken / Slide', keys: ['KeyC', ''] },
   { id: 'fire', label: 'Angreifen / Schießen', keys: ['Mouse0', ''] },

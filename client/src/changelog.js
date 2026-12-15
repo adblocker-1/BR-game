@@ -6,6 +6,17 @@
 
 export const CHANGELOG = [
   {
+    version: '1.5.0',
+    date: '2026-12-15',
+    title: 'Doppelsprung und Fallschaden',
+    changes: [
+      { type: 'neu', text: 'Doppelsprung: In der Luft noch einmal Springen drücken (Handy: Springen-Knopf erneut tippen). Dabei lässt sich auch die Richtung ändern.' },
+      { type: 'neu', text: 'Fallschaden: Wer tief fällt, verliert Lebenspunkte, ein Sturz aus großer Höhe ist tödlich. Der Schild schützt nicht.' },
+      { type: 'besser', text: 'Gleiten landet immer sicher, Klettern und der Sprung von der Wand setzen den Fall zurück. Aiko fängt sich dank besserer Sprungkraft etwas höher ab.' },
+      { type: 'besser', text: 'KI-Gegner nutzen den Doppelsprung, um auszuweichen und über Hindernisse zu kommen.' },
+    ],
+  },
+  {
     version: '1.4.0',
     date: '2026-12-15',
     title: 'Siegesbild und Zeitlupe',

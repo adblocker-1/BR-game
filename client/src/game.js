@@ -421,6 +421,10 @@ export class Game {
         this.trauma = Math.min(1, this.trauma + 0.25);
       }
       if (this.dragon && p) this.effects.impact(this.dragon.seatPosition(this.tmpV), '#ffffff', f.s === this.myId ? 10 : 3);
+    } else if (f.k === 'dj') {
+      // Doppelsprung anderer Figuren (der eigene wird sofort aus der Vorhersage gezeigt)
+      const p = this.players.get(f.s);
+      if (f.s !== this.myId && p && p.inView) this.airJumpPuff(p, this.camera.position.distanceTo(p.pos));
     } else if (f.k === 'm') {
       const p = this.players.get(f.s);
       if (p && f.s !== this.myId) {
@@ -450,6 +454,14 @@ export class Game {
         if (sp.z < 1) this.hud.damageNumber((sp.x * 0.5 + 0.5) * window.innerWidth, (-sp.y * 0.5 + 0.5) * window.innerHeight, f.d, !!f.hs);
       }
     }
+  }
+
+  // Luftstoß unter den Füßen beim Doppelsprung
+  airJumpPuff(p, distance = 0) {
+    if (distance > 60) return;
+    this.effects.dust(p.pos, 6, '#ffffff', 0.8);
+    this.effects.impact(this.tmpV.copy(p.pos).add(new THREE.Vector3(0, 0.2, 0)), '#dff3ff', 4);
+    this.sfx.airJump(Math.max(0.2, 1 - distance / 60));
   }
 
   onFeed(feed) {
@@ -699,6 +711,13 @@ export class Game {
         crouch = !!this.local.crouching;
         slide = !!this.local.sliding;
         climb = !!this.local.climbing;
+        // Doppelsprung sofort zeigen (nicht erst mit dem Serverecho)
+        const aj = this.local.airJumps || 0;
+        if (aj > (p.airJumpsSeen || 0)) {
+          this.airJumpPuff(p);
+          this.trauma = Math.min(1, this.trauma + 0.08);
+        }
+        p.airJumpsSeen = aj;
         const slot = this.me?.sl[this.activeSlot];
         p.weapon = slot ? slot[0] | ((slot[2] || 0) << 4) : 0;
         p.seen = true;

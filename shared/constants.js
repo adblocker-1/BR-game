@@ -2,7 +2,7 @@
 // Änderungen hier wirken auf Simulation (Server) und Vorhersage (Client) gleichermaßen.
 
 export const GAME_NAME = 'Kumo Royale';
-export const PROTOCOL_VERSION = 7; // 7: Figuren-Attribute (Lebenspunkte, Tempo, Waffenplätze)
+export const PROTOCOL_VERSION = 8; // 8: Doppelsprung und Fallschaden (Sprungzustand im Snapshot)
 
 // Simulation
 export const TICK_RATE = 30; // Server-Simulationsschritte pro Sekunde
@@ -31,6 +31,14 @@ export const WALK_SPEED = 6;
 export const SPRINT_SPEED = 9.5;
 export const AIR_ACCELERATION = 12; // m/s² während eines Sprungs
 export const JUMP_SPEED = 8;
+// Doppelsprung: in der Luft ein zweites Mal springen (neuer Tastendruck nötig).
+// Werte sind Startannahmen ohne Playtest.
+export const AIR_JUMPS = 1; // Sprünge in der Luft bis zur nächsten Landung (Klettern zählt wie Boden)
+export const AIR_JUMP_SPEED = 7.2; // m/s nach oben (Bodensprung: JUMP_SPEED), ergibt ca. 1,2 m extra
+// Fallschaden: gemessen an der Fallhöhe vom höchsten Punkt seit dem letzten Bodenkontakt.
+// Gleiten, Klettern und der Drachenflug setzen die Höhe zurück, Landungen im Gleitflug sind sicher.
+export const FALL_SAFE_HEIGHT = 8; // m ohne Schaden (Turmplattform + Doppelsprung bleibt knapp darunter)
+export const FALL_DAMAGE_PER_M = 4.5; // LP je Meter über der sicheren Höhe (≈ 30 m sind für 100 LP tödlich)
 // Klettern: gegen eine Gebäudewand oder einen Turm laufen (vorwärts gedrückt halten)
 export const CLIMB_SPEED = 3.4;
 export const GRAVITY = 22;

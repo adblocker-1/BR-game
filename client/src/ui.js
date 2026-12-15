@@ -16,7 +16,7 @@ function fmtTime(s) {
   return `${m}:${String(r).padStart(2, '0')}`;
 }
 
-const CAUSE_TEXT = { zone: 'die Zone', disconnect: 'Verbindungsabbruch', leave: 'Verlassen' };
+const CAUSE_TEXT = { zone: 'die Zone', fall: 'einen Sturz', disconnect: 'Verbindungsabbruch', leave: 'Verlassen' };
 
 // Winkel relativ zur Kamera. Bei akutem Schaden zählt der aktuelle Ring.
 export function zoneGuide(z, pos, yaw, outside) {
