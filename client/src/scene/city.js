@@ -333,13 +333,54 @@ function screenTexture() {
   return screenTex;
 }
 
+// Leuchtschilder und Automaten pulsieren leicht (einzelne flackern wie eine defekte Röhre),
+// Videowände wechseln alle paar Sekunden die Werbung. Jedes Schild trägt einen eigenen Zufallswert (aSeed).
 const basic = new Map();
+const glowTime = { value: 0 };
 function glowMaterial(kind) {
   if (!basic.has(kind)) {
     const map = kind === 'sign' ? signTexture() : screenTexture();
-    basic.set(kind, new THREE.MeshBasicMaterial({ map, toneMapped: false }));
+    const m = new THREE.MeshBasicMaterial({ map, toneMapped: false });
+    m.uniforms = { uTime: glowTime }; // wird mit den animierten Materialien der Welt fortgeschrieben
+    if (kind === 'screen') m.defines = { GLOW_SCREEN: '' };
+    m.onBeforeCompile = (shader) => {
+      shader.uniforms.uTime = glowTime;
+      shader.vertexShader = 'attribute float aSeed;\nvarying float vSeed;\n' + shader.vertexShader
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSeed = aSeed;');
+      shader.fragmentShader = 'uniform float uTime;\nvarying float vSeed;\n' + shader.fragmentShader
+        .replace('#include <map_fragment>', `
+          vec2 gUv = vMapUv;
+          #ifdef GLOW_SCREEN
+            float slot = floor(uTime / 7.0 + vSeed * 4.0);
+            gUv.x = mod(gUv.x + slot * 0.25, 1.0);
+            float since = fract(uTime / 7.0 + vSeed * 4.0) * 7.0;
+          #endif
+          diffuseColor *= texture2D(map, gUv);
+          #ifdef GLOW_SCREEN
+            diffuseColor.rgb *= 0.9 + 0.1 * sin(uTime * 2.0 + vSeed * 30.0);
+            diffuseColor.rgb += smoothstep(0.35, 0.0, since) * 0.5; // kurzes Aufblitzen beim Wechsel
+            diffuseColor.rgb += smoothstep(0.985, 1.0, sin(gUv.y * 2.5 - uTime * 1.4 + vSeed * 9.0)) * 0.2;
+          #else
+            float pulse = 0.86 + 0.14 * sin(uTime * (1.1 + vSeed * 2.2) + vSeed * 40.0);
+            float flick = vSeed > 0.88 ? step(0.22, fract(sin(floor(uTime * 9.0) * (vSeed * 91.7 + 1.3)) * 437.58)) : 1.0;
+            diffuseColor.rgb *= pulse * mix(0.45, 1.0, flick);
+          #endif
+        `);
+    };
+    m.customProgramCacheKey = () => `city-glow-${kind}`;
+    basic.set(kind, m);
   }
   return basic.get(kind);
+}
+
+// Für game.js -> animateWorld (uTime)
+export function cityGlowMaterials() {
+  return [...basic.values()];
+}
+
+function withSeed(geo, seed) {
+  geo.setAttribute('aSeed', new THREE.Float32BufferAttribute(new Float32Array(geo.attributes.position.count).fill(seed), 1));
+  return geo;
 }
 
 // UVs einer Box auf einen Ausschnitt der Textur (u0..u1) legen
@@ -409,7 +450,7 @@ function addBuilding(b, fine, d, { mat }) {
     const geo = atlasUv(new THREE.BoxGeometry(side < 2 ? 0.35 : 1.6, len, side < 2 ? 1.6 : 0.35), word / 8 + 0.004, (word + 1) / 8 - 0.004);
     const sx = side === 0 ? hx + 0.9 : side === 1 ? -hx - 0.9 : hx * 0.6;
     const sz = side === 2 ? hz + 0.9 : side === 3 ? -hz - 0.9 : hz * 0.6;
-    b.add(geo, mat(x + sx, y0 + shop + 1 + len / 2, z + sz), glowMaterial('sign'));
+    b.add(withSeed(geo, (Math.abs(Math.sin(x * 12.9898 + z * 78.233)) * 43758.5453) % 1), mat(x + sx, y0 + shop + 1 + len / 2, z + sz), glowMaterial('sign'));
   }
   // Große Videowand an der Kreuzung
   if (d.screen) {
@@ -422,7 +463,7 @@ function addBuilding(b, fine, d, { mat }) {
     const px = fx ? x + sgn * (hx + 0.3) : x;
     const pz = fx ? z : z + sgn * (hz + 0.3);
     const ry = fx ? (sgn > 0 ? Math.PI / 2 : -Math.PI / 2) : (sgn > 0 ? 0 : Math.PI);
-    b.add(geo, mat(px, top - sh / 2 - 2, pz, 0, ry, 0), glowMaterial('screen'));
+    b.add(withSeed(geo, (Math.abs(Math.sin(x * 4.1 + z * 7.7)) * 9187.31) % 1), mat(px, top - sh / 2 - 2, pz, 0, ry, 0), glowMaterial('screen'));
     b.add(new THREE.BoxGeometry(fx ? 0.2 : sw + 0.6, sh + 0.6, fx ? sw + 0.6 : 0.2), mat(px - (fx ? sgn * 0.2 : 0), top - sh / 2 - 2, pz - (fx ? 0 : sgn * 0.2)), '#22252b');
   }
 }
@@ -452,8 +493,8 @@ function addVending(b, fine, d, { mat }) {
   const f = d.facing; // 0: +x, 1: -x, 2: +z, 3: -z (zur Straße)
   const nx = f === 0 ? 1 : f === 1 ? -1 : 0, nz = f === 2 ? 1 : f === 3 ? -1 : 0;
   const along = nz !== 0;
-  fine.add(new THREE.BoxGeometry(along ? d.hx * 1.6 : 0.04, 0.9, along ? 0.04 : d.hz * 1.6),
-    mat(d.x + nx * (d.hx + 0.02), y + 1.25, d.z + nz * (d.hz + 0.02)), glowMaterial('screen'));
+  fine.add(withSeed(new THREE.BoxGeometry(along ? d.hx * 1.6 : 0.04, 0.9, along ? 0.04 : d.hz * 1.6), (Math.abs(Math.sin(d.x * 3.7 + d.z * 5.3)) * 7919.3) % 1),
+    mat(d.x + nx * (d.hx + 0.02), y + 1.25, d.z + nz * (d.hz + 0.02)), glowMaterial('vending'));
 }
 
 function addBarrier(b, fine, d, { mat }) {
