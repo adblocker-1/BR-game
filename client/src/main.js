@@ -48,6 +48,7 @@ const lobby = new LobbyView({
 async function play(mode, values) {
   if (phase === 'joining') return;
   sfx.ensure();
+  sfx.setMenuMusic(false); // Musik gibt es nur im Hauptmenü
   lastPlay = { mode, values };
   phase = 'joining';
   menu.setBusy(true);
@@ -60,6 +61,7 @@ async function play(mode, values) {
   if (!res.ok) {
     phase = 'menu';
     showScreen('menu');
+    sfx.setMenuMusic(true);
     menu.error(res.error || 'Beitritt fehlgeschlagen.');
     return;
   }
@@ -81,6 +83,7 @@ function backToMenu(message) {
   document.body.classList.remove('slowmo');
   $('lock-overlay').classList.add('hidden');
   showScreen('menu');
+  sfx.setMenuMusic(true);
   game.showMenuScene(menu.selected);
   menu.error(message || '');
   menu.loadLeaderboard();
@@ -287,8 +290,33 @@ $('btn-victory-results').addEventListener('click', () => {
   showScreen('results');
 });
 
+// Lautstärke in den Einstellungen (gespeichert im Browser)
+for (const key of ['master', 'sfx', 'music']) {
+  const el = $(`vol-${key}`);
+  const out = $(`vol-${key}-out`);
+  const show = () => {
+    out.textContent = `${el.value} %`;
+  };
+  el.value = String(Math.round(sfx.volume(key) * 100));
+  show();
+  el.addEventListener('input', () => {
+    sfx.setVolume(key, Number(el.value) / 100);
+    show();
+  });
+  // Beim Loslassen ein Probegeräusch, damit man die Effekt-Lautstärke hört
+  if (key !== 'music') el.addEventListener('change', () => sfx.pickup());
+}
+
+// Leiser Klick für Knöpfe und Karten außerhalb der Partie
+document.addEventListener('click', (e) => {
+  if (phase === 'playing') return;
+  if (e.target.closest('button, .char-card, .map-card, .team-card, summary')) sfx.ui();
+});
+
 menu.setConnection('', 'Verbinde mit Server …');
 showScreen('menu');
+// Menümusik startet, sobald der Browser Ton erlaubt (erste Berührung, Klick oder Taste)
+sfx.setMenuMusic(true);
 
 // Ladeanzeige ausblenden, sobald die Texturen da sind (oder nach Zeitlimit)
 preloadTextures((p) => {
@@ -298,4 +326,4 @@ preloadTextures((p) => {
 });
 
 // Für automatisierte Tests im Browser (z. B. Playwright) einsehbar
-window.__kumo = { game, net, input, get phase() { return phase; } };
+window.__kumo = { game, net, input, sfx, get phase() { return phase; } };
