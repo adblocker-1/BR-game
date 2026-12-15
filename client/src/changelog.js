@@ -6,6 +6,17 @@
 
 export const CHANGELOG = [
   {
+    version: '1.9.0',
+    date: '2026-12-15',
+    title: 'Zielen mit allen Waffen',
+    changes: [
+      { type: 'neu', text: 'Alle Schusswaffen lassen sich zielen (PC: Rechtsklick halten, Handy: Knopf „Zielen“). Beim Zielen streuen die Schüsse deutlich weniger.' },
+      { type: 'neu', text: 'Jede Waffe hat ihr eigenes Visier: Kimme und Korn bei Pistole, Revolver und Schrotflinte, Rotpunkt bei MP und Sturmflinte, Leuchtkreis bei Gewehr und MG, Zielfernrohr beim Falkenauge (2,5-fach).' },
+      { type: 'besser', text: 'Das Präzisionsgewehr trifft aus der Hüfte ungenau, im Zielfernrohr dafür exakt.' },
+      { type: 'besser', text: 'KI-Gegner zielen auf Distanz ebenfalls.' },
+    ],
+  },
+  {
     version: '1.8.0',
     date: '2026-12-15',
     title: 'Autos und Motorräder',

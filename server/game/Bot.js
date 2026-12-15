@@ -153,6 +153,8 @@ export class BotBrain {
 
     const inRange = dist <= (weapon.type === 'melee' ? weapon.range + 0.6 : weapon.range * 0.92);
     const aligned = Math.abs(dYaw) < (weapon.id === 'sniper' ? 0.05 : 0.16);
+    // Auf Distanz zielen wie ein Mensch (weniger Streuung, Präzisionsgewehr erst dann genau)
+    if (weapon.type === 'gun' && dist > 12) intent.keys |= KEY.AIM;
     if (!inRange || !aligned || this.seenFor < this.reaction) return;
     // In Salven schießen, dazwischen kurze Pausen (wirkt menschlicher, weniger tödlich)
     if (this.pause > 0) {

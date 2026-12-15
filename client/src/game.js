@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { createWorld, groundHeight, reachableLoot, aimPivot, aimDirection, raycastWorld } from '../../shared/world.js';
 import { TICK_DT, FLAG, WATER_LEVEL, PICKUP_RANGE, KEY, MAX_PITCH } from '../../shared/constants.js';
-import { WEAPON_IDS, RARITY_COLORS, weaponStats, weaponLabel, addBloom, decayBloom, spreadFactor } from '../../shared/weapons.js';
+import { WEAPON_IDS, RARITY_COLORS, weaponStats, weaponLabel, addBloom, decayBloom, spreadFactor, aimSpreadFactor } from '../../shared/weapons.js';
 import { dragonAt, dragonYaw } from '../../shared/dragon.js';
 import { DragonModel } from './scene/dragon.js';
 import { buildWorldMesh } from './scene/worldMesh.js';
@@ -296,7 +296,9 @@ export class Game {
     this.scopeState = { canScope: false, scoped: false };
     this.scopeT = 0; // 0 = Schulterkamera, 1 = ganz im Zielfernrohr
     this.scopeZoom = 1;
+    this.aimCam = CAM_DIST;
     this.scopeShown = -1;
+    this.sightShown = '';
     // Drachenflug zum Start (Route aus dem Server, Position aus der Partiezeit)
     this.dragonRoute = data.dragon || null;
     this.dragon = this.dragonRoute ? new DragonModel() : null;
@@ -1155,8 +1157,9 @@ export class Game {
     // Sofort einziehen, nach Verlassen einer Wand sanft zurückfahren.
     dist = Math.min(dist, THREE.MathUtils.damp(this.camDist,dist,9,dt));
     this.camDist = dist;
-    // Im Zielfernrohr sitzt die Kamera im Drehpunkt: die Mitte des Bildes ist genau die Schusslinie
-    dist *= 1 - this.scopeT;
+    // Beim Zielen rückt die Kamera an die Schulter, im Zielfernrohr sitzt sie im Drehpunkt.
+    // Sie bleibt immer auf der Schusslinie, die Bildmitte ist also genau dort, wo der Schuss hingeht.
+    if (this.scopeT > 0) dist = THREE.MathUtils.lerp(dist, Math.min(dist, this.aimCam), this.scopeT);
     this.viewDist = dist;
     this.camera.position.set(piv.x - dir.x * dist, piv.y - dir.y * dist, piv.z - dir.z * dist);
     this.camera.rotation.set(pitch, yaw, 0, 'YXZ');
@@ -1191,16 +1194,30 @@ export class Game {
     this.sun.position.copy(center).add(sunOffset);
   }
 
-  // Zielfernrohr (z. B. Präzisionsgewehr): nur mit passender Waffe, am Boden und nicht im Sprint oder Slide
+  // Zielen mit Schusswaffen (Rechtsklick bzw. Touch-Knopf): Zoom und Visier je Waffe, nicht im Sprint, Slide,
+  // Gleitflug, auf dem Drachen oder im Fahrzeug. Zielfernrohr (Falkenauge, Präzisionsgewehr): Blick durchs Glas.
   updateScope(dt, gliding, riding) {
     const held = this.myAlive && !this.ended ? this.me?.sl[this.activeSlot] : null;
     const W = held ? weaponStats(WEAPON_IDS[held[0]], held[2]) : null;
-    const canScope = !!(W?.scope && this.local && !gliding && !riding);
+    const canScope = !!(W?.aim && this.local && !gliding && !riding);
     if (!canScope) this.input.aimToggle = false;
     const want = canScope && this.input.aiming && !this.local.sprinting && !this.local.sliding;
-    if (want) this.scopeZoom = W.scope;
-    // Schnell rein, etwas schneller raus
-    this.scopeT = THREE.MathUtils.clamp(this.scopeT + (want ? dt * 7 : -dt * 9), 0, 1);
+    if (want) {
+      this.scopeZoom = W.aim.zoom;
+      this.aimCam = W.aim.cam;
+      if (this.sightShown !== W.id) {
+        // Visier wechseln (z. B. nach Waffenwechsel): Klassen für das passende Overlay setzen
+        this.sightShown = W.id;
+        const el = document.getElementById('scope');
+        if (el) {
+          el.dataset.sight = W.aim.sight;
+          el.dataset.weapon = W.id;
+        }
+      }
+    }
+    // Schnell rein, etwas schneller raus; Zielfernrohre brauchen etwas länger als offene Visiere
+    const inRate = W?.aim?.sight === 'scope' ? 7 : 10;
+    this.scopeT = THREE.MathUtils.clamp(this.scopeT + (want ? dt * inRate : -dt * 11), 0, 1);
     const shown = Math.round(THREE.MathUtils.smoothstep(this.scopeT, 0.6, 1) * 100) / 100;
     if (shown !== this.scopeShown) {
       this.scopeShown = shown;
@@ -1209,13 +1226,15 @@ export class Game {
         el.style.opacity = String(shown);
         el.classList.toggle('hidden', shown === 0);
       }
-      document.getElementById('hud')?.classList.toggle('scoped', shown > 0.5);
+      const hud = document.getElementById('hud');
+      hud?.classList.toggle('aiming', shown > 0.5);
+      hud?.classList.toggle('scoped', shown > 0.5 && document.getElementById('scope')?.dataset.sight === 'scope');
     }
     this.scopeState = { canScope, scoped: want };
-    // Einmal pro Partie erklären, wie das Zielfernrohr geht
+    // Einmal pro Partie erklären, wie das Zielen geht
     if (canScope && !this.scopeHinted) {
       this.scopeHinted = true;
-      this.hud.toast(this.input.touchMode ? 'Zielfernrohr: Knopf „Zielen“ antippen' : `Zielfernrohr: ${this.input.binds.label('aim')} gedrückt halten`);
+      this.hud.toast(this.input.touchMode ? 'Zielen: Knopf „Zielen“ antippen (weniger Streuung)' : `Zielen: ${this.input.binds.label('aim')} gedrückt halten (weniger Streuung)`);
     }
   }
 
@@ -1271,7 +1290,8 @@ export class Game {
     // Fadenkreuz zeigt die aktuelle Streuung (Grundstreuung + Dauerfeuer)
     const held = me?.sl[this.activeSlot];
     const W = held ? weaponStats(WEAPON_IDS[held[0]], held[2]) : null;
-    const spread = W && W.type === 'gun' ? W.spread * (this.myStats?.spread ?? 1) * (this.local ? spreadFactor(this.local) : 1) + (this.localBloom || 0) : 0;
+    const aimF = W && this.local ? aimSpreadFactor(W, { ...this.local, aiming: this.scopeState.scoped }) : 1;
+    const spread = W && W.type === 'gun' ? (W.spread * (this.myStats?.spread ?? 1) * (this.local ? spreadFactor(this.local) : 1) + (this.localBloom || 0)) * aimF : 0;
     const gap = Math.round(7 + spread * 260);
     if (gap !== this.crossGap) {
       this.crossGap = gap;

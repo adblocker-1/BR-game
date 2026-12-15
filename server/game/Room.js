@@ -5,7 +5,7 @@ import {
   PICKUP_RANGE, HEADSHOT_HEIGHT, MEDKIT_HEAL, ARMOR_PICKUP,
 } from '../../shared/constants.js';
 import { CHARACTER_IDS, BOT_NAMES, characterStats } from '../../shared/characters.js';
-import { WEAPON_IDS, weaponIndex, weaponStats, clampRarity, BASE_WEAPONS, damageAtDistance, addBloom, decayBloom, spreadFactor } from '../../shared/weapons.js';
+import { WEAPON_IDS, weaponIndex, weaponStats, clampRarity, BASE_WEAPONS, damageAtDistance, addBloom, decayBloom, spreadFactor, aimSpreadFactor } from '../../shared/weapons.js';
 import { mulberry32, pick, pickWeighted, randRange } from '../../shared/rng.js';
 import {
   createWorld, stepPlayer, aimPivot, aimDirection, raycastWorld, rayCylinder,
@@ -507,6 +507,7 @@ export class Room {
     // Neu gedrückte Tasten (Aufnehmen, Ein- und Aussteigen reagieren nur auf den Tastendruck)
     const edge = inp.k & ~p.prevKeys;
     p.prevKeys = inp.k;
+    p.aiming = (inp.k & KEY.AIM) !== 0;
     if (inp.w >= 0 && inp.w < p.slots.length && p.slots[inp.w] && inp.w !== p.active) {
       p.active = inp.w;
       p.bloom = 0;
@@ -819,7 +820,8 @@ export class Room {
     p.cooldown = W.cooldown;
     const piv = aimPivot(p, p.yaw);
     const base = aimDirection(p.yaw, p.pitch);
-    const s = W.spread * p.stats.spread * spreadFactor(p) + (p.bloom || 0);
+    // Zielen verringert Grund- und Dauerfeuerstreuung (Faktor je Waffe)
+    const s = (W.spread * p.stats.spread * spreadFactor(p) + (p.bloom || 0)) * aimSpreadFactor(W, p);
     p.bloom = addBloom(W, p.bloom || 0);
     for (let i = 0; i < W.pellets; i++) {
       let dx = base.x + (this.rand() - 0.5) * 2 * s;
