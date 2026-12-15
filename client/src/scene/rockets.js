@@ -29,6 +29,7 @@ function rocketMesh(flashMat) {
   flame.scale.setScalar(0.7);
   g.add(flame);
   g.userData.flame = flame;
+  g.scale.setScalar(1.4); // etwas größer als echt, damit man sie im Flug erkennt
   return g;
 }
 
