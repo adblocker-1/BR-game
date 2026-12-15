@@ -20,15 +20,42 @@ function makeGradient(tones) {
   return tex;
 }
 
+const TONES = {
+  anime: { hard: [0.28, 0.31, 0.36, 0.43, 0.65, 0.82, 0.94, 1.0], soft: [0.74, 0.74, 0.74, 0.8, 0.9, 1.0, 1.0, 1.0] },
+  // Papier: drei helle, harte Stufen wie übereinandergeklebte Buntpapierlagen
+  paper: { hard: [0.6, 0.6, 0.6, 0.78, 0.78, 1.0, 1.0, 1.0], soft: [0.86, 0.86, 0.86, 0.86, 1.0, 1.0, 1.0, 1.0] },
+};
+let toneTheme = 'anime';
+
 export function getGradientMap() {
-  if (!gradientMap) gradientMap = makeGradient([0.28, 0.31, 0.36, 0.43, 0.65, 0.82, 0.94, 1.0]);
+  if (!gradientMap) gradientMap = makeGradient(TONES[toneTheme].hard);
   return gradientMap;
+}
+
+function writeTones(tex, tones) {
+  tones.forEach((t, i) => {
+    const v = Math.round(t * 255);
+    tex.image.data.set([v, v, v, 255], i * 4);
+  });
+  tex.needsUpdate = true;
+}
+
+// Schattierung und Umrisse aller Toon-Materialien auf einmal umstellen (geteilte Texturen und Farben)
+export function setToonTheme(name) {
+  toneTheme = TONES[name] ? name : 'anime';
+  writeTones(getGradientMap(), TONES[toneTheme].hard);
+  writeTones(getSoftGradientMap(), TONES[toneTheme].soft);
+  OUTLINE_COLOR.set(toneTheme === 'paper' ? '#3b2a1f' : '#24183a');
+  for (const [key, m] of outlineCache) {
+    m.uniforms.uThickness.value = Number(key) * (toneTheme === 'paper' ? 1.1 : 1);
+    m.uniforms.uColor.value.copy(OUTLINE_COLOR);
+  }
 }
 
 // Weicherer Verlauf für Haut: Schatten bleiben hell und freundlich (typisch für Anime-Gesichter)
 let softGradientMap = null;
 export function getSoftGradientMap() {
-  if (!softGradientMap) softGradientMap = makeGradient([0.74, 0.74, 0.74, 0.8, 0.9, 1.0, 1.0, 1.0]);
+  if (!softGradientMap) softGradientMap = makeGradient(TONES[toneTheme].soft);
   return softGradientMap;
 }
 
@@ -89,7 +116,7 @@ export function outlineShaderMaterial(thickness = 0.006) {
     fog: true,
     uniforms: THREE.UniformsUtils.merge([
       THREE.UniformsLib.fog,
-      { uThickness: { value: thickness }, uColor: { value: OUTLINE_COLOR } },
+      { uThickness: { value: thickness * (toneTheme === 'paper' ? 1.1 : 1) }, uColor: { value: OUTLINE_COLOR } },
     ]),
     vertexShader: `
       uniform float uThickness;
@@ -117,6 +144,33 @@ export function outlineShaderMaterial(thickness = 0.006) {
   });
   outlineCache.set(key, m);
   return m;
+}
+
+// Weißer Schnittrand für Papierfiguren: aufgeblähte Rückseiten, in Blickrichtung nach hinten versetzt,
+// damit der Rand nur außen an der Silhouette sichtbar ist und nie über Teile der Figur fällt.
+let backing = null;
+export function paperBackingMaterial() {
+  if (backing) return backing;
+  backing = new THREE.ShaderMaterial({
+    side: THREE.BackSide,
+    uniforms: { uColor: { value: new THREE.Color('#fffdf6') } },
+    vertexShader: `
+      void main() {
+        vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+        vec3 n = normalize(normalMatrix * normal);
+        float dist = max(0.0, -mvPosition.z);
+        mvPosition.xy += normalize(n.xy + 1e-5) * 0.022 * clamp(0.6 + dist * 0.05, 1.0, 4.0);
+        mvPosition.z -= 0.16;
+        gl_Position = projectionMatrix * mvPosition;
+      }`,
+    fragmentShader: `
+      uniform vec3 uColor;
+      void main() {
+        gl_FragColor = vec4(uColor, 1.0);
+        #include <colorspace_fragment>
+      }`,
+  });
+  return backing;
 }
 
 // Fügt einem Mesh eine Umrisslinie als Kind hinzu

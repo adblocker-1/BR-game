@@ -83,6 +83,25 @@ export class Minimap {
       ctx.fillStyle='#fff6df';
       ctx.fillText(site.label,x,y-11);
     }
+    // Hotspots (Burgruine, Markt, Steinbruch, Lager …) als Stern mit Namen
+    for (const h of world.hotspots || []) {
+      const x=tx(h.x), y=tx(h.z);
+      ctx.fillStyle='#ff8f6b';
+      ctx.beginPath();
+      for (let i=0;i<10;i++) {
+        const a=-Math.PI/2+i*Math.PI/5, r=i%2?5:11;
+        ctx.lineTo(x+Math.cos(a)*r,y+Math.sin(a)*r);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.textAlign='center';
+      ctx.font='bold 18px sans-serif';
+      ctx.lineWidth=5;
+      ctx.strokeStyle='#192334';
+      ctx.strokeText(h.label,x,y-14);
+      ctx.fillStyle='#ffe3d2';
+      ctx.fillText(h.label,x,y-14);
+    }
     this.bg = bg;
   }
 

@@ -5,7 +5,7 @@ import {
   PICKUP_RANGE, HEADSHOT_HEIGHT, MEDKIT_HEAL, ARMOR_PICKUP,
 } from '../../shared/constants.js';
 import { CHARACTER_IDS, BOT_NAMES } from '../../shared/characters.js';
-import { WEAPONS, WEAPON_IDS, weaponIndex, damageAtDistance, addBloom, decayBloom, spreadFactor } from '../../shared/weapons.js';
+import { WEAPON_IDS, weaponIndex, weaponStats, clampRarity, BASE_WEAPONS, damageAtDistance, addBloom, decayBloom, spreadFactor } from '../../shared/weapons.js';
 import { mulberry32, pick, pickWeighted, randRange } from '../../shared/rng.js';
 import {
   createWorld, stepPlayer, aimPivot, aimDirection, raycastWorld, rayCylinder,
@@ -28,6 +28,10 @@ const VIS_MEMORY = 0.6; // Sekunden: nach Sichtverlust noch übertragen
 
 const r2 = (v) => Math.round(v * 100) / 100;
 const r3 = (v) => Math.round(v * 1000) / 1000;
+
+// Seltenheit der Bodenbeute: Standard, Selten, Episch, Legendär
+const RARITY_WEIGHTS = [[0, 52], [1, 30], [2, 14], [3, 4]];
+const RARITY_WEIGHTS_RICH = [[0, 25], [1, 35], [2, 27], [3, 13]];
 
 export class Room {
   /**
@@ -101,7 +105,7 @@ export class Room {
       id, name, character, isBot, socketId: socketId || null, connected: !isBot,
       x: 0, y: 0, z: 0, vx: 0, vz: 0, vy: 0, onGround: false, gliding: false, moving: false, sprinting: false,
       yaw: 0, pitch: 0, hp: MAX_HP, armor: 0, alive: true,
-      slots: [{ w: 'blade', ammo: 0 }, null, null], active: 0, cooldown: 0, bloom: 0,
+      slots: [{ w: 'blade', r: 0, ammo: 0 }, null, null], active: 0, cooldown: 0, bloom: 0,
       queue: [], tokens: 3, lastSeq: -1, lastQueuedSeq: -1, lastInputAt: 0, prevKeys: 0,
       kills: 0, damage: 0, place: 0, killedBy: null, zoneAcc: 0, brain: null,
     };
@@ -318,7 +322,8 @@ export class Room {
       const type = pickWeighted(this.rand, [['weapon', 42], ['ammo', 24], ['medkit', 18], ['armor', 16]]);
       if (type === 'weapon') {
         weapons++;
-        this.addLoot({ t: 'weapon', w: this.randomWeapon(spot.kind === 'center'), x: spot.x, y: spot.y, z: spot.z }, false);
+        const rich = spot.kind === 'center' || spot.kind === 'tower';
+        this.addLoot({ t: 'weapon', ...this.randomWeapon(rich), x: spot.x, y: spot.y, z: spot.z }, false);
       } else {
         this.addLoot({ t: type, x: spot.x, y: spot.y, z: spot.z }, false);
       }
@@ -327,21 +332,27 @@ export class Room {
     const spots = this.world.lootSpots;
     while (weapons < this.players.size * 2 && spots.length) {
       const s = spots[Math.floor(this.rand() * spots.length)];
-      this.addLoot({ t: 'weapon', w: this.randomWeapon(false), x: s.x + randRange(this.rand, -0.8, 0.8), y: s.y, z: s.z + randRange(this.rand, -0.8, 0.8) }, false);
+      this.addLoot({ t: 'weapon', ...this.randomWeapon(false), x: s.x + randRange(this.rand, -0.8, 0.8), y: s.y, z: s.z + randRange(this.rand, -0.8, 0.8) }, false);
       weapons++;
     }
   }
 
+  // Waffentyp und Seltenheit getrennt würfeln; besondere Orte (Zentrum, Türme) liefern Besseres.
   randomWeapon(rich) {
-    return pickWeighted(this.rand, rich
-      ? [['rifle', 30], ['sniper', 20], ['shotgun', 20], ['smg', 20], ['pistol', 10]]
-      : [['pistol', 30], ['smg', 22], ['shotgun', 20], ['rifle', 16], ['sniper', 6]]);
+    const w = pickWeighted(this.rand, rich
+      ? [['rifle', 18], ['dmr', 12], ['sniper', 10], ['lmg', 10], ['shotgun', 12], ['autoshotgun', 10], ['smg', 12], ['revolver', 10], ['pistol', 6]]
+      : [['pistol', 20], ['revolver', 12], ['smg', 16], ['shotgun', 14], ['autoshotgun', 7], ['rifle', 13], ['lmg', 6], ['dmr', 7], ['sniper', 5]]);
+    const r = pickWeighted(this.rand, rich ? RARITY_WEIGHTS_RICH : RARITY_WEIGHTS);
+    return { w, r: clampRarity(w, r) };
   }
 
   addLoot(item, announce = true) {
     const id = this.nextLootId++;
     const it = { id, ...item };
-    if (it.t === 'weapon' && typeof it.a !== 'number') it.a = WEAPONS[it.w].ammoPickup;
+    if (it.t === 'weapon') {
+      it.r = clampRarity(it.w, it.r);
+      if (typeof it.a !== 'number') it.a = BASE_WEAPONS[it.w].ammoPickup;
+    }
     it.y = this.world.heightAt(it.x, it.z);
     this.loot.set(id, it);
     if (announce) this.lootAdded.push(serializeLoot(it));
@@ -427,7 +438,7 @@ export class Room {
     stepPlayer(this.world, p, inp.k, inp.y, dt);
     p.cooldown = Math.max(0, p.cooldown - dt);
     const held = p.slots[p.active];
-    if (p.bloom) p.bloom = held ? decayBloom(WEAPONS[held.w], p.bloom, dt) : 0;
+    if (p.bloom) p.bloom = held ? decayBloom(weaponStats(held.w, held.r), p.bloom, dt) : 0;
     const useEdge = (inp.k & KEY.USE) && !(p.prevKeys & KEY.USE);
     p.prevKeys = inp.k;
     if (useEdge && !p.gliding) this.tryPickupWeapon(p);
@@ -469,7 +480,7 @@ export class Room {
       p.active = 0;
       return;
     }
-    const W = WEAPONS[slot.w];
+    const W = weaponStats(slot.w, slot.r);
     if (W.type === 'melee') {
       p.cooldown = W.cooldown;
       this.melee(p, W);
@@ -510,7 +521,7 @@ export class Room {
     const ex = piv.x + dx * best;
     const ey = piv.y + dy * best;
     const ez = piv.z + dz * best;
-    this.fx.push({ k: 't', s: p.id, w: weaponIndex(W.id), b: [r2(ex), r2(ey), r2(ez)], h: victim ? 1 : worldT !== Infinity ? 2 : 0 });
+    this.fx.push({ k: 't', s: p.id, w: weaponIndex(W.id), r: W.rarity, b: [r2(ex), r2(ey), r2(ez)], h: victim ? 1 : worldT !== Infinity ? 2 : 0 });
     if (victim) {
       // Kopftreffer: oberer Teil der Figur (geduckt entsprechend tiefer)
       const head = ey - victim.y >= HEADSHOT_HEIGHT * bodyHeight(victim) / PLAYER_HEIGHT;
@@ -577,10 +588,10 @@ export class Room {
     for (const slot of v.slots) {
       if (!slot || slot.w === 'blade') continue;
       const a = (i++ / 2) * Math.PI + this.rand();
-      this.addLoot({ t: 'weapon', w: slot.w, a: Math.max(slot.ammo, Math.ceil(WEAPONS[slot.w].ammoPickup / 3)), x: v.x + Math.cos(a) * 1.2, z: v.z + Math.sin(a) * 1.2 });
+      this.addLoot({ t: 'weapon', w: slot.w, r: slot.r, a: Math.max(slot.ammo, Math.ceil(BASE_WEAPONS[slot.w].ammoPickup / 3)), x: v.x + Math.cos(a) * 1.2, z: v.z + Math.sin(a) * 1.2 });
     }
     if (this.rand() < 0.5) this.addLoot({ t: 'medkit', x: v.x, z: v.z });
-    v.slots = [{ w: 'blade', ammo: 0 }, null, null];
+    v.slots = [{ w: 'blade', r: 0, ammo: 0 }, null, null];
     v.active = 0;
 
     const feed = {
@@ -615,12 +626,14 @@ export class Room {
         if (it.t === 'weapon') {
           const same = p.slots.find((s) => s && s.w === it.w);
           if (same) {
+            // Gleiche Waffe: Munition übernehmen, bessere Seltenheit ersetzt die schlechtere
             same.ammo += it.a;
+            if (it.r > same.r) same.r = it.r;
             this.removeLoot(it.id);
           } else {
             const empty = p.slots[1] ? (p.slots[2] ? -1 : 2) : 1;
             if (empty > 0) {
-              p.slots[empty] = { w: it.w, ammo: it.a };
+              p.slots[empty] = { w: it.w, r: it.r, ammo: it.a };
               if (p.active === 0) p.active = empty;
               this.removeLoot(it.id);
             }
@@ -628,8 +641,8 @@ export class Room {
         } else if (it.t === 'ammo') {
           let any = false;
           for (const s of p.slots) {
-            if (s && WEAPONS[s.w].type === 'gun') {
-              s.ammo += Math.ceil(WEAPONS[s.w].ammoPickup * 0.5);
+            if (s && BASE_WEAPONS[s.w].type === 'gun') {
+              s.ammo += Math.ceil(BASE_WEAPONS[s.w].ammoPickup * 0.5);
               any = true;
             }
           }
@@ -667,16 +680,17 @@ export class Room {
     const same = p.slots.findIndex((s) => s && s.w === best.w);
     if (same >= 0) {
       p.slots[same].ammo += best.a;
+      if (best.r > p.slots[same].r) p.slots[same].r = best.r;
       p.active = same;
       this.removeLoot(best.id);
       return;
     }
     let target = !p.slots[1] ? 1 : !p.slots[2] ? 2 : p.active >= 1 ? p.active : 1;
     const old = p.slots[target];
-    p.slots[target] = { w: best.w, ammo: best.a };
+    p.slots[target] = { w: best.w, r: best.r, ammo: best.a };
     p.active = target;
     this.removeLoot(best.id);
-    if (old) this.addLoot({ t: 'weapon', w: old.w, a: old.ammo, x: p.x + Math.sin(p.yaw) * 0.8, z: p.z + Math.cos(p.yaw) * 0.8 });
+    if (old) this.addLoot({ t: 'weapon', w: old.w, r: old.r, a: old.ammo, x: p.x + Math.sin(p.yaw) * 0.8, z: p.z + Math.cos(p.yaw) * 0.8 });
   }
 
   // ---------- Matchende ----------
@@ -779,8 +793,9 @@ export class Room {
       if (p.crouching) flags |= FLAG.CROUCH;
       if (p.sliding) flags |= FLAG.SLIDE;
       if (p.riding) flags |= FLAG.RIDING;
+      if (p.climbing) flags |= FLAG.CLIMB;
       const slot = p.slots[p.active];
-      entries.set(p.id, [p.id, r2(p.x), r2(p.y), r2(p.z), r3(p.yaw), r3(p.pitch), Math.max(0, Math.ceil(p.hp)), Math.ceil(p.armor), flags, weaponIndex(slot ? slot.w : 'blade'), p.kills]);
+      entries.set(p.id, [p.id, r2(p.x), r2(p.y), r2(p.z), r3(p.yaw), r3(p.pitch), Math.max(0, Math.ceil(p.hp)), Math.ceil(p.armor), flags, weaponIndex(slot ? slot.w : 'blade'), p.kills, slot ? slot.r : 0]);
       // Für alle Spieler: nur Status und Eliminierungen (für Übersicht und Killfeed), keine Position
       roster.push([p.id, p.alive ? 1 : 0, p.kills]);
     }
@@ -808,9 +823,9 @@ export class Room {
         g: viewer.onGround ? 1 : 0,
         gl: viewer.gliding ? 1 : 0,
         // Ducken/Slide für den Abgleich der Vorhersage: [Taste gehalten, geduckt, rutscht, Slidezeit, Abklingzeit]
-        mv: [viewer.crouchHeld ? 1 : 0, viewer.crouching ? 1 : 0, viewer.sliding ? 1 : 0, r3(viewer.slideT || 0), r3(viewer.slideCd || 0)],
+        mv: [viewer.crouchHeld ? 1 : 0, viewer.crouching ? 1 : 0, viewer.sliding ? 1 : 0, r3(viewer.slideT || 0), r3(viewer.slideCd || 0), viewer.climbing ? 1 : 0],
         rd: viewer.riding ? 1 : 0,
-        sl: viewer.slots.map((sl) => (sl ? [WEAPON_IDS.indexOf(sl.w), sl.ammo] : null)),
+        sl: viewer.slots.map((sl) => (sl ? [WEAPON_IDS.indexOf(sl.w), sl.ammo, sl.r] : null)),
         ac: viewer.active,
         hp: Math.max(0, Math.ceil(viewer.hp)),
         ar: Math.ceil(viewer.armor),
@@ -830,6 +845,7 @@ export function serializeLoot(it) {
   const o = { i: it.id, t: it.t, x: r2(it.x), y: r2(it.y), z: r2(it.z) };
   if (it.t === 'weapon') {
     o.w = it.w;
+    o.r = it.r;
     o.a = it.a;
   }
   return o;

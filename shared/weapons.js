@@ -1,39 +1,123 @@
 // Waffendefinitionen. Der Server berechnet Treffer ausschließlich anhand dieser Werte.
 
 // Balance (siehe design/balance): jede Waffe hat eine Entfernung, in der sie am stärksten ist.
+//   dmg:     Körperschaden je Seltenheit [Standard, Selten, Episch, Legendär] – eigenes Schadensmodell pro Stufe
 //   falloff: [ab Meter, bis Meter, Restfaktor] – Schaden fällt dazwischen linear auf den Restfaktor
 //   bloom:   Streuungszuwachs je Schuss, bloomDecay: Abbau pro Sekunde (exponentiell), bloomMax: Obergrenze
 //   pierce:  Anteil des Schadens, der am Schild vorbei direkt auf die Lebenspunkte geht
-export const WEAPONS = {
+//   minR:    niedrigste Seltenheit, in der die Waffe vorkommt; tier: Grundstärke (für Bots und Beuteverteilung)
+export const BASE_WEAPONS = {
   blade: {
-    id: 'blade', name: 'Energieklinge', type: 'melee', rarity: 0,
-    damage: 34, cooldown: 0.5, range: 2.9, arc: 1.2, headshot: 1, pierce: 0.5,
+    id: 'blade', name: 'Energieklinge', type: 'melee', tier: 0, minR: 0, maxR: 0,
+    dmg: [34, 34, 34, 34], cooldown: 0.5, range: 2.9, arc: 1.2, headshot: 1, pierce: 0.5,
   },
   pistol: {
-    id: 'pistol', name: 'Kirschpistole', type: 'gun', rarity: 1,
-    damage: 21, cooldown: 0.28, spread: 0.008, range: 100, pellets: 1, ammoPickup: 42, headshot: 1.75,
+    id: 'pistol', name: 'Kirschpistole', type: 'gun', tier: 1, minR: 0, maxR: 2,
+    dmg: [19, 21, 23, 25], cooldown: 0.28, spread: 0.008, range: 100, pellets: 1, ammoPickup: 42, headshot: 1.75,
     falloff: [40, 100, 0.75],
   },
+  revolver: {
+    id: 'revolver', name: 'Donnerrevolver', type: 'gun', tier: 2, minR: 0, maxR: 3,
+    dmg: [38, 42, 46, 51], cooldown: 0.62, spread: 0.004, range: 110, pellets: 1, ammoPickup: 24, headshot: 2,
+    falloff: [35, 110, 0.7],
+  },
   smg: {
-    id: 'smg', name: 'Wirbel-MP', type: 'gun', rarity: 2,
-    damage: 11, cooldown: 0.085, spread: 0.032, range: 55, pellets: 1, ammoPickup: 90, headshot: 1.5,
+    id: 'smg', name: 'Wirbel-MP', type: 'gun', tier: 2, minR: 0, maxR: 3,
+    dmg: [10, 11, 12, 13], cooldown: 0.085, spread: 0.032, range: 55, pellets: 1, ammoPickup: 90, headshot: 1.5,
     falloff: [12, 45, 0.5], bloom: 0.003, bloomDecay: 4, bloomMax: 0.015,
   },
   shotgun: {
-    id: 'shotgun', name: 'Taifun-Schrotflinte', type: 'gun', rarity: 2,
-    damage: 13, cooldown: 0.9, spread: 0.075, range: 28, pellets: 8, ammoPickup: 20, headshot: 1.25,
+    id: 'shotgun', name: 'Taifun-Schrotflinte', type: 'gun', tier: 2, minR: 0, maxR: 3,
+    dmg: [13, 14, 15, 16], cooldown: 0.9, spread: 0.075, range: 28, pellets: 8, ammoPickup: 20, headshot: 1.25,
     falloff: [6, 24, 0.35],
   },
+  autoshotgun: {
+    id: 'autoshotgun', name: 'Sturmflinte', type: 'gun', tier: 2, minR: 1, maxR: 3,
+    dmg: [8, 9, 10, 11], cooldown: 0.42, spread: 0.06, range: 22, pellets: 6, ammoPickup: 30, headshot: 1.25,
+    falloff: [5, 20, 0.35],
+  },
   rifle: {
-    id: 'rifle', name: 'Himmelsgewehr', type: 'gun', rarity: 3,
-    damage: 17, cooldown: 0.16, spread: 0.01, range: 130, pellets: 1, ammoPickup: 75, headshot: 1.5,
+    id: 'rifle', name: 'Himmelsgewehr', type: 'gun', tier: 3, minR: 0, maxR: 3,
+    dmg: [16, 17, 18, 20], cooldown: 0.16, spread: 0.01, range: 130, pellets: 1, ammoPickup: 75, headshot: 1.5,
     falloff: [60, 130, 0.7], bloom: 0.005, bloomDecay: 3.5, bloomMax: 0.022,
   },
+  lmg: {
+    id: 'lmg', name: 'Gewitter-MG', type: 'gun', tier: 3, minR: 1, maxR: 3,
+    dmg: [12, 13, 14, 15], cooldown: 0.12, spread: 0.026, range: 80, pellets: 1, ammoPickup: 120, headshot: 1.4,
+    falloff: [25, 80, 0.55], bloom: 0.004, bloomDecay: 2, bloomMax: 0.03,
+  },
+  dmr: {
+    id: 'dmr', name: 'Falkenauge', type: 'gun', tier: 3, minR: 1, maxR: 3,
+    dmg: [33, 36, 40, 44], cooldown: 0.42, spread: 0.003, range: 150, pellets: 1, ammoPickup: 30, headshot: 1.8,
+    falloff: [60, 150, 0.6],
+  },
   sniper: {
-    id: 'sniper', name: 'Mondlicht-Präzisionsgewehr', type: 'gun', rarity: 4,
-    damage: 80, cooldown: 1.4, spread: 0, range: 260, pellets: 1, ammoPickup: 12, headshot: 2,
+    id: 'sniper', name: 'Mondlicht-Präzisionsgewehr', type: 'gun', tier: 4, minR: 1, maxR: 3,
+    dmg: [72, 80, 88, 95], cooldown: 1.4, spread: 0, range: 260, pellets: 1, ammoPickup: 12, headshot: 2,
   },
 };
+
+// Seltenheit: Standard (grau), Selten (blau), Episch (lila), Legendär (gold)
+export const RARITY_NAMES = ['Standard', 'Selten', 'Episch', 'Legendär'];
+export const RARITY_COLORS = ['#9aa0a6', '#3d8bff', '#a64dff', '#ffb300'];
+export const RARITY_COUNT = RARITY_NAMES.length;
+
+// Zusätzlich zum eigenen Schaden je Stufe: präziser, schneller, längerer Schadensabfall, stärkere Kopftreffer
+export const RARITY_MOD = {
+  spread: [1, 0.92, 0.84, 0.75],
+  cooldown: [1, 0.97, 0.94, 0.9],
+  range: [1, 1.04, 1.08, 1.12], // nur Höchstreichweite; der Schadensabfall beginnt überall gleich
+  floor: [0, 0.04, 0.08, 0.12],
+  headshot: [0, 0, 0.1, 0.2],
+  bloom: [1, 0.93, 0.86, 0.78],
+};
+
+export function clampRarity(id, r) {
+  const B = BASE_WEAPONS[id] || BASE_WEAPONS.blade;
+  const n = Number.isInteger(r) ? r : 0;
+  return Math.max(B.minR, Math.min(B.maxR, n));
+}
+
+const cache = new Map();
+// Fertige Kampfwerte einer Waffe in einer Seltenheit (zwischengespeichert, nicht verändern)
+export function weaponStats(id, rarity = 0) {
+  const base = BASE_WEAPONS[id] || BASE_WEAPONS.blade;
+  const r = clampRarity(base.id, rarity);
+  const key = base.id + r;
+  let W = cache.get(key);
+  if (W) return W;
+  W = {
+    ...base,
+    rarity: r,
+    damage: base.dmg[r],
+    cooldown: +(base.cooldown * (base.type === 'gun' ? RARITY_MOD.cooldown[r] : 1)).toFixed(4),
+    range: base.type === 'gun' ? Math.round(base.range * RARITY_MOD.range[r]) : base.range,
+    headshot: +(base.headshot + RARITY_MOD.headshot[r]).toFixed(2),
+  };
+  if (base.type === 'gun') {
+    W.spread = base.spread * RARITY_MOD.spread[r];
+    if (base.falloff) {
+      const [a, b, m] = base.falloff;
+      W.falloff = [a, b, Math.min(1, +(m + RARITY_MOD.floor[r]).toFixed(2))];
+    }
+    if (base.bloom) {
+      W.bloom = base.bloom * RARITY_MOD.bloom[r];
+      W.bloomMax = base.bloomMax * RARITY_MOD.bloom[r];
+    }
+  }
+  Object.freeze(W);
+  cache.set(key, W);
+  return W;
+}
+
+// Bequemer Zugriff auf die Grundwerte (Seltenheit Selten bzw. die niedrigste vorhandene)
+export const WEAPONS = Object.fromEntries(Object.keys(BASE_WEAPONS).map((id) => [id, weaponStats(id, 1)]));
+
+// Anzeigename mit Seltenheit, z. B. „Episch · Himmelsgewehr“
+export function weaponLabel(id, rarity) {
+  const W = weaponStats(id, rarity);
+  return W.type === 'melee' ? W.name : `${W.name} (${RARITY_NAMES[W.rarity]})`;
+}
 
 // Schadensfaktor nach Entfernung (1 = voller Schaden)
 export function falloffFactor(W, distance) {
@@ -58,19 +142,17 @@ export function decayBloom(W, bloom, dt) {
 }
 
 // Feste Reihenfolge für kompakte Übertragung (Index statt String)
-export const WEAPON_IDS = ['blade', 'pistol', 'smg', 'shotgun', 'rifle', 'sniper'];
-export const GUN_IDS = WEAPON_IDS.filter((id) => WEAPONS[id].type === 'gun');
-
-export const RARITY_NAMES = ['Basis', 'Gewöhnlich', 'Selten', 'Episch', 'Legendär'];
-export const RARITY_COLORS = ['#cfd8dc', '#8fd36b', '#4fc3f7', '#c77dff', '#ffb703'];
+// Neue Waffen nur hinten anhängen: der Index wird übertragen.
+export const WEAPON_IDS = ['blade', 'pistol', 'smg', 'shotgun', 'rifle', 'sniper', 'revolver', 'autoshotgun', 'lmg', 'dmr'];
+export const GUN_IDS = WEAPON_IDS.filter((id) => BASE_WEAPONS[id].type === 'gun');
 
 export function weaponIndex(id) {
   const i = WEAPON_IDS.indexOf(id);
   return i < 0 ? 0 : i;
 }
 
-export function weaponById(id) {
-  return WEAPONS[id] || WEAPONS.blade;
+export function weaponById(id, rarity = 0) {
+  return weaponStats(id, rarity);
 }
 
 // Streuungsfaktor nach Haltung: geduckt ruhiger, im Slide, Sprint oder in der Luft ungenauer

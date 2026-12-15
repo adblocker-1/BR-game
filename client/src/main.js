@@ -198,6 +198,7 @@ const themeSelect = $('theme-input');
 function applyTheme(name) {
   const theme = name === 'paper' ? 'paper' : 'anime';
   document.body.classList.toggle('paper', theme === 'paper');
+  game.setTheme(theme);
   themeSelect.value = theme;
   localStorage.setItem('kumo.theme', theme);
 }

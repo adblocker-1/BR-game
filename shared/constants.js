@@ -2,7 +2,7 @@
 // Änderungen hier wirken auf Simulation (Server) und Vorhersage (Client) gleichermaßen.
 
 export const GAME_NAME = 'Kumo Royale';
-export const PROTOCOL_VERSION = 5; // 5: Ducken/Sliden, Start per Drachenflug
+export const PROTOCOL_VERSION = 6; // 6: Waffen-Seltenheiten, neue Waffen, Klettern, wandernde Endzone
 
 // Simulation
 export const TICK_RATE = 30; // Server-Simulationsschritte pro Sekunde
@@ -13,7 +13,7 @@ export const SNAPSHOT_EVERY_TICKS = 2; // => 15 Zustands-Snapshots pro Sekunde
 export const ARENA_HALF = 450; // Arena reicht von -450 bis +450 (X und Z), 900 × 900 m
 export const WATER_LEVEL = -3.0; // flache Teiche in Senken (nur knöcheltief, leichtes Abbremsen)
 export const DEFAULT_MAX_PLAYERS = 24;
-export const MAX_PLAYERS_LIMIT = 32;
+export const MAX_PLAYERS_LIMIT = 40;
 
 // Spielfigur
 export const PLAYER_RADIUS = 0.5;
@@ -27,6 +27,8 @@ export const WALK_SPEED = 6;
 export const SPRINT_SPEED = 9.5;
 export const AIR_ACCELERATION = 12; // m/s² während eines Sprungs
 export const JUMP_SPEED = 8;
+// Klettern: gegen eine Gebäudewand oder einen Turm laufen (vorwärts gedrückt halten)
+export const CLIMB_SPEED = 3.4;
 export const GRAVITY = 22;
 export const GLIDE_FALL_SPEED = 7;
 export const GLIDE_SPEED = 14;
@@ -79,20 +81,25 @@ export const FLAG = Object.freeze({
   CROUCH: 32,
   SLIDE: 64,
   RIDING: 128, // sitzt noch auf dem Drachen (Figur unsichtbar)
+  CLIMB: 256, // klettert an einer Wand
 });
 
 // Zonenphasen: Wartezeit, Schrumpfdauer, Zielradius, Schaden pro Sekunde außerhalb
 export const ZONE_START_RADIUS = Math.ceil(ARENA_HALF * Math.SQRT2);
+// Jede Phase ist kürzer als die vorige; danach wandert die kleine Endzone und schrumpft weiter (ZONE_MOVE).
 export const ZONE_PHASES = [
-  { wait: 95, shrink: 65, radius: 380, dps: 2 },
-  { wait: 70, shrink: 50, radius: 275, dps: 3 },
-  { wait: 55, shrink: 45, radius: 180, dps: 4 },
-  { wait: 42, shrink: 38, radius: 100, dps: 6 },
-  { wait: 30, shrink: 28, radius: 45, dps: 8 },
-  { wait: 20, shrink: 22, radius: 15, dps: 12 },
-  { wait: 12, shrink: 15, radius: 0, dps: 15 },
+  { wait: 70, shrink: 50, radius: 380, dps: 2 },
+  { wait: 50, shrink: 40, radius: 275, dps: 3 },
+  { wait: 38, shrink: 33, radius: 180, dps: 5 },
+  { wait: 28, shrink: 26, radius: 100, dps: 7 },
+  { wait: 20, shrink: 20, radius: 50, dps: 9 },
+  { wait: 14, shrink: 16, radius: 24, dps: 12 },
 ];
+// Wandernde Endzone: springt alle `hop` Sekunden zu einem neuen Ziel und schrumpft dabei bis auf 0
+export const ZONE_MOVE = { time: 75, hop: 7, speed: 3.2, dps: 15 };
 export const ZONE_FINAL_DPS = 20;
+// Einzelspieler: mehr KI-Gegner als im Mehrspieler-Standard
+export const SINGLE_PLAYER_COUNT = 40;
 
 export const LOOT_TYPES = Object.freeze(['weapon', 'ammo', 'medkit', 'armor']);
 export const MEDKIT_HEAL = 40;

@@ -1,7 +1,10 @@
 // Einfache KI-Gegner. Sie erzeugen dieselben Eingaben wie menschliche Spieler
 // (Tasten, Blickrichtung, Waffenslot) und durchlaufen damit dieselbe Simulation.
 import { KEY, PICKUP_RANGE, ARENA_HALF, MAX_HP } from '../../shared/constants.js';
-import { WEAPONS } from '../../shared/weapons.js';
+import { BASE_WEAPONS, weaponStats } from '../../shared/weapons.js';
+
+// Wert einer Waffe für Bots: Grundstärke plus Seltenheit
+const worth = (w, r) => BASE_WEAPONS[w].tier + (r || 0) * 0.8;
 import { aimPivot, hasLineOfSight, pointInsideCollider } from '../../shared/world.js';
 
 const SIGHT_RANGE = 55;
@@ -104,7 +107,8 @@ export class BotBrain {
       this.seenFor = 0;
       return;
     }
-    const weapon = WEAPONS[(p.slots[p.active] || p.slots[0]).w];
+    const held = p.slots[p.active] || p.slots[0];
+    const weapon = weaponStats(held.w, held.r);
     const piv = aimPivot(p, this.aimYaw);
     const dx = t.x - piv.x;
     const dz = t.z - piv.z;
@@ -296,7 +300,7 @@ export class BotBrain {
         best = q;
       }
     }
-    const hasGun = p.slots.some((s) => s && WEAPONS[s.w].type === 'gun' && s.ammo > 0);
+    const hasGun = p.slots.some((s) => s && BASE_WEAPONS[s.w].type === 'gun' && s.ammo > 0);
     if (best && !hasGun && bestScore > 14) best = null; // Nur mit Klinge: lieber erst Waffe suchen
     if (best !== this.target) this.seenFor = 0;
     if (best) this.lastSeen = { x: best.x, z: best.z };
@@ -342,7 +346,7 @@ export class BotBrain {
   // Passende Beute suchen: Waffe, Munition, Heilung, Schild, bessere Waffe
   planLoot() {
     const p = this.p;
-    const guns = p.slots.filter((s) => s && WEAPONS[s.w].type === 'gun');
+    const guns = p.slots.filter((s) => s && BASE_WEAPONS[s.w].type === 'gun');
     const totalAmmo = guns.reduce((a, s) => a + s.ammo, 0);
     let item = null;
     if (guns.length === 0) item = this.nearestLoot((it) => it.t === 'weapon', 80);
@@ -351,8 +355,8 @@ export class BotBrain {
     if (!item && p.armor < 40) item = this.nearestLoot((it) => it.t === 'armor', 45);
     if (!item && guns.length < 2) item = this.nearestLoot((it) => it.t === 'weapon' && !guns.some((g) => g.w === it.w), 45);
     if (!item && guns.length === 2) {
-      const worst = Math.min(...guns.map((g) => WEAPONS[g.w].rarity));
-      item = this.nearestLoot((it) => it.t === 'weapon' && WEAPONS[it.w].rarity > worst && !guns.some((g) => g.w === it.w), 35);
+      const worst = Math.min(...guns.map((g) => worth(g.w, g.r)));
+      item = this.nearestLoot((it) => it.t === 'weapon' && (guns.some((g) => g.w === it.w) ? guns.some((g) => g.w === it.w && it.r > g.r) : worth(it.w, it.r) > worst + 0.5), 35);
     }
     if (!item) return false;
     this.goal = { x: item.x, z: item.z };
@@ -394,13 +398,14 @@ export class BotBrain {
     for (let i = 1; i <= 2; i++) {
       const s = p.slots[i];
       if (!s || s.ammo <= 0) continue;
-      const W = WEAPONS[s.w];
       // Seltenheit zählt, die passende Entfernung aber mehr: jede Waffe hat ihren Bereich
-      let score = W.rarity + 1;
-      if (s.w === 'shotgun') score += distance < 8 ? 5 : distance < 14 ? 1 : -4;
+      let score = worth(s.w, s.r) + 1;
+      if (s.w === 'shotgun' || s.w === 'autoshotgun') score += distance < 8 ? 5 : distance < 14 ? 1 : -4;
       if (s.w === 'smg') score += distance < 18 ? 3 : distance > 30 ? -3 : 0;
+      if (s.w === 'lmg') score += distance >= 10 && distance <= 45 ? 2 : distance > 60 ? -2 : 0;
       if (s.w === 'rifle') score += distance >= 15 && distance <= 70 ? 2 : 0;
-      if (s.w === 'pistol') score += distance >= 25 && distance <= 90 ? 2 : 0;
+      if (s.w === 'pistol' || s.w === 'revolver') score += distance >= 25 && distance <= 90 ? 2 : 0;
+      if (s.w === 'dmr') score += distance > 40 ? 3 : distance < 12 ? -2 : 0;
       if (s.w === 'sniper') score += distance > 35 ? 4 : distance < 12 ? -3 : 0;
       if (score > bestScore) {
         bestScore = score;

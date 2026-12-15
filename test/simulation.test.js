@@ -67,10 +67,27 @@ test('Validierung begrenzt ungültige Eingaben', () => {
   assert.equal(sanitizeCharacter('unbekannt'), 'kaito');
 });
 
-test('Zone schrumpft über alle Phasen bis zum Ende', () => {
+test('Zone schrumpft über alle Phasen, die Endzone wandert und wird kleiner', () => {
   const z = new Zone(mulberry32(1));
   const r0 = z.r;
-  for (let i = 0; i < 600 * 30; i++) z.update(TICK_DT);
+  let t = 0;
+  while (z.stage !== 'move' && t < 600) { z.update(TICK_DT); t += TICK_DT; }
+  assert.equal(z.stage, 'move');
+  const start = { cx: z.cx, cz: z.cz, r: z.r };
+  assert.ok(start.r > 0 && start.r < 30);
+  let prevR = z.r;
+  let moved = 0;
+  for (let i = 0; i < 30 * 30; i++) {
+    const x = z.cx, zz = z.cz;
+    z.update(TICK_DT);
+    moved += Math.hypot(z.cx - x, z.cz - zz);
+    assert.ok(z.r <= prevR + 1e-9, 'Endzone wird nie größer');
+    assert.ok(Math.hypot(z.cx - x, z.cz - zz) <= 3.2 * TICK_DT + 1e-6, 'wandert in Laufgeschwindigkeit');
+    prevR = z.r;
+  }
+  assert.ok(moved > 40, `Endzone ist gewandert (${moved.toFixed(1)} m)`);
+  assert.ok(z.r < start.r);
+  for (let i = 0; i < 120 * 30; i++) z.update(TICK_DT);
   assert.equal(z.stage, 'final');
   assert.ok(z.r < r0);
   assert.equal(z.r, 0);

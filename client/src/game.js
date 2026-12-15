@@ -2,13 +2,14 @@
 import * as THREE from 'three';
 import { createWorld, groundHeight, reachableLoot, aimPivot, aimDirection, raycastWorld } from '../../shared/world.js';
 import { TICK_DT, FLAG, WATER_LEVEL, PICKUP_RANGE, KEY, MAX_PITCH } from '../../shared/constants.js';
-import { WEAPONS, WEAPON_IDS, addBloom, decayBloom, spreadFactor } from '../../shared/weapons.js';
+import { WEAPON_IDS, RARITY_COLORS, weaponStats, weaponLabel, addBloom, decayBloom, spreadFactor } from '../../shared/weapons.js';
 import { dragonAt, dragonYaw } from '../../shared/dragon.js';
 import { DragonModel } from './scene/dragon.js';
 import { buildWorldMesh, buildSky } from './scene/worldMesh.js';
 import { CharacterModel } from './scene/characters.js';
 import { Effects, createZoneMesh, createLootMesh, disposeObject } from './scene/effects.js';
 import { createRenderPipeline, setupLights, QUALITY } from './scene/pipeline.js';
+import { applySceneTheme } from './scene/paper.js';
 import { Predictor } from './prediction.js';
 
 const sunOffset = new THREE.Vector3(-60,48,-50);
@@ -24,6 +25,15 @@ function lerpAngle(a, b, t) {
   if (d > Math.PI) d -= TWO_PI;
   if (d < -Math.PI) d += TWO_PI;
   return a + d * t;
+}
+
+// Bildschirmwackeln je Waffe beim eigenen Schuss
+const TRAUMA = { sniper: 0.4, dmr: 0.2, shotgun: 0.34, autoshotgun: 0.22, revolver: 0.2, rifle: 0.12, lmg: 0.1 };
+// Leuchtspur: Grundton je Waffe, Legendär golden, Episch violett
+function tracerColor(id, r) {
+  if (r === 3) return '#ffd36b';
+  if (r === 2) return '#d7a8ff';
+  return id === 'sniper' || id === 'dmr' ? '#c9a2ff' : '#fff1a8';
 }
 
 export class Game {
@@ -47,6 +57,8 @@ export class Game {
     this.camera.rotation.order = 'YXZ';
     const lights = setupLights(this.scene);
     this.sun = lights.sun;
+    this.hemi = lights.hemi;
+    this.theme = 'anime';
     this.sky = buildSky();
     this.scene.add(this.sky);
     this.effects = new Effects(this.scene);
@@ -78,7 +90,7 @@ export class Game {
 
   applyQuality() {
     this.pipeline?.dispose();
-    this.pipeline = createRenderPipeline(this.renderer, this.scene, this.camera, this.qualityName);
+    this.pipeline = createRenderPipeline(this.renderer, this.scene, this.camera, this.qualityName, this.theme);
     this.quality = this.pipeline.quality;
     const size = this.quality.shadows || 512;
     this.sun.castShadow = this.quality.shadows > 0;
@@ -88,6 +100,25 @@ export class Game {
       this.sun.shadow.map = null;
     }
     this.pipeline.setSize(window.innerWidth, window.innerHeight);
+  }
+
+  // Papierlook: alle Figuren zur Kamera flach drücken (nach der Kamerabewegung, direkt vor dem Zeichnen)
+  paperFigures() {
+    const on = this.theme === 'paper';
+    if (!on && !this.paperWasOn) return;
+    this.paperWasOn = on;
+    const cam = this.camera.position;
+    for (const p of this.players?.values() ?? []) p.model?.paperFacing(on, cam);
+    for (const m of this.menu?.models.values() ?? []) m.paperFacing(on, cam);
+  }
+
+  // Gesamtes Erscheinungsbild: 'anime' oder 'paper' (Welt, Figuren, Himmel und Nachbearbeitung)
+  setTheme(name) {
+    const theme = name === 'paper' ? 'paper' : 'anime';
+    if (theme === this.theme) return;
+    this.theme = theme;
+    applySceneTheme(this, theme);
+    this.applyQuality();
   }
 
   setQuality(name) {
@@ -182,11 +213,16 @@ export class Game {
     this.sun.target.position.set(0, 0, 0);
     this.animateWorld(menu.group);
     this.effects.update(dt, this.camera.position, this.time);
+    this.paperFigures();
     this.pipeline.render();
   }
 
   animateWorld(group) {
     this.sky.position.copy(this.camera.position);
+    if (this.paperSky?.visible) {
+      this.paperSky.position.copy(this.camera.position);
+      this.paperClouds.userData.animate(this.time);
+    }
     const rangeScale = this.quality.viewRange ?? 1;
     for (const mesh of group.children) {
       if (mesh.userData.range) {
@@ -376,7 +412,7 @@ export class Game {
       if (f.s === this.myId || !p || !p.inView) return; // eigene Schüsse lokal dargestellt; unsichtbare Schützen ohne Leuchtspur
       const from = p.model.muzzleWorldPosition(new THREE.Vector3());
       const id = WEAPON_IDS[f.w];
-      this.effects.tracer(from, to, id === 'sniper' ? '#c9a2ff' : '#fff1a8');
+      this.effects.tracer(from, to, tracerColor(id, f.r));
       this.effects.muzzle(from);
       p.model.recoil();
       const d = from.distanceTo(this.camera.position);
@@ -475,12 +511,12 @@ export class Game {
   predictFire(keys) {
     this.localCd = Math.max(0, this.localCd - TICK_DT);
     const held = this.me?.sl[this.activeSlot];
-    if (this.localBloom) this.localBloom = held ? decayBloom(WEAPONS[WEAPON_IDS[held[0]]], this.localBloom, TICK_DT) : 0;
+    if (this.localBloom) this.localBloom = held ? decayBloom(weaponStats(WEAPON_IDS[held[0]], held[2]), this.localBloom, TICK_DT) : 0;
     if (!(keys & KEY.FIRE) || this.local.gliding || this.localCd > 0 || !this.me) return;
     const slot = this.me.sl[this.activeSlot];
     if (!slot) return;
     const id = WEAPON_IDS[slot[0]];
-    const W = WEAPONS[id];
+    const W = weaponStats(id, slot[2]);
     const me = this.players.get(this.myId);
     if (W.type === 'melee') {
       this.localCd = W.cooldown;
@@ -503,12 +539,12 @@ export class Game {
     const to = new THREE.Vector3(piv.x + dir.x * t, piv.y + dir.y * t, piv.z + dir.z * t);
     if (me) {
       const from = me.model.muzzleWorldPosition(new THREE.Vector3());
-      this.effects.tracer(from, to, id === 'sniper' ? '#c9a2ff' : '#fff1a8');
+      this.effects.tracer(from, to, tracerColor(id, W.rarity));
       this.effects.muzzle(from);
       me.model.recoil();
     }
     this.sfx.shot(id);
-    this.trauma = Math.min(1, this.trauma + (id === 'sniper' ? 0.4 : id === 'shotgun' ? 0.34 : id === 'rifle' ? 0.12 : 0.08));
+    this.trauma = Math.min(1, this.trauma + (TRAUMA[id] ?? 0.08));
   }
 
   // ---------- Darstellung ----------
@@ -536,6 +572,7 @@ export class Game {
     this.updateCamera(dt);
     this.updateWorldFx(dt);
     this.updateHud();
+    this.paperFigures();
     this.pipeline.render();
   }
 
@@ -601,7 +638,7 @@ export class Game {
       yaw: lerpAngle(pa[4], pb[4], k),
       pitch: pa[5] + (pb[5] - pa[5]) * k,
       flags: pb[8],
-      weapon: pb[9],
+      weapon: pb[9] | ((pb[11] || 0) << 4), // Waffe und Seltenheit in einer Zahl
     };
   }
 
@@ -614,6 +651,7 @@ export class Game {
       let sprint;
       let crouch = false;
       let slide = false;
+      let climb = false;
       let riding = false;
       if (p.id === this.myId && this.local && this.myAlive) {
         riding = this.riding;
@@ -629,8 +667,9 @@ export class Game {
         sprint = !!this.local.sprinting;
         crouch = !!this.local.crouching;
         slide = !!this.local.sliding;
+        climb = !!this.local.climbing;
         const slot = this.me?.sl[this.activeSlot];
-        p.weapon = slot ? slot[0] : 0;
+        p.weapon = slot ? slot[0] | ((slot[2] || 0) << 4) : 0;
         p.seen = true;
       } else {
         const s = this.interpolated(p.id, renderT);
@@ -657,6 +696,7 @@ export class Game {
         sprint = (s.flags & FLAG.SPRINT) !== 0;
         crouch = (s.flags & FLAG.CROUCH) !== 0;
         slide = (s.flags & FLAG.SLIDE) !== 0;
+        climb = (s.flags & FLAG.CLIMB) !== 0;
       }
       // Geschwindigkeit und Bewegungsrichtung relativ zur Blickrichtung (für Lauf-, Rückwärts- und Seitwärtsschritte)
       const inv = 1 / Math.max(dt, 1e-3);
@@ -733,7 +773,7 @@ export class Game {
       const distant = p.id !== this.myId && camD2 > 55 ** 2;
       const [lodNear, lodFar] = this.quality.lod || [22, 60];
       m.setLod(camD2 > lodFar ** 2 ? 2 : camD2 > lodNear ** 2 ? 1 : 0);
-      m.update(dt, { distant, heightAt:this.world.heightAt, speed: riding ? 0 : p.speed, moveF: p.moveF, moveR: p.moveR, vy: riding ? 0 : p.vy, grounded: grounded || riding, gliding, alive: p.alive, pitch: p.pitch, sprint, crouch, slide, riding });
+      m.update(dt, { distant, heightAt:this.world.heightAt, speed: riding ? 0 : p.speed, moveF: p.moveF, moveR: p.moveR, vy: riding ? 0 : p.vy, grounded: grounded || riding, gliding, alive: p.alive, pitch: p.pitch, sprint, crouch, slide, riding, climb });
       if (m.nameTag) {
         const d = p.pos.distanceTo(this.camera.position);
         m.nameTag.visible = p.alive && d < 45;
@@ -856,7 +896,7 @@ export class Game {
     }
     // Fadenkreuz zeigt die aktuelle Streuung (Grundstreuung + Dauerfeuer)
     const held = me?.sl[this.activeSlot];
-    const W = held ? WEAPONS[WEAPON_IDS[held[0]]] : null;
+    const W = held ? weaponStats(WEAPON_IDS[held[0]], held[2]) : null;
     const spread = W && W.type === 'gun' ? W.spread * (this.local ? spreadFactor(this.local) : 1) + (this.localBloom || 0) : 0;
     const gap = Math.round(7 + spread * 260);
     if (gap !== this.crossGap) {
@@ -884,14 +924,16 @@ export class Game {
         }
       }
       if (best) {
-        const W = WEAPONS[best.w];
-        const has = me.sl.some((s) => s && WEAPON_IDS[s[0]] === best.w);
+        const label = weaponLabel(best.w, best.r);
+        const own = me.sl.find((s) => s && WEAPON_IDS[s[0]] === best.w);
         const full = me.sl[1] && me.sl[2];
         const key = this.input.touchMode ? '' : '[E] ';
-        canUse = !has;
-        prompt = has ? `${W.name}: Munition wird automatisch aufgenommen`
-          : full ? `${key}${W.name} aufnehmen (tauscht ${WEAPONS[WEAPON_IDS[(me.sl[this.activeSlot >= 1 ? this.activeSlot : 1] || [0])[0]]].name})`
-            : `${key}${W.name} aufnehmen`;
+        canUse = !own;
+        const swap = me.sl[this.activeSlot >= 1 ? this.activeSlot : 1];
+        prompt = own ? (best.r > (own[2] || 0) ? `${label}: wird automatisch aufgewertet` : `${label}: Munition wird automatisch aufgenommen`)
+          : full ? `${key}${label} aufnehmen (tauscht ${weaponLabel(WEAPON_IDS[swap[0]], swap[2])})`
+            : `${key}${label} aufnehmen`;
+        hud.setPromptColor(RARITY_COLORS[weaponStats(best.w, best.r).rarity]);
       }
     }
     hud.setGliding(!!(this.myAlive && this.local?.gliding));
