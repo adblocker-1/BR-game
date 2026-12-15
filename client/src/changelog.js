@@ -6,7 +6,7 @@
 
 export const CHANGELOG = [
   {
-    version: '1.12.0',
+    version: '1.13.0',
     date: '2026-12-15',
     title: 'Legendäre Panzerfaust',
     changes: [
@@ -17,6 +17,20 @@ export const CHANGELOG = [
       { type: 'neu', text: 'Kein Eigenbeschuss im Team. Wer zu nah an der eigenen Explosion steht, bekommt aber selbst die Hälfte ab.' },
       { type: 'besser', text: 'Die KI nimmt die Panzerfaust auf und setzt sie auf mittlere Entfernung ein (zielt auf die Füße, hält bei Bewegung vor), aus der Nähe wechselt sie die Waffe.' },
       { type: 'fix', text: 'Wer ohne Gegner durch eine Explosion oder einen Unfall ausscheidet, sieht jetzt den richtigen Grund statt „Du hast die Partie verlassen“.' },
+    ],
+  },
+  {
+    version: '1.12.0',
+    date: '2026-12-15',
+    title: 'Lebendigere Karten',
+    changes: [
+      { type: 'neu', text: 'Vogelschwärme ziehen ihre Kreise: im Tal Schwalben und Reiher, in Tokio Krähen, Tauben und Möwen hoch über den Dächern.' },
+      { type: 'neu', text: 'Unter den Kirschbäumen fallen Blüten und treiben im Wind, von den anderen Bäumen ab und zu ein Blatt. Über den Wildblumen und im Schreinpark flattern Schmetterlinge.' },
+      { type: 'neu', text: 'Aus den Dächern einiger Bauernhäuser steigt Rauch auf, in Tokio dampft es aus Gullys in der Straße.' },
+      { type: 'neu', text: 'Entenfamilien schwimmen auf Teichen und dem Fluss, auf den Teichen liegen Seerosen.' },
+      { type: 'neu', text: 'Tokio: Leuchtschilder und Automaten pulsieren (manche flackern), Videowände wechseln die Werbung, Laternenketten schaukeln über den Seitenstraßen, rote Warnlichter blinken auf Hochhäusern und dem Fernsehturm.' },
+      { type: 'neu', text: 'Umgebungsgeräusche: Wind in Böen, Vogelgezwitscher und Wasserplätschern im Tal; in Tokio Stadtrauschen, Krähen, ferne Züge und das „Piyo piyo“ der Fußgängerampel an der großen Kreuzung. Hoch in der Luft wird es windiger und stiller. Läuft über den Regler „Effekte“.' },
+      { type: 'besser', text: 'Alles nur Darstellung: kein Einfluss auf Deckung, Treffer oder Beute. Auf „Niedrig“ (Handy) gibt es weniger Teilchen.' },
     ],
   },
   {

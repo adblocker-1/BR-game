@@ -19,6 +19,7 @@ import { MateMarker } from './scene/mateMarker.js';
 import { RocketView } from './scene/rockets.js';
 import { dropAngle } from '../../shared/rocket.js';
 import { MATE_COLORS } from './ui.js';
+import { riverZ, CROSSING } from '../../shared/city.js';
 
 const sunOffset = new THREE.Vector3(-60,48,-50);
 const lightRight = new THREE.Vector3(0,1,0).cross(sunOffset).normalize();
@@ -234,6 +235,33 @@ export class Game {
     if (group.userData.grass) group.userData.grass.material.uniforms.uCam.value.copy(this.camera.position);
   }
 
+  // Umgebungsgeräusche: Nähe zu Wasser und zur Kreuzung, Höhe über Grund (zweimal pro Sekunde gemessen)
+  updateAmbienceSound(dt) {
+    if (!this.world) return;
+    this.ambienceT -= dt;
+    if (this.ambienceT <= 0 || !this.ambienceInfo) {
+      this.ambienceT = 0.5;
+      const { x, y, z } = this.camera.position;
+      const w = this.world;
+      const ground = Math.max(w.heightAt(x, z), WATER_LEVEL);
+      let water = 0, crossing = 0;
+      if (w.map?.kind === 'city') {
+        water = 1 - THREE.MathUtils.smoothstep(Math.abs(z - riverZ(x)), 14, 50);
+        crossing = 1 - THREE.MathUtils.smoothstep(Math.hypot(x - CROSSING.x, z - CROSSING.z), 15, 60);
+      } else {
+        let near = 40;
+        for (let i = 0; i < 12; i++) {
+          const a = (i / 12) * Math.PI * 2;
+          for (const r of [6, 16, 30]) if (r < near && w.heightAt(x + Math.cos(a) * r, z + Math.sin(a) * r) < WATER_LEVEL) near = r;
+        }
+        if (ground <= WATER_LEVEL + 0.01) near = 0;
+        water = 1 - THREE.MathUtils.smoothstep(near, 4, 34);
+      }
+      this.ambienceInfo = { water, crossing, crossingX: CROSSING.x, crossingZ: CROSSING.z, height: y - ground };
+    }
+    this.sfx.updateAmbience(dt, this.ambienceInfo);
+  }
+
   // ---------- Partie starten/beenden ----------
 
   start(data) {
@@ -245,6 +273,9 @@ export class Game {
     this.world = createWorld(data.seed, data.map);
     this.worldGroup = buildWorldMesh(this.world, this.quality);
     this.scene.add(this.worldGroup);
+    this.sfx.startAmbience(this.world.map?.kind === 'city' ? 'city' : 'valley');
+    this.ambienceT = 0;
+    this.ambienceInfo = null;
     this.zoneMesh = createZoneMesh();
     this.scene.add(this.zoneMesh.wall);
     this.zone = data.zone;
@@ -361,6 +392,7 @@ export class Game {
     this.dragon = null;
     if (this.vehicles) for (const v of this.vehicles.values()) v.model.dispose();
     this.stopEngines();
+    this.sfx.stopAmbience();
     this.vehicles = null;
     this.effects.clear();
     this.rockets.clear();
@@ -1523,6 +1555,7 @@ export class Game {
     this.rockets.update(dt, this.world);
     this.effects.update(dt, this.camera.position, this.time);
     this.animateWorld(this.worldGroup);
+    this.updateAmbienceSound(dt);
     if (this.zone && this.zoneMesh) {
       const w = this.zoneMesh.wall;
       w.visible = this.zone.r > 0.3;
