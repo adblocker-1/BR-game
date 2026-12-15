@@ -18,6 +18,14 @@ export const CHANGELOG = [
     ],
   },
   {
+    version: '1.7.2',
+    date: '2026-12-15',
+    title: 'Aufgeräumte Rangliste',
+    changes: [
+      { type: 'besser', text: 'Die Rangliste wird bei jedem Serverstart von automatisch vergebenen Namen wie „Spieler1234“ befreit. Wer gewertet werden will, gibt sich einen eigenen Namen.' },
+    ],
+  },
+  {
     version: '1.7.1',
     date: '2026-12-15',
     title: 'Immer volle Partien',

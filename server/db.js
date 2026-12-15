@@ -2,6 +2,7 @@
 // zwingend erforderlich: Fällt sie aus, läuft das Spiel weiter und Fehler werden protokolliert.
 import fs from 'node:fs';
 import path from 'node:path';
+import { isGenericName } from './game/validation.js';
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS matches (
@@ -53,6 +54,7 @@ function nullDb(reason) {
     playerStats() { return null; },
     recentMatches() { return []; },
     nameOwner() { return null; },
+    purgeGenericNames() { return 0; },
     close() {},
   };
 }
@@ -109,6 +111,10 @@ function prepareStatements(db) {
     selectPlayer: db.prepare(`SELECT ${columns} FROM player_stats WHERE name = ?`),
     selectOwner: db.prepare('SELECT key_hash AS keyHash FROM name_owners WHERE name = ?'),
     claimName: db.prepare('INSERT OR IGNORE INTO name_owners (name, key_hash, claimed_at) VALUES (?, ?, ?)'),
+    // Kandidaten für die Bereinigung; das genaue Muster prüft isGenericName()
+    selectSpielerNames: db.prepare("SELECT name FROM player_stats WHERE name LIKE 'spieler%' UNION SELECT name FROM name_owners WHERE name LIKE 'spieler%'"),
+    deleteStats: db.prepare('DELETE FROM player_stats WHERE name = ?'),
+    deleteOwner: db.prepare('DELETE FROM name_owners WHERE name = ?'),
     selectRecent: db.prepare(`SELECT id, mode, ended_at AS endedAt, duration_s AS duration, winner_name AS winner,
       winner_is_bot AS winnerIsBot, participants, humans FROM matches ORDER BY id DESC LIMIT ?`),
   };
@@ -161,6 +167,19 @@ function createRecorder(db, st) {
   });
 }
 
+// Rangliste von automatisch vergebenen Namen (Spieler1234) bereinigen. Entfernt deren
+// Ranglistenwerte und die Namensbindung; die Partienhistorie bleibt unverändert.
+function createPurger(db, st) {
+  return db.transaction(() => {
+    const names = st.selectSpielerNames.all().map((r) => r.name).filter(isGenericName);
+    for (const name of names) {
+      st.deleteStats.run(name);
+      st.deleteOwner.run(name);
+    }
+    return names.length;
+  });
+}
+
 const clampLimit = (limit) => Math.max(1, Math.min(50, limit | 0));
 
 export async function openDatabase(dbPath, log = console) {
@@ -170,6 +189,7 @@ export async function openDatabase(dbPath, log = console) {
   if (error) return nullDb(error);
   const st = prepareStatements(db);
   const recordTx = createRecorder(db, st);
+  const purgeTx = createPurger(db, st);
   log.info(`[DB] SQLite-Datenbank geöffnet: ${path.resolve(dbPath)}`);
 
   // Datenbankfehler protokollieren statt das Spiel zu stören
@@ -189,6 +209,7 @@ export async function openDatabase(dbPath, log = console) {
     playerStats: guarded('Statistik konnte nicht gelesen werden', null, (name) => st.selectPlayer.get(name) || null),
     nameOwner: guarded('Namensbesitz konnte nicht gelesen werden', null, (name) => st.selectOwner.get(name)?.keyHash || null),
     recentMatches: guarded('Partien konnten nicht gelesen werden', [], (limit = 10) => st.selectRecent.all(clampLimit(limit))),
+    purgeGenericNames: guarded('Rangliste konnte nicht bereinigt werden', 0, () => purgeTx()),
     close() {
       try { db.close(); } catch { /* ignorieren */ }
     },
