@@ -2,7 +2,7 @@
 // Änderungen hier wirken auf Simulation (Server) und Vorhersage (Client) gleichermaßen.
 
 export const GAME_NAME = 'Kumo Royale';
-export const PROTOCOL_VERSION = 6; // 6: Waffen-Seltenheiten, neue Waffen, Klettern, wandernde Endzone
+export const PROTOCOL_VERSION = 7; // 7: Figuren-Attribute (Lebenspunkte, Tempo, Waffenplätze)
 
 // Simulation
 export const TICK_RATE = 30; // Server-Simulationsschritte pro Sekunde

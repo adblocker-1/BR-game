@@ -1,5 +1,5 @@
 // DOM-Oberfläche: Menüs, Lobby, HUD und Ergebnisanzeige.
-import { CHARACTERS, getCharacter } from '../../shared/characters.js';
+import { CHARACTERS, getCharacter, characterTraits } from '../../shared/characters.js';
 import { WEAPONS, WEAPON_IDS, RARITY_COLORS, RARITY_NAMES, weaponStats } from '../../shared/weapons.js';
 import { MAX_HP, MAX_ARMOR, DEFAULT_MAX_PLAYERS } from '../../shared/constants.js';
 import { MAPS, getMap } from '../../shared/maps.js';
@@ -59,11 +59,11 @@ export class Hud {
     $('zone-vignette').classList.remove('on');
   }
 
-  setHealth(hp, armor) {
-    const key = `${hp}|${armor}`;
+  setHealth(hp, armor, maxHp = MAX_HP) {
+    const key = `${hp}|${armor}|${maxHp}`;
     if (this.cache.health === key) return;
     this.cache.health = key;
-    $('hp-fill').style.width = `${(Math.max(0, hp) / MAX_HP) * 100}%`;
+    $('hp-fill').style.width = `${Math.min(1, Math.max(0, hp) / maxHp) * 100}%`;
     $('armor-fill').style.width = `${(Math.max(0, armor) / MAX_ARMOR) * 100}%`;
     $('hp-text').textContent = `${hp} LP`;
     $('armor-text').textContent = armor > 0 ? `Schild ${armor}` : 'kein Schild';
@@ -335,7 +335,9 @@ export class Menu {
     for (const el of document.querySelectorAll('.char-card')) el.setAttribute('aria-pressed',el.dataset.id === id);
     const c = getCharacter(id);
     $('char-number').textContent = `${String(CHARACTERS.indexOf(c)+1).padStart(2,'0')} / ${String(CHARACTERS.length).padStart(2,'0')}`;
-    $('char-desc').innerHTML = `<h2>${c.name}</h2><span>${c.title}</span>`;
+    // Vor- und Nachteile der Figur (Werte aus shared/characters.js, gelten auch auf dem Server)
+    const traits = characterTraits(id).map((t) => `<li class="${t.good ? 'pro' : 'con'}"><i aria-hidden="true">${t.good ? '+' : '−'}</i>${t.text}</li>`).join('');
+    $('char-desc').innerHTML = `<h2>${c.name}</h2><span>${c.title}</span><ul class="char-traits" aria-label="Eigenschaften">${traits}</ul>`;
     this.onCharacterChange?.(id);
   }
 

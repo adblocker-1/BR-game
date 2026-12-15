@@ -11,6 +11,7 @@ import { Effects, createZoneMesh, createLootMesh, disposeObject } from './scene/
 import { createRenderPipeline, setupLights, QUALITY } from './scene/pipeline.js';
 import { applyPaperScene } from './scene/paper.js';
 import { Predictor } from './prediction.js';
+import { characterStats } from '../../shared/characters.js';
 
 const sunOffset = new THREE.Vector3(-60,48,-50);
 const lightRight = new THREE.Vector3(0,1,0).cross(sunOffset).normalize();
@@ -249,7 +250,9 @@ export class Game {
 
     this.snapshots = [];
     this.timeOffset = null;
-    this.prediction = new Predictor(this.world);
+    const mine = data.players.find((p) => p.id === this.myId);
+    this.myStats = characterStats(mine?.character);
+    this.prediction = new Predictor(this.world, this.myStats);
     this.seq = 0;
     this.inputAcc = 0;
     this.me = null;
@@ -877,7 +880,7 @@ export class Game {
     const hud = this.hud;
     const selfP = this.players.get(this.myId);
     if (me) {
-      hud.setHealth(me.hp, me.ar);
+      hud.setHealth(me.hp, me.ar, this.myStats?.hp);
       hud.setSlots(me.sl, this.activeSlot, this.predictedAmmo);
       if (me.hp < this.lastHp && me.out) hud.damageFlash(0.35);
       this.lastHp = me.hp;
@@ -886,7 +889,7 @@ export class Game {
     // Fadenkreuz zeigt die aktuelle Streuung (Grundstreuung + Dauerfeuer)
     const held = me?.sl[this.activeSlot];
     const W = held ? weaponStats(WEAPON_IDS[held[0]], held[2]) : null;
-    const spread = W && W.type === 'gun' ? W.spread * (this.local ? spreadFactor(this.local) : 1) + (this.localBloom || 0) : 0;
+    const spread = W && W.type === 'gun' ? W.spread * (this.myStats?.spread ?? 1) * (this.local ? spreadFactor(this.local) : 1) + (this.localBloom || 0) : 0;
     const gap = Math.round(7 + spread * 260);
     if (gap !== this.crossGap) {
       this.crossGap = gap;
@@ -915,7 +918,7 @@ export class Game {
       if (best) {
         const label = weaponLabel(best.w, best.r);
         const own = me.sl.find((s) => s && WEAPON_IDS[s[0]] === best.w);
-        const full = me.sl[1] && me.sl[2];
+        const full = me.sl.every(Boolean);
         const key = this.input.touchMode ? '' : `[${this.input.binds.label('use')}] `;
         canUse = !own;
         const swap = me.sl[this.activeSlot >= 1 ? this.activeSlot : 1];

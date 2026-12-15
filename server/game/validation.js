@@ -1,5 +1,5 @@
 // Prüfung und Begrenzung aller vom Client gelieferten Werte.
-import { CHARACTER_IDS } from '../../shared/characters.js';
+import { CHARACTER_IDS, MAX_WEAPON_SLOTS } from '../../shared/characters.js';
 import { KEY_MASK, MAX_PITCH } from '../../shared/constants.js';
 import { MAP_IDS, DEFAULT_MAP } from '../../shared/maps.js';
 
@@ -54,7 +54,7 @@ export function sanitizeInput(raw) {
   let y = finiteOr(raw.y, 0);
   y = ((y % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
   const p = Math.max(-MAX_PITCH, Math.min(MAX_PITCH, finiteOr(raw.p, 0)));
-  const w = Number.isInteger(raw.w) && raw.w >= 0 && raw.w <= 2 ? raw.w : -1;
+  const w = Number.isInteger(raw.w) && raw.w >= 0 && raw.w <= MAX_WEAPON_SLOTS ? raw.w : -1;
   const v = typeof raw.v === 'number' && Number.isFinite(raw.v) && raw.v >= 0 ? raw.v : null;
   return { s, k, y, p, w, v };
 }

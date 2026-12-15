@@ -1,6 +1,6 @@
 // Einfache KI-Gegner. Sie erzeugen dieselben Eingaben wie menschliche Spieler
 // (Tasten, Blickrichtung, Waffenslot) und durchlaufen damit dieselbe Simulation.
-import { KEY, PICKUP_RANGE, MAX_HP } from '../../shared/constants.js';
+import { KEY, PICKUP_RANGE } from '../../shared/constants.js';
 import { BASE_WEAPONS, weaponStats } from '../../shared/weapons.js';
 
 // Wert einer Waffe für Bots: Grundstärke plus Seltenheit
@@ -351,10 +351,11 @@ export class BotBrain {
     let item = null;
     if (guns.length === 0) item = this.nearestLoot((it) => it.t === 'weapon', 80);
     if (!item && guns.length && totalAmmo < 15) item = this.nearestLoot((it) => it.t === 'ammo' || it.t === 'weapon', 60);
-    if (!item && p.hp < MAX_HP * 0.7) item = this.nearestLoot((it) => it.t === 'medkit', 55);
+    if (!item && p.hp < p.maxHp * 0.7) item = this.nearestLoot((it) => it.t === 'medkit', 55);
     if (!item && p.armor < 40) item = this.nearestLoot((it) => it.t === 'armor', 45);
-    if (!item && guns.length < 2) item = this.nearestLoot((it) => it.t === 'weapon' && !guns.some((g) => g.w === it.w), 45);
-    if (!item && guns.length === 2) {
+    const gunSlots = p.slots.length - 1;
+    if (!item && guns.length < gunSlots) item = this.nearestLoot((it) => it.t === 'weapon' && !guns.some((g) => g.w === it.w), 45);
+    if (!item && guns.length === gunSlots) {
       const worst = Math.min(...guns.map((g) => worth(g.w, g.r)));
       item = this.nearestLoot((it) => it.t === 'weapon' && (guns.some((g) => g.w === it.w) ? guns.some((g) => g.w === it.w && it.r > g.r) : worth(it.w, it.r) > worst + 0.5), 35);
     }
@@ -396,7 +397,7 @@ export class BotBrain {
     const p = this.p;
     let bestSlot = 0;
     let bestScore = 0;
-    for (let i = 1; i <= 2; i++) {
+    for (let i = 1; i < p.slots.length; i++) {
       const s = p.slots[i];
       if (!s || s.ammo <= 0) continue;
       // Seltenheit zählt, die passende Entfernung aber mehr: jede Waffe hat ihren Bereich
