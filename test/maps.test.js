@@ -57,7 +57,7 @@ for (const map of Object.values(MAPS)) {
 
 test('Kirschhof ist auf schnelle Runden getrimmt', () => {
   const k = MAPS.kirschhof, b = MAPS.bergtal;
-  assert.ok(k.half * 2 < 400 && k.singlePlayers <= 16);
+  assert.ok(k.half * 2 < 400 && k.singlePlayers <= 32);
   assert.ok(zoneTime(k) < 200, `Zone schließt nach ${zoneTime(k)} s`);
   assert.ok(zoneTime(k) < zoneTime(b) / 2);
   const room = new Room({ id: 'k', mode: 'single', maxPlayers: k.singlePlayers, lobbyWait: 0, seed: 9, map: 'kirschhof', transport, log: silent });

@@ -210,14 +210,19 @@ export class Hud {
 
   renderScoreboard(rows, myId) {
     rows.sort((a, b) => (b.alive - a.alive) || b.kills - a.kills);
-    // Ab 15 Teilnehmenden zwei Spalten nebeneinander, damit bis zu 32 Zeilen ohne Scrollen passen
-    const columns = rows.length > 14 ? [rows.slice(0, Math.ceil(rows.length / 2)), rows.slice(Math.ceil(rows.length / 2))] : [rows];
-    const table = (list) => `<table><thead><tr><th>Name</th><th>Status</th><th>Elim.</th></tr></thead><tbody>${list
-      .map((r) => `<tr class="${r.alive ? '' : 'dead'} ${r.id === myId ? 'me' : ''}"><td>${escapeHtml(r.name)}${r.bot ? ' <span class="muted">(KI)</span>' : ''}</td><td>${r.alive ? 'im Spiel' : 'raus'}</td><td>${r.kills}</td></tr>`)
+    // Ab 15 Teilnehmenden zwei Spalten nebeneinander, ab 33 bis zu vier schmale Spalten (je höchstens 25 Zeilen),
+    // damit auch 100 Teilnehmende ohne Scrollen passen. Schmale Spalten lassen „Status“ weg (Ausgeschiedene sind durchgestrichen).
+    const count = rows.length > 32 ? Math.min(4, Math.ceil(rows.length / 25)) : rows.length > 14 ? 2 : 1;
+    const per = Math.ceil(rows.length / count);
+    const columns = Array.from({ length: count }, (_, i) => rows.slice(i * per, (i + 1) * per));
+    const compact = count > 2;
+    const table = (list) => `<table><thead><tr><th>Name</th>${compact ? '' : '<th>Status</th>'}<th>Elim.</th></tr></thead><tbody>${list
+      .map((r) => `<tr class="${r.alive ? '' : 'dead'} ${r.id === myId ? 'me' : ''}"><td>${escapeHtml(r.name)}${r.bot ? ` <span class="muted">${compact ? 'KI' : '(KI)'}</span>` : ''}</td>${compact ? '' : `<td>${r.alive ? 'im Spiel' : 'raus'}</td>`}<td>${r.kills}</td></tr>`)
       .join('')}</tbody></table>`;
     const alive = rows.filter((r) => r.alive).length;
     const html = `<h2>Teilnehmer <span class="muted">${alive} von ${rows.length} im Spiel</span><button class="score-close mob" aria-label="Übersicht schließen">×</button></h2><div class="score-cols">${columns.map(table).join('')}</div>`;
     $('scoreboard').classList.toggle('wide', columns.length > 1);
+    $('scoreboard').classList.toggle('compact', compact);
     this.set('scoreboard', html);
   }
 
@@ -418,7 +423,9 @@ export class LobbyView {
     else status = `Warte auf Spieler (${info.humans}/${info.max}) – automatischer Start in ${info.lobbyTimer}s`;
     $('lobby-status').textContent = status;
     const players = info.players.map((p) => `<li>${escapeHtml(p.name)}${p.id === myId ? ' (du)' : ''}${p.id === info.hostId ? ' ★' : ''}</li>`);
-    for (let i = 0; i < info.bots; i++) players.push('<li class="bot">KI-Gegner</li>');
+    // Viele KI-Plätze (bis zu 99) als eine Kachel zusammenfassen statt die Lobby zu fluten
+    if (info.bots > 6) players.push(`<li class="bot">+ ${info.bots} KI-Gegner</li>`);
+    else for (let i = 0; i < info.bots; i++) players.push('<li class="bot">KI-Gegner</li>');
     $('lobby-players').innerHTML = players.join('');
     $('lobby-notice').textContent = info.humans <= 1
       ? (single

@@ -1,6 +1,6 @@
 // Matchmaking, Raumverwaltung und feste Simulationsschleife.
 import { randomBytes } from 'node:crypto';
-import { TICK_DT, SINGLE_PLAYER_COUNT } from '../../shared/constants.js';
+import { TICK_DT } from '../../shared/constants.js';
 import { Room } from './Room.js';
 import { sanitizeCharacter, sanitizeMode, sanitizeName, sanitizeRoomCode, sanitizeMap } from './validation.js';
 import { getMap } from '../../shared/maps.js';
@@ -93,7 +93,7 @@ export class RoomManager {
     const id = `${mode === 'single' ? 'S' : 'M'}-${randomBytes(4).toString('hex')}`;
     const map = getMap(mapId);
     // Einzelspieler: so viele Teilnehmende, wie die Karte vorsieht; Mehrspieler: Servereinstellung, höchstens Kartengrenze
-    const single = map.id === 'bergtal' ? Math.max(this.config.maxPlayers, SINGLE_PLAYER_COUNT) : map.singlePlayers;
+    const single = map.singlePlayers;
     const room = new Room({
       id,
       mode,

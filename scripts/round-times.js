@@ -1,12 +1,12 @@
 // Vergleichbare Testpartien ohne Netzwerk oder Schreiben von Spielstatistiken.
 // Aufruf: node scripts/round-times.js [karte] [anzahl]   (karte: bergtal, kirschhof, tokio)
 import { Room } from '../server/game/Room.js';
-import { TICK_DT, DEFAULT_MAX_PLAYERS } from '../shared/constants.js';
+import { TICK_DT } from '../shared/constants.js';
 import { getMap } from '../shared/maps.js';
 
 const map = getMap(process.argv[2]);
 const runs = Number(process.argv[3]) || 12;
-const players = Math.min(DEFAULT_MAX_PLAYERS, map.maxPlayers);
+const players = map.singlePlayers;
 const results = [];
 const limit = map.zone.phases.reduce((n, p) => n+p.wait+p.shrink, 0) + map.zone.move.time + 60;
 for (let seed=1; seed<=runs; seed++) {

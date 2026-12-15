@@ -336,6 +336,10 @@ body.touch .slot .tier { font-size: 0.5rem; }
 #scoreboard .score-cols { display: flex; gap: 18px; align-items: flex-start; }
 #scoreboard .score-cols table { flex: 1; }
 #scoreboard.wide td, #scoreboard.wide th { padding: 3px 6px; }
+#scoreboard.compact { width: min(1180px, 97vw); }
+#scoreboard.compact .score-cols { gap: 10px; }
+#scoreboard.compact table { font-size: 0.8rem; }
+#scoreboard.compact td, #scoreboard.compact th { padding: 2px 5px; }
 #scoreboard h2 .muted { font-size: 0.8rem; font-weight: 700; margin-left: 8px; }
 .standings-scroll { max-height: min(52vh, 560px); overflow-y: auto; margin-bottom: 12px; }
 .standings-scroll thead th { position: sticky; top: 0; background: #142744; }
