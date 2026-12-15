@@ -1,6 +1,7 @@
 // Einstiegspunkt des Browser-Clients: verbindet Menüs, Netzwerk und Spielansicht.
 import './styles.css';
 import './showcase.css';
+import './paper.css';
 import { Net } from './net.js';
 import { Input } from './input.js';
 import { Sfx } from './audio.js';
@@ -178,6 +179,10 @@ $('t-pause').addEventListener('click', () => input.exitLock());
 $('t-board').addEventListener('click', () => {
   if (phase === 'playing') hud.toggleScoreboard(!hud.scoreboardVisible);
 });
+// Auf dem Handy liegt die Übersicht über dem Spiel: Antippen schließt sie
+$('scoreboard').addEventListener('click', () => {
+  if (input.touchMode) hud.toggleScoreboard(false);
+});
 $('btn-mute').addEventListener('click', (e) => {
   e.stopPropagation();
   hud.toast(sfx.toggleMute() ? 'Ton aus' : 'Ton an');
@@ -188,6 +193,17 @@ $('slots').addEventListener('pointerdown', (e) => {
   e.preventDefault();
   input.slotRequest = [...slot.parentElement.children].indexOf(slot);
 });
+// Design: „Anime“ (Standard) oder Entwurf „Paperwork“; auch per ?design=paper
+const themeSelect = $('theme-input');
+function applyTheme(name) {
+  const theme = name === 'paper' ? 'paper' : 'anime';
+  document.body.classList.toggle('paper', theme === 'paper');
+  themeSelect.value = theme;
+  localStorage.setItem('kumo.theme', theme);
+}
+applyTheme(new URLSearchParams(location.search).get('design') || localStorage.getItem('kumo.theme'));
+themeSelect.addEventListener('change', () => applyTheme(themeSelect.value));
+
 const touchSelect = $('touch-input');
 touchSelect.value = input.touchPref;
 touchSelect.addEventListener('change', () => input.setTouchPref(touchSelect.value));

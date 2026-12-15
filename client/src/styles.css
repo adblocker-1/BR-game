@@ -509,7 +509,11 @@ body.touch #touch-ui { display: block; position: absolute; inset: 0; --safe-l: e
 #touch-ui.gliding :is(.t-fire, .t-fire2, .t-jump, .t-use),
 #touch-ui.dead :is(.tbtn, .zone-move, .joy) { display: none; }
 #touch-ui.gliding .t-crouch { width: 72px; height: 72px; right: calc(30px + var(--safe-r)); bottom: calc(80px + var(--safe-b)); }
-#touch-ui .touch-top { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); display: flex; gap: 8px; pointer-events: auto; }
+#touch-ui .touch-top { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); display: flex; gap: 8px; pointer-events: auto; z-index: 3; }
+#touch-ui .touch-top button.active { background: #ffda92; color: #15213d; }
+/* Die Übersicht bleibt unter Pause/Übersicht-Tasten und schließt per Antippen oder × */
+body.touch #scoreboard { top: calc(50% + 26px); max-height: calc(100vh - 80px); cursor: pointer; }
+#scoreboard .score-close { position: absolute; right: 10px; top: 10px; width: 40px; height: 40px; border-radius: 50%; border: 0; font: 700 26px/1 inherit; background: #1d153014; color: inherit; }
 #touch-ui .touch-top button {
   width: 44px; height: 44px; padding: 0; border-radius: 6px; display: grid; place-items: center;
   color: #fffaf0; background: #0f1a26cc; border: 1px solid #fff3; touch-action: manipulation;
