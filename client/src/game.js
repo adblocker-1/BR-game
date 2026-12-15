@@ -501,6 +501,8 @@ export class Game {
     }
     const yaw = ((this.input.yaw % TWO_PI) + TWO_PI) % TWO_PI;
     const inp = { s: ++this.seq, k: keys, y: yaw, p: Math.max(-MAX_PITCH, Math.min(MAX_PITCH, this.input.pitch)), w };
+    // Ansichtszeit: Zu diesem Serverzeitpunkt sieht der Spieler die Gegner gerade (Lag-Ausgleich beim Treffen)
+    if (this.timeOffset !== null) inp.v = Math.max(0, Math.round((this.serverNow() - INTERP_DELAY) * 1000) / 1000);
     this.net.sendInput(inp);
     if (this.local && this.myAlive && !this.ended) {
       this.prediction.predict(inp.s, keys, yaw);

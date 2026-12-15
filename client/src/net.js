@@ -1,7 +1,7 @@
 // Socket.IO-Verbindung. Ohne URL verbindet sich der Client mit dem Server, der die Seite ausgeliefert hat
 // (in der Produktion derselbe Node-Server; in der Entwicklung leitet Vite /socket.io weiter).
 import { io } from 'socket.io-client';
-import { PROTOCOL_VERSION } from '../../shared/constants.js';
+import { KEY, PROTOCOL_VERSION } from '../../shared/constants.js';
 
 export class Net {
   constructor() {
@@ -51,7 +51,10 @@ export class Net {
   }
 
   sendInput(input) {
-    if (this.socket.connected) this.socket.volatile.emit('input', input);
+    if (!this.socket.connected) return;
+    // Schüsse dürfen nicht verloren gehen; reine Bewegung darf bei Stau verworfen werden
+    if (input.k & KEY.FIRE) this.socket.emit('input', input);
+    else this.socket.volatile.emit('input', input);
   }
 }
 

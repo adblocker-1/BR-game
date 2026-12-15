@@ -14,6 +14,7 @@ export class Input {
     this.pitch = -0.1;
     this.sensitivity = Number(localStorage.getItem('kumo.sens')) || 1;
     this.useLatch = false;
+    this.fireLatch = false; // kurzer Klick zwischen zwei Eingabepaketen soll trotzdem schießen
     this.slotRequest = -1;
     this.wheel = 0;
     this.enabled = false;
@@ -36,7 +37,10 @@ export class Input {
     document.addEventListener('mousedown', (e) => {
       // Touch-Geräte senden nach jedem Tippen zusätzlich Mausereignisse
       if (!this.locked || this.touchMode) return;
-      if (e.button === 0) this.mouseDown = true;
+      if (e.button === 0) {
+        this.mouseDown = true;
+        this.fireLatch = true;
+      }
       this.emit('click', e);
     });
     document.addEventListener('mouseup', (e) => {
@@ -159,6 +163,7 @@ export class Input {
   sample() {
     if (!this.locked) {
       this.useLatch = false;
+      this.fireLatch = false;
       return 0;
     }
     const k = this.keys;
@@ -170,7 +175,8 @@ export class Input {
     if (k.has('Space')) bits |= KEY.JUMP;
     if (k.has('ShiftLeft') || k.has('ShiftRight')) bits |= KEY.SPRINT;
     if (k.has('KeyC')) bits |= KEY.CROUCH; // Ducken (im Sprint: Slide); Strg wäre mit W = Tab schließen
-    if (this.mouseDown) bits |= KEY.FIRE;
+    if (this.mouseDown || this.fireLatch) bits |= KEY.FIRE;
+    this.fireLatch = false;
     if (this.touchMode && this.touch) bits |= this.touch.bits();
     if (this.useLatch) {
       bits |= KEY.USE;
