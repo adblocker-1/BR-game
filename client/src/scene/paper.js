@@ -5,7 +5,6 @@
 // - Wolken aus Pappe, die an Fäden vom Himmel hängen (Papiertheater)
 // - feine Papierstruktur in der Farbkorrektur, sonst kein Filter über dem Bild
 import * as THREE from 'three';
-import { setToonTheme } from './toon.js';
 
 export const PAPER = {
   paper: new THREE.Color('#f4ecd9'),
@@ -25,7 +24,7 @@ const NOISE_GLSL = `
   float fbm(vec2 p){ float v = 0.0, a = 0.5; for (int i = 0; i < 3; i++) { v += a * noise(p); p *= 2.07; a *= 0.5; } return v; }
 `;
 
-// Farbkorrektur für den Papierlook (ersetzt die Anime-Farbkorrektur, vor dem OutputPass, lineare Farben):
+// Farbkorrektur für den Papierlook (vor dem OutputPass, lineare Farben):
 // klare, kräftige Bastelpapier-Farben, helle Schatten und eine sehr feine Papierstruktur – nichts, was die Sicht stört.
 export const PaperShader = {
   uniforms: {
@@ -228,44 +227,16 @@ function mulberry(a) {
   };
 }
 
-// Szene zwischen Anime und Papier umschalten (Licht, Dunst, Himmel, Schattierung, Umrissfarbe)
-export function applySceneTheme(game, theme) {
-  const paper = theme === 'paper';
-  setToonTheme(paper ? 'paper' : 'anime');
-  const s = game.sceneDefaults || (game.sceneDefaults = {
-    fog: game.scene.fog.color.clone(),
-    density: game.scene.fog.density,
-    hemi: game.hemi.color.clone(),
-    ground: game.hemi.groundColor.clone(),
-    hemiI: game.hemi.intensity,
-    sun: game.sun.color.clone(),
-    sunI: game.sun.intensity,
-  });
-  if (paper) {
-    game.scene.fog.color.set(PAPER.fog);
-    game.scene.fog.density = s.density * 0.8;
-    game.hemi.color.set('#e9f3ff');
-    game.hemi.groundColor.set('#d8c7a4');
-    game.hemi.intensity = s.hemiI * 1.25;
-    game.sun.color.set('#fff6e4');
-    game.sun.intensity = s.sunI * 0.9;
-  } else {
-    game.scene.fog.color.copy(s.fog);
-    game.scene.fog.density = s.density;
-    game.hemi.color.copy(s.hemi);
-    game.hemi.groundColor.copy(s.ground);
-    game.hemi.intensity = s.hemiI;
-    game.sun.color.copy(s.sun);
-    game.sun.intensity = s.sunI;
-  }
-  if (paper && !game.paperSky) {
-    game.paperSky = buildPaperSky();
-    game.paperClouds = buildPaperClouds();
-    game.scene.add(game.paperSky, game.paperClouds);
-  }
-  if (game.paperSky) {
-    game.paperSky.visible = paper;
-    game.paperClouds.visible = paper;
-  }
-  game.sky.visible = !paper;
+// Licht, Dunst und Himmel der Szene auf den Papierlook einstellen (einmal beim Start)
+export function applyPaperScene(game) {
+  game.scene.fog.color.set(PAPER.fog);
+  game.scene.fog.density *= 0.8;
+  game.hemi.color.set('#e9f3ff');
+  game.hemi.groundColor.set('#d8c7a4');
+  game.hemi.intensity *= 1.25;
+  game.sun.color.set('#fff6e4');
+  game.sun.intensity *= 0.9;
+  game.paperSky = buildPaperSky();
+  game.paperClouds = buildPaperClouds();
+  game.scene.add(game.paperSky, game.paperClouds);
 }

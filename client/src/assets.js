@@ -1,7 +1,7 @@
 // Lädt die gemalten Texturen vor, damit beim ersten Bild nichts untexturiert aufblitzt.
 // Die Dateien liegen in client/public/textures und werden vom Spielserver selbst ausgeliefert.
 export const TEXTURE_FILES = [
-  'sky.jpg', 'mountains.webp', 'grass.jpg', 'paving.jpg', 'wall.jpg', 'roof.jpg', 'crate.jpg', 'stonewall.jpg',
+  'mountains.webp', 'grass.jpg', 'paving.jpg', 'wall.jpg', 'roof.jpg', 'crate.jpg', 'stonewall.jpg',
   'rock.jpg',
   'face-kaito.png', 'face-ren.png', 'face-takeshi.png', 'face-aiko.png', 'face-yuna.png', 'face-hikari.png',
 ];
