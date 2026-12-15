@@ -1,6 +1,6 @@
 // Einfache KI-Gegner. Sie erzeugen dieselben Eingaben wie menschliche Spieler
 // (Tasten, Blickrichtung, Waffenslot) und durchlaufen damit dieselbe Simulation.
-import { KEY, PICKUP_RANGE, ARENA_HALF, MAX_HP } from '../../shared/constants.js';
+import { KEY, PICKUP_RANGE, MAX_HP } from '../../shared/constants.js';
 import { BASE_WEAPONS, weaponStats } from '../../shared/weapons.js';
 
 // Wert einer Waffe für Bots: Grundstärke plus Seltenheit
@@ -381,8 +381,9 @@ export class BotBrain {
     for (let i = 0; i < 10; i++) {
       const a = this.rand() * Math.PI * 2;
       const d = Math.sqrt(this.rand()) * r;
-      const x = Math.max(-ARENA_HALF + 5, Math.min(ARENA_HALF - 5, (local ? p.x : cx) + Math.cos(a) * d));
-      const z = Math.max(-ARENA_HALF + 5, Math.min(ARENA_HALF - 5, (local ? p.z : cz) + Math.sin(a) * d));
+      const lim = this.room.world.half - 5;
+      const x = Math.max(-lim, Math.min(lim, (local ? p.x : cx) + Math.cos(a) * d));
+      const z = Math.max(-lim, Math.min(lim, (local ? p.z : cz) + Math.sin(a) * d));
       if (!pointInsideCollider(this.room.world, x, z, 1)) {
         this.goal = { x, z };
         this.goalItem = null;

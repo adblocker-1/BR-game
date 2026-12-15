@@ -1,5 +1,6 @@
 // Minikarte: Arena, Hindernisse, aktuelle und nächste Zone, eigene Position.
 import { ARENA_HALF } from '../../shared/constants.js';
+import { STREET_LINES, streetWidth, riverZ, RIVER, PARK } from '../../shared/city.js';
 
 export class Minimap {
   constructor(canvas) {
@@ -14,22 +15,27 @@ export class Minimap {
     bg.width = size;
     bg.height = size;
     const ctx = bg.getContext('2d');
-    const s = size / (ARENA_HALF * 2);
-    const tx = (x) => (x + ARENA_HALF) * s;
-    ctx.fillStyle = '#54726a';
-    ctx.fillRect(0, 0, size, size);
-    // Höhenschattierung
-    for (let y = 0; y < size; y += 6) {
-      for (let x = 0; x < size; x += 6) {
-        const h = world.heightAt(x / s - ARENA_HALF, y / s - ARENA_HALF);
-        ctx.fillStyle = h > 0 ? `rgba(255,255,220,${Math.min(0.3, h * 0.035)})` : `rgba(20,60,40,${Math.min(0.25, -h * 0.05)})`;
-        ctx.fillRect(x, y, 6, 6);
+    const H = world.half ?? ARENA_HALF;
+    this.half = H;
+    const s = size / (H * 2);
+    const tx = (x) => (x + H) * s;
+    if (world.map?.kind === 'city') this.drawCity(ctx, world, s, tx);
+    else {
+      ctx.fillStyle = '#54726a';
+      ctx.fillRect(0, 0, size, size);
+      // Höhenschattierung
+      for (let y = 0; y < size; y += 6) {
+        for (let x = 0; x < size; x += 6) {
+          const h = world.heightAt(x / s - H, y / s - H);
+          ctx.fillStyle = h > 0 ? `rgba(255,255,220,${Math.min(0.3, h * 0.035)})` : `rgba(20,60,40,${Math.min(0.25, -h * 0.05)})`;
+          ctx.fillRect(x, y, 6, 6);
+        }
       }
+      ctx.fillStyle = '#eadcc2';
+      ctx.beginPath();
+      ctx.arc(tx(0), tx(0), 14 * s, 0, Math.PI * 2);
+      ctx.fill();
     }
-    ctx.fillStyle = '#eadcc2';
-    ctx.beginPath();
-    ctx.arc(tx(0), tx(0), 14 * s, 0, Math.PI * 2);
-    ctx.fill();
     for (const d of world.decor) {
       if (d.type === 'house') {
         ctx.fillStyle = d.door === 1 ? "#98544a" : "#263441";
@@ -61,6 +67,17 @@ export class Minimap {
         ctx.closePath();
         ctx.fill();
         ctx.stroke();
+      } else if (d.type === 'building') {
+        ctx.fillStyle = d.h > 30 ? '#33404f' : '#4b5866';
+        ctx.fillRect(tx(d.x - d.hx), tx(d.z - d.hz), d.hx * 2 * s, d.hz * 2 * s);
+      } else if (d.type === 'railway') {
+        ctx.fillStyle = '#d8d2c4';
+        ctx.fillRect(tx(d.x - d.half), tx(-d.len / 2), d.half * 2 * s, d.len * s);
+        ctx.fillStyle = '#6e6a63';
+        ctx.fillRect(tx(d.x) - 0.75, tx(-d.len / 2), 1.5, d.len * s);
+      } else if (d.type === 'tvtower') {
+        ctx.fillStyle = '#ec5a2c';
+        ctx.fillRect(tx(d.x - d.deckHalf), tx(d.z - d.deckHalf), d.deckHalf * 2 * s, d.deckHalf * 2 * s);
       } else if (d.type === 'rock') {
         ctx.fillStyle = '#9ea3bd';
         ctx.beginPath();
@@ -105,6 +122,27 @@ export class Minimap {
     this.bg = bg;
   }
 
+  // Stadtplan: Gehwege, Straßen, Park und Fluss
+  drawCity(ctx, world, s, tx) {
+    const H = world.half;
+    ctx.fillStyle = '#9b958a';
+    ctx.fillRect(0, 0, tx(H), tx(H));
+    ctx.fillStyle = '#5b5f66';
+    for (const l of STREET_LINES) {
+      const w = streetWidth(l);
+      ctx.fillRect(tx(l - w / 2), 0, w * s, tx(H));
+      ctx.fillRect(0, tx(l - w / 2), tx(H), w * s);
+    }
+    ctx.fillStyle = '#5f8a46';
+    ctx.fillRect(tx(PARK.x0), tx(PARK.z0), (PARK.x1 - PARK.x0) * s, (PARK.z1 - PARK.z0) * s);
+    ctx.fillStyle = '#4f86a8';
+    ctx.beginPath();
+    for (let x = -H; x <= H; x += 8) ctx.lineTo(tx(x), tx(riverZ(x) - RIVER.half - 1));
+    for (let x = H; x >= -H; x -= 8) ctx.lineTo(tx(x), tx(riverZ(x) + RIVER.half + 1));
+    ctx.closePath();
+    ctx.fill();
+  }
+
   // Route des Drachen (Linie über die Karte), solange er fliegt
   setDragon(route) {
     this.dragonRoute = route;
@@ -113,8 +151,9 @@ export class Minimap {
   draw(me, yaw, zone, markers = [], dragon = null) {
     const { ctx, canvas } = this;
     const W = canvas.width;
-    const s = W / (ARENA_HALF * 2);
-    const tx = (x) => (x + ARENA_HALF) * s;
+    const H = this.half ?? ARENA_HALF;
+    const s = W / (H * 2);
+    const tx = (x) => (x + H) * s;
     ctx.clearRect(0, 0, W, W);
     if (this.bg) ctx.drawImage(this.bg, 0, 0, W, W);
     if (zone) {

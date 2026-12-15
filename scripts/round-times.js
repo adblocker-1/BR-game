@@ -1,12 +1,17 @@
 // Vergleichbare Testpartien ohne Netzwerk oder Schreiben von Spielstatistiken.
+// Aufruf: node scripts/round-times.js [karte] [anzahl]   (karte: bergtal, kirschhof, tokio)
 import { Room } from '../server/game/Room.js';
-import { TICK_DT, ZONE_PHASES, DEFAULT_MAX_PLAYERS } from '../shared/constants.js';
+import { TICK_DT, DEFAULT_MAX_PLAYERS } from '../shared/constants.js';
+import { getMap } from '../shared/maps.js';
 
+const map = getMap(process.argv[2]);
+const runs = Number(process.argv[3]) || 12;
+const players = Math.min(DEFAULT_MAX_PLAYERS, map.maxPlayers);
 const results = [];
-const limit = ZONE_PHASES.reduce((n, p) => n+p.wait+p.shrink, 0) + 60;
-for (let seed=1; seed<=12; seed++) {
+const limit = map.zone.phases.reduce((n, p) => n+p.wait+p.shrink, 0) + map.zone.move.time + 60;
+for (let seed=1; seed<=runs; seed++) {
   const room = new Room({
-    id: 'benchmark', mode: 'single', maxPlayers: DEFAULT_MAX_PLAYERS, lobbyWait: 30, seed,
+    id: 'benchmark', mode: 'single', maxPlayers: players, lobbyWait: 30, seed, map: map.id,
     transport: { toRoom() {}, toSocket() {}, leaveRoom() {} }, log: { info() {} },
   });
   room.addHuman('observer','Probe','ren');
@@ -15,5 +20,6 @@ for (let seed=1; seed<=12; seed++) {
   results.push(room.time);
 }
 results.sort((a,b) => a-b);
-console.log(`Runden in Sekunden (ein passiver Spieler und ${DEFAULT_MAX_PLAYERS - 1} Bots)`, results.map(Math.round));
-console.log('Median in Sekunden', Math.round((results[5]+results[6])/2));
+const mid = Math.floor(results.length / 2);
+console.log(`${map.name}: Runden in Sekunden (ein passiver Spieler und ${players - 1} Bots)`, results.map(Math.round));
+console.log('Median in Sekunden', Math.round(results.length % 2 ? results[mid] : (results[mid-1]+results[mid])/2));

@@ -1,7 +1,7 @@
 // Prozedurale Kulisse und Vegetation. Alle Positionen folgen dem Raum-Seed.
 import * as THREE from 'three';
 import { mulberry32 } from '../../../shared/rng.js';
-import { ARENA_HALF, WATER_LEVEL } from '../../../shared/constants.js';
+import { WATER_LEVEL } from '../../../shared/constants.js';
 import { canvasTexture } from './toon.js';
 
 const TAU = Math.PI * 2;
@@ -143,7 +143,7 @@ export function plantValley(group, world, animated, low, bark) {
 
 // Wege und weiche Bodenschatten in den Farbkanälen einer gemeinsamen Karte.
 export function landscapeMap(world) {
-  const N=2048, span=ARENA_HALF*2+24;
+  const N=2048, span=world.half*2+24;
   const map = canvasTexture(N,N,ctx=>{
     ctx.fillStyle='#ff0000';
     ctx.fillRect(0,0,N,N);
@@ -216,7 +216,7 @@ export function foothills(group,world) {
     for(let i=0;i<=segments;i++){
       const a=i/segments*TAU;
       const x=Math.cos(a),z=Math.sin(a);
-      const start=(ARENA_HALF+10)/Math.max(Math.abs(x),Math.abs(z));
+      const start=(world.half+10)/Math.max(Math.abs(x),Math.abs(z));
       const crest=layer? 40+17*Math.sin(a*7)+17*Math.cos(a*11) : 17+8*Math.sin(a*9)+6*Math.cos(a*17);
       for(let j=0;j<=rows;j++){
         const f=j/rows;
@@ -281,7 +281,7 @@ export function wildflowers(world,group,land) {
   }
   const N=land.image.width;
   const pixels=land.image.getContext('2d').getImageData(0,0,N,N).data;
-  const coord=p=>Math.floor(N*(0.5+p/(ARENA_HALF*2+24)));
+  const coord=p=>Math.floor(N*(0.5+p/(world.half*2+24)));
   const transforms=[];
   const temp=new THREE.Object3D();
   for(const d of world.decor) {
@@ -316,7 +316,7 @@ function riverbank(world,group,rand) {
     list.push([transform.matrix.clone(),new THREE.Color(color)]);
   };
   for(let i=0;i<26000;i++) {
-    const x=(rand()*2-1)*ARENA_HALF, z=(rand()*2-1)*ARENA_HALF;
+    const x=(rand()*2-1)*world.half, z=(rand()*2-1)*world.half;
     const level=world.heightAt(x,z)-WATER_LEVEL;
     if(level>0.14 || level< -0.29) continue;
     for(let j=0;j<9;j++){

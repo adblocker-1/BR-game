@@ -1,6 +1,7 @@
 // Prüfung und Begrenzung aller vom Client gelieferten Werte.
 import { CHARACTER_IDS } from '../../shared/characters.js';
 import { KEY_MASK, MAX_PITCH } from '../../shared/constants.js';
+import { MAP_IDS, DEFAULT_MAP } from '../../shared/maps.js';
 
 const NAME_ALLOWED = /[^\p{L}\p{N} _.\-]/gu;
 
@@ -22,6 +23,10 @@ export function defaultName() {
 
 export function sanitizeCharacter(raw) {
   return typeof raw === 'string' && CHARACTER_IDS.includes(raw) ? raw : CHARACTER_IDS[0];
+}
+
+export function sanitizeMap(raw) {
+  return typeof raw === 'string' && MAP_IDS.includes(raw) ? raw : DEFAULT_MAP;
 }
 
 export function sanitizeMode(raw) {

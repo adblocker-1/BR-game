@@ -1,7 +1,8 @@
 // DOM-Oberfläche: Menüs, Lobby, HUD und Ergebnisanzeige.
 import { CHARACTERS, getCharacter } from '../../shared/characters.js';
 import { WEAPONS, WEAPON_IDS, RARITY_COLORS, RARITY_NAMES, weaponStats } from '../../shared/weapons.js';
-import { MAX_HP, MAX_ARMOR } from '../../shared/constants.js';
+import { MAX_HP, MAX_ARMOR, DEFAULT_MAX_PLAYERS } from '../../shared/constants.js';
+import { MAPS, getMap } from '../../shared/maps.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -238,6 +239,19 @@ export class Menu {
     if (!CHARACTERS.some((c) => c.id === this.selected)) this.selected = CHARACTERS[0].id;
     $('name-input').value = localStorage.getItem('kumo.name') || '';
     $('code-input').value = localStorage.getItem('kumo.code') || '';
+    // Kartenwahl: Bergtal, Kirschhof (schnell), Tokio (groß)
+    this.map = getMap(localStorage.getItem('kumo.map')).id;
+    for (const m of Object.values(MAPS)) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'map-card';
+      b.dataset.id = m.id;
+      b.setAttribute('role', 'radio');
+      b.innerHTML = `<b>${m.name}</b><small>${m.tagline.split(' · ')[0]}</small>`;
+      b.addEventListener('click', () => this.selectMap(m.id));
+      $('map-list').append(b);
+    }
+    this.selectMap(this.map);
     const list = $('char-list');
     for (const c of CHARACTERS) {
       const b = document.createElement('button');
@@ -303,6 +317,18 @@ export class Menu {
     });
   }
 
+  selectMap(id) {
+    const m = getMap(id);
+    this.map = m.id;
+    localStorage.setItem('kumo.map', m.id);
+    for (const el of document.querySelectorAll('.map-card')) el.setAttribute('aria-checked', el.dataset.id === m.id);
+    $('map-name').textContent = m.name;
+    $('map-tagline').textContent = m.tagline;
+    $('map-stage').style.setProperty('--map-img', `url('${import.meta.env.BASE_URL}${m.preview}')`);
+    $('map-stage').dataset.map = m.id;
+    $('multi-hint').textContent = `Online mit bis zu ${Math.min(DEFAULT_MAX_PLAYERS, m.maxPlayers)} Spielern`;
+  }
+
   select(id) {
     this.selected = id;
     localStorage.setItem('kumo.char', id);
@@ -318,7 +344,7 @@ export class Menu {
     const code = $('code-input').value.trim();
     localStorage.setItem('kumo.name', name);
     localStorage.setItem('kumo.code', code);
-    return { name, code, character: this.selected };
+    return { name, code, character: this.selected, map: this.map };
   }
 
   play(mode) {
@@ -382,7 +408,8 @@ export class LobbyView {
 
   render(info, myId) {
     const single = info.mode === 'single';
-    $('lobby-title').textContent = single ? 'Einzelspieler-Partie' : info.code ? `Privater Raum ${info.code}` : 'Öffentliche Mehrspieler-Lobby';
+    const where = single ? 'Einzelspieler-Partie' : info.code ? `Privater Raum ${info.code}` : 'Öffentliche Mehrspieler-Lobby';
+    $('lobby-title').textContent = `${where} · ${getMap(info.map).name}`;
     let status;
     if (info.state === 'countdown') status = `Partie startet in ${info.countdown} …`;
     else if (single) status = 'Partie wird vorbereitet …';

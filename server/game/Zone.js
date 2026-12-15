@@ -1,17 +1,21 @@
 // Schrumpfende Gefahrenzone (serverseitig maßgeblich).
 import { ARENA_HALF, ZONE_PHASES, ZONE_START_RADIUS, ZONE_FINAL_DPS, ZONE_MOVE } from '../../shared/constants.js';
+import { zoneStartRadius } from '../../shared/maps.js';
 
 export class Zone {
-  constructor(rand, phases = ZONE_PHASES, move = ZONE_MOVE) {
+  // map (optional): Karte aus shared/maps.js mit eigener Größe und eigenem Zonenablauf
+  constructor(rand, phases = ZONE_PHASES, move = ZONE_MOVE, map = null) {
     this.rand = rand;
     this.phases = phases;
     this.move = move;
+    this.half = map ? map.half : ARENA_HALF;
+    this.finalDps = map?.zone?.finalDps ?? ZONE_FINAL_DPS;
     this.phase = 0; // Index der aktuellen Phase
     this.stage = 'wait'; // wait | shrink | move (Endzone wandert) | final
     this.timer = phases.length ? phases[0].wait : 0;
     this.cx = 0;
     this.cz = 0;
-    this.r = ZONE_START_RADIUS;
+    this.r = map ? zoneStartRadius(map) : ZONE_START_RADIUS;
     this.from = { cx: 0, cz: 0, r: this.r };
     this.to = this.pickNext(0);
     if (!phases.length) this.stage = 'final';
@@ -26,17 +30,17 @@ export class Zone {
     let cx = this.cx + Math.cos(a) * d;
     let cz = this.cz + Math.sin(a) * d;
     // Neue Zone möglichst vollständig innerhalb der Arena halten
-    const lim = Math.max(0, ARENA_HALF - p.radius - 4);
+    const lim = Math.max(0, this.half - p.radius - 4);
     cx = Math.max(-lim, Math.min(lim, cx));
     cz = Math.max(-lim, Math.min(lim, cz));
     return { cx, cz, r: p.radius };
   }
 
   get dps() {
-    if (this.stage === 'final') return ZONE_FINAL_DPS;
+    if (this.stage === 'final') return this.finalDps;
     if (this.stage === 'move') return this.move.dps;
     const p = this.phases[this.phase];
-    if (!p) return ZONE_FINAL_DPS;
+    if (!p) return this.finalDps;
     // Während der Wartezeit gilt noch der Schaden der vorherigen Phase
     if (this.stage === 'wait') return this.phase === 0 ? 1 : this.phases[this.phase - 1].dps;
     return p.dps;
@@ -95,7 +99,7 @@ export class Zone {
   pickHop() {
     const a = this.rand() * Math.PI * 2;
     const d = this.move.hop * this.move.speed * (0.6 + this.rand() * 0.4);
-    const lim = ARENA_HALF - 10;
+    const lim = this.half - 10;
     this.to = {
       cx: Math.max(-lim, Math.min(lim, this.cx + Math.cos(a) * d)),
       cz: Math.max(-lim, Math.min(lim, this.cz + Math.sin(a) * d)),

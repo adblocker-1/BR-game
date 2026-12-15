@@ -60,16 +60,18 @@
           </div>
         </div>
         <section class="launch">
-          <div class="stage">
+          <div class="stage" id="map-stage">
             <span class="eyebrow">Battle Royale</span>
-            <h2>Bergtal</h2>
+            <h2 id="map-name">Bergtal</h2>
+            <span id="map-tagline" class="map-tagline"></span>
           </div>
           <div class="match-options">
+            <div id="map-list" class="map-list" role="radiogroup" aria-label="Karte"></div>
             <label>Spielername
               <input id="name-input" type="text" maxlength="16" placeholder="Zufälliger Name" autocomplete="off" />
             </label>
             <button id="btn-single"><span>Einzelspieler<small>Gegen KI</small></span><i></i></button>
-            <button id="btn-multi"><span>Mehrspieler<small>Online mit bis zu 24 Spielern</small></span><i></i></button>
+            <button id="btn-multi"><span>Mehrspieler<small id="multi-hint">Online mit bis zu 24 Spielern</small></span><i></i></button>
             <label class="room">Raumcode
               <input id="code-input" type="text" maxlength="8" placeholder="Optional" autocomplete="off" />
             </label>

@@ -1,5 +1,4 @@
 import { Reflector } from 'three/examples/jsm/objects/Reflector.js';
-import { DISTRICTS } from '../../../shared/districts.js';
 import { addInterior } from './interiors.js';
 // Sichtbare Arena im Anime-Stil, aufgebaut aus der gemeinsamen, deterministischen Weltbeschreibung:
 // gemaltes Gelände, flache Teiche, Gras im Wind, weich schattierte Bäume, japanisch anmutende Häuser,
@@ -8,13 +7,17 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { plantValley, wildflowers, foothills, landscapeMap, shrineFlags } from './valley.js';
 import { toon, canvasTexture } from './toon.js';
-import { ARENA_HALF, WATER_LEVEL } from '../../../shared/constants.js';
+import { WATER_LEVEL } from '../../../shared/constants.js';
+import { CITY_TERRAIN_GLSL } from '../../../shared/city.js';
+import { buildCityGround, addCityDecor, buildCitySkyline } from './city.js';
 import { mulberry32 } from '../../../shared/rng.js';
-import { HILL_START, HILL_FULL, HILL_BASE, HILL_VAR } from '../../../shared/world.js';
+import { HILL_BASE, HILL_VAR } from '../../../shared/world.js';
 
-// GLSL-Portierung von shared/world.js -> terrainHeight (für Gras und Wasser)
+// GLSL-Portierung von shared/world.js -> terrainHeight (für Gras und Wasser), je Karte erzeugt
 const MAX_HILLS = 24;
-const TERRAIN_GLSL = `
+function terrainGlsl(world) {
+  if (world.map?.kind === 'city') return `uniform vec2 uOff;\n${CITY_TERRAIN_GLSL}`;
+  return `
   uniform vec2 uOff;
   uniform vec4 uHills[${MAX_HILLS}];
   uniform float uHillTop[${MAX_HILLS}];
@@ -24,10 +27,10 @@ const TERRAIN_GLSL = `
     float h = sin(X * 0.031) * 1.7 + cos(Z * 0.027) * 1.5 + sin((X + Z) * 0.017) * 2.0 + cos((X - Z) * 0.047) * 0.6;
     float t = clamp((length(p) - 10.0) / 24.0, 0.0, 1.0);
     float v = h * (0.2 + 0.8 * t * t * (3.0 - 2.0 * t));
-    float hills = smoothstep(${HILL_START.toFixed(1)}, ${HILL_FULL.toFixed(1)}, length(p))
+    float hills = smoothstep(${world.hillStart.toFixed(1)}, ${world.hillFull.toFixed(1)}, length(p))
       * (${HILL_BASE.toFixed(2)} + ${HILL_VAR.toFixed(2)} * sin(X * 0.0105 + 1.3) * cos(Z * 0.0093 - 0.7));
     float edge;
-    ${DISTRICTS.map(d => `
+    ${world.districts.map(d => `
       edge = max(abs(p.x - ${d.x.toFixed(1)} )-19.,abs(p.y - ${d.z.toFixed(1)} )-14.);
       v *= smoothstep(0.,22.,edge);
       hills *= smoothstep(0.,80.,edge);
@@ -44,6 +47,7 @@ const TERRAIN_GLSL = `
     return v;
   }
 `;
+}
 
 // Kuppen der Welt als Shader-Uniforms (gleiche Formel wie shared/world.js -> terrainHeight)
 function hillUniforms(world) {
@@ -68,7 +72,7 @@ class Batcher {
     const mat = typeof material === 'string' ? toon(material) : material;
     const g = (geometry.index ? geometry.toNonIndexed() : geometry.clone()).applyMatrix4(matrix);
     const e = matrix.elements;
-    const key = this.tile ? Math.floor((e[12] + ARENA_HALF) / this.tile) * 64 + Math.floor((e[14] + ARENA_HALF) / this.tile) : 0;
+    const key = this.tile ? Math.floor((e[12] + 2048) / this.tile) * 64 + Math.floor((e[14] + 2048) / this.tile) : 0;
     if (!this.byMaterial.has(mat)) this.byMaterial.set(mat, new Map());
     const tiles = this.byMaterial.get(mat);
     if (!tiles.has(key)) tiles.set(key, []);
@@ -180,10 +184,19 @@ export function buildWorldMesh(world, { grass = 60000, reflections = false, terr
   const stoneMat = painted('stonewall.jpg');
   const animated = [];
 
-  const land = landscapeMap(world);
-  group.userData.land = land;
-  group.add(buildTerrain(world, land, terrainStep));
-  shrineFlags(group, animated, world);
+  const city = world.map?.kind === 'city';
+  // Stadt: gemalter Straßenplan statt Wiese, kein Gras und keine Wildblumen
+  if (city) grass = 0;
+  const land = city ? null : landscapeMap(world);
+  if (city) {
+    const ground = buildCityGround(world, terrainStep);
+    group.userData.land = ground.userData.map;
+    group.add(ground);
+  } else {
+    group.userData.land = land;
+    group.add(buildTerrain(world, land, terrainStep));
+    shrineFlags(group, animated, world);
+  }
   plantValley(group, world, animated, grass === 0, tile('bark.jpg'));
   if (grass > 0) wildflowers(world,group,land);
   const water = buildWater(world, reflections);
@@ -202,7 +215,7 @@ export function buildWorldMesh(world, { grass = 60000, reflections = false, terr
   }
 
   // Gepflasterter Platz in der Mitte (folgt dem Gelände, gemaltes Pflaster)
-  {
+  if (!city) {
     const geo = new THREE.RingGeometry(0, 13.5, 80, 16);
     const pos = geo.attributes.position;
     const uv = geo.attributes.uv;
@@ -284,6 +297,7 @@ export function buildWorldMesh(world, { grass = 60000, reflections = false, terr
         fine.add(new THREE.TorusGeometry(d.r * 0.98, 0.04, 4, 18), mat(d.x, d.y0 + 0.3 + (d.h - 0.3) * 0.3, d.z, Math.PI / 2), '#9c6b34');
         break;
       default:
+        if (city) addCityDecor(b, fine, d, { mat, scaleUv, shojiMat, crateMat, stoneMat });
         break;
     }
   }
@@ -649,7 +663,7 @@ function addTent(b, d) {
 // ---------- Gelände ----------
 
 const GRASS_TILE = 9; // Kantenlänge einer Texturkachel in Metern
-function getTerrainMaterial(land) {
+function getTerrainMaterial(land, span) {
   const map = tile('grass.jpg');
   const terrainMaterial = new THREE.MeshLambertMaterial({ map, vertexColors: true });
   terrainMaterial.userData.transient = true;
@@ -666,7 +680,7 @@ function getTerrainMaterial(land) {
         #ifdef USE_MAP
           vec3 grassNear = texture2D(map, vMapUv).rgb;
           vec3 grassFar = texture2D(map, vMapUv * 0.31 + vec2(0.37, 0.11)).rgb;
-          vec2 uv = vMapUv * ${(GRASS_TILE/(ARENA_HALF*2+24)).toFixed(7)} + 0.5;
+          vec2 uv = vMapUv * ${(GRASS_TILE/span).toFixed(7)} + 0.5;
           vec2 land = texture2D(uLand,uv+(grassFar.rg-0.3)*0.0016).rg;
           float grain = dot(mix(grassNear,grassFar,0.36),vec3(0.26,0.6,0.14));
           float noise = sin(vMapUv.x*0.82+sin(vMapUv.y*1.6))*cos(vMapUv.y*0.69);
@@ -678,7 +692,7 @@ function getTerrainMaterial(land) {
         #endif`)
       .replace('#include <color_fragment>', 'diffuseColor.rgb = mix(diffuseColor.rgb * vColor.rgb, vColor.rgb, vSand);');
   };
-  terrainMaterial.customProgramCacheKey = () => 'terrain-grass';
+  terrainMaterial.customProgramCacheKey = () => `terrain-grass-${span}`;
   return terrainMaterial;
 }
 
@@ -687,10 +701,11 @@ function getTerrainMaterial(land) {
 // aus der Höhenfunktion berechnet, so passen die Kanten benachbarter Kacheln nahtlos zusammen.
 const TERRAIN_TILES = 6;
 function buildTerrain(world, land, step = 1.5) {
-  const size = ARENA_HALF * 2 + 24;
+  const H = world.half;
+  const size = H * 2 + 24;
   const tileSize = size / TERRAIN_TILES;
   const seg = Math.max(8, Math.ceil(tileSize / step));
-  const material = getTerrainMaterial(land);
+  const material = getTerrainMaterial(land, size);
   const group = new THREE.Group();
   // Farbstiche über der Textur: große, gemalte Flecken (heller/gelblicher bzw. dunkler/kühler)
   const tints = [new THREE.Color(1, 1, 1), new THREE.Color(1.1, 1.08, 0.9), new THREE.Color(0.84, 0.92, 0.9), new THREE.Color(1.14, 1.12, 0.84)];
@@ -723,7 +738,7 @@ function buildTerrain(world, land, step = 1.5) {
         const n2 = Math.sin((x + z) * 0.11 + world.oz * 0.7) * Math.cos((x - z) * 0.09);
         c.copy(tints[n1 > 0.35 ? 1 : n1 < -0.4 ? 2 : 0]);
         if (n2 > 0.6) c.lerp(tints[3], 0.6);
-        if (Math.abs(x) > ARENA_HALF || Math.abs(z) > ARENA_HALF) c.multiplyScalar(0.86);
+        if (Math.abs(x) > H || Math.abs(z) > H) c.multiplyScalar(0.86);
         const s = Math.min(1, Math.max(0, (WATER_LEVEL + 0.45 - y) / 0.35));
         if (s > 0) {
           c.lerp(sand, s);
@@ -747,7 +762,7 @@ function buildTerrain(world, land, step = 1.5) {
 }
 
 function buildWater(world, reflections) {
-  const size = ARENA_HALF * 2 + 24;
+  const size = world.half * 2 + 24;
   const material = new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
@@ -778,7 +793,7 @@ function buildWater(world, reflections) {
       uniform sampler2D tDiffuse;
       uniform float mirror;
       uniform vec4 wake[6];
-      ${TERRAIN_GLSL}
+      ${terrainGlsl(world)}
       #include <fog_pars_fragment>
       void main() {
         float depth = ${WATER_LEVEL.toFixed(2)} - terrainH(vWorld);
@@ -888,19 +903,20 @@ function buildGrass(world, count, land) {
 
   // Maske: kein Gras in Gebäuden, auf dem Platz und außerhalb der Arena
   const N = 1024;
-  const size = ARENA_HALF * 2;
+  const H = world.half;
+  const size = H * 2;
   const mask = canvasTexture(N, N, (ctx) => {
     ctx.fillStyle = '#000';
     ctx.fillRect(0, 0, N, N);
     ctx.fillStyle = '#fff';
     const s = N / (size + 16);
     const tx = (v) => (v + size / 2 + 8) * s;
-    ctx.fillRect(tx(-ARENA_HALF), tx(-ARENA_HALF), size * s, size * s);
+    ctx.fillRect(tx(-H), tx(-H), size * s, size * s);
     ctx.fillStyle = '#000';
     ctx.beginPath();
     ctx.arc(tx(0), tx(0), 14 * s, 0, Math.PI * 2);
     ctx.fill();
-    for (const d of DISTRICTS) ctx.fillRect(tx(d.x-17),tx(d.z-12),34*s,24*s);
+    for (const d of world.districts) ctx.fillRect(tx(d.x-17),tx(d.z-12),34*s,24*s);
     for (const c of world.colliders) {
       if (c.t === 'b') {
         if (c.hx < 0.6 && c.hz < 0.6) continue;
@@ -941,7 +957,7 @@ function buildGrass(world, count, land) {
       uniform sampler2D uMask;
       uniform sampler2D uLand;
       varying vec3 vColor;
-      ${TERRAIN_GLSL}
+      ${terrainGlsl(world)}
       #include <fog_pars_vertex>
       void main() {
         // Halme "wandern" mit der Kamera: Position wird in ein Kachelraster um die Kamera gefaltet
@@ -951,7 +967,7 @@ function buildGrass(world, count, land) {
         float fade = 1.0 - smoothstep(uArea * 0.36, uArea * 0.48, dist);
         fade *= smoothstep(0.6, 2.2, distance(vec3(p.x, h, p.y), uCam)); // direkt vor der Kamera keine Riesenhalme
         float allowed = texture2D(uMask, p / uMaskSize + 0.5).r;
-        vec2 ground = texture2D(uLand,p / ${(ARENA_HALF*2+24).toFixed(1)} + 0.5).rg;
+        vec2 ground = texture2D(uLand,p / ${(H*2+24).toFixed(1)} + 0.5).rg;
         allowed *= 1.0-smoothstep(0.1,0.6,ground.g);
         allowed *= step(${(WATER_LEVEL + 0.12).toFixed(2)}, h);
         // Halme stehen in Büscheln: Höhe hängt von einem groben Muster ab
@@ -1046,17 +1062,22 @@ function buildOuterLand(world) {
   ground.position.y = -3.6;
   g.add(ground);
 
-  foothills(g,world);
   const skyline = new Batcher();
-  addPagoda(skyline,-80,-ARENA_HALF-49,5);
-  addPagoda(skyline,ARENA_HALF+41,53,3);
+  if (world.map?.kind === 'city') {
+    ground.material.color.set('#4b5058');
+    buildCitySkyline(skyline, world);
+  } else {
+    foothills(g,world);
+    addPagoda(skyline,-80,-world.half-49,5);
+    addPagoda(skyline,world.half+41,53,3);
+  }
   skyline.build(g,{castShadow:false,receiveShadow:false});
   // Gemaltes Bergpanorama als Ring um die Arena (viermal, abwechselnd gespiegelt => nahtlos)
   const mtex = loadTexture('mountains.webp', (t) => {
     t.wrapS = THREE.MirroredRepeatWrapping;
     t.repeat.set(4, 1);
   });
-  const R = 760;
+  const R = Math.max(760, world.half * 1.5 + 30);
   const H = 400;
   const ring = new THREE.Mesh(
     new THREE.CylinderGeometry(R, R, H, 96, 1, true),
@@ -1101,10 +1122,11 @@ function buildBoundary(world) {
         gl_FragColor = vec4(mix(uColor, vec3(1.0), hex * 0.5), a);
       }`,
   });
-  const len = ARENA_HALF * 2;
+  const H = world.half;
+  const len = H * 2;
   const h = 18;
   // Die Wand folgt dem Gelände am Kartenrand (dort liegen die Hügel des Außenbereichs)
-  for (const [x, z, ry] of [[0, -ARENA_HALF, 0], [0, ARENA_HALF, Math.PI], [-ARENA_HALF, 0, Math.PI / 2], [ARENA_HALF, 0, -Math.PI / 2]]) {
+  for (const [x, z, ry] of [[0, -H, 0], [0, H, Math.PI], [-H, 0, Math.PI / 2], [H, 0, -Math.PI / 2]]) {
     const geo = new THREE.PlaneGeometry(len, h, 96, 1);
     const m = new THREE.Mesh(geo, material);
     m.position.set(x, 0, z);
@@ -1122,8 +1144,8 @@ function buildBoundary(world) {
   }
   const posts = new Batcher();
   for (let i = 0; i <= 12; i++) {
-    const t = -ARENA_HALF + (i / 12) * len;
-    for (const [x, z] of [[t, -ARENA_HALF], [t, ARENA_HALF], [-ARENA_HALF, t], [ARENA_HALF, t]]) {
+    const t = -H + (i / 12) * len;
+    for (const [x, z] of [[t, -H], [t, H], [-H, t], [H, t]]) {
       const y = world.heightAt(x, z);
       posts.add(new THREE.CylinderGeometry(0.3, 0.42, 9, 8), mat(x, y + 0.5, z), '#e9e4f5');
       posts.add(new THREE.OctahedronGeometry(0.62), mat(x, y + 5.9, z), MARKER);
