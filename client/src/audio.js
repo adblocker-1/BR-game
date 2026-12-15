@@ -803,8 +803,9 @@ export class Sfx {
 
   // ---------- Umgebungsgeräusche ----------
   // Leise, endlose Grundgeräusche je Karte (Tal: Wind, Vögel, Wasser; Stadt: Rauschen, Krähen,
-  // Ampel-Piepen an der Kreuzung, ferne Züge). Läuft über einen eigenen Bus unter `master`,
-  // die Stummschaltung gilt also mit. Lautstärke folgt der Lage (siehe game.js -> ambienceInfo).
+  // Ampel-Piepen an der Kreuzung, ferne Züge). Läuft über einen eigenen Bus in den Effekte-Bus
+  // (Regler „Effekte“ und Stummschaltung gelten mit) und belegt keine der MAX_VOICES-Stimmen,
+  // verdrängt also keine Schüsse. Vögel und Krähen kommen von links/rechts und haben etwas Hall. Lautstärke folgt der Lage (siehe game.js -> ambienceInfo).
   startAmbience(kind) {
     this.stopAmbience();
     if (!this.ensure()) return;
@@ -813,10 +814,10 @@ export class Sfx {
     const bus = ctx.createGain();
     bus.gain.setValueAtTime(0, t);
     bus.gain.linearRampToValueAtTime(1, t + 3);
-    bus.connect(this.master);
-    const loop = (type, freq, q, gain) => {
+    bus.connect(this.sfxBus);
+    const loop = (type, freq, q, gain, brown = false) => {
       const src = ctx.createBufferSource();
-      src.buffer = this.noiseBuffer;
+      src.buffer = brown ? this.brown : this.white;
       src.loop = true;
       // jede Schleife an einer anderen Stelle beginnen, damit sich nichts hörbar wiederholt
       src.playbackRate.value = 0.9 + Math.random() * 0.2;
@@ -827,7 +828,7 @@ export class Sfx {
       const g = ctx.createGain();
       g.gain.value = gain;
       src.connect(f).connect(g).connect(bus);
-      src.start(t, Math.random() * 0.4);
+      src.start(t, Math.random() * 0.9);
       return { src, f, g };
     };
     const city = kind === 'city';
@@ -835,7 +836,7 @@ export class Sfx {
       city, bus,
       wind: loop('lowpass', city ? 380 : 520, 0.4, 0.05),
       water: loop('bandpass', 1100, 0.5, 0),
-      hum: city ? loop('lowpass', 150, 0.6, 0.09) : null,
+      hum: city ? loop('lowpass', 220, 0.6, 0.07, true) : null,
       next: { bird: 1.5, crow: 6, train: 25 + Math.random() * 20, piyo: 0, gust: 0 },
       info: null,
     };
@@ -869,7 +870,7 @@ export class Sfx {
       a.wind.f.frequency.setTargetAtTime((a.city ? 330 : 450) + Math.random() * 300 + high * 400, t, 1.5);
     }
     a.water.g.gain.setTargetAtTime(0.07 * info.water * (1 - high), t, 0.4);
-    if (a.hum) a.hum.g.gain.setTargetAtTime(0.09 * (1 - high * 0.6), t, 0.5);
+    if (a.hum) a.hum.g.gain.setTargetAtTime(0.07 * (1 - high * 0.6), t, 0.5);
     const life = 1 - high;
     if (life < 0.05) return;
     if (!a.city) {
@@ -877,14 +878,14 @@ export class Sfx {
       n.bird -= dt;
       if (n.bird <= 0) {
         n.bird = 1.2 + Math.random() * 4;
-        this.birdSong(a.bus, 0.022 * life * (0.5 + Math.random() * 0.5));
+        this.birdSong(a.bus, 0.022 * life * (0.5 + Math.random() * 0.5), Math.random() * 1.6 - 0.8);
       }
       return;
     }
     n.crow -= dt;
     if (n.crow <= 0) {
       n.crow = 9 + Math.random() * 16;
-      this.crow(a.bus, 0.03 * life * (0.4 + Math.random() * 0.6));
+      this.crow(a.bus, 0.03 * life * (0.4 + Math.random() * 0.6), Math.random() * 1.6 - 0.8);
     }
     n.train -= dt;
     if (n.train <= 0) {
@@ -897,13 +898,26 @@ export class Sfx {
       if (n.piyo <= 0) {
         n.piyo = 1.1;
         const g = 0.03 * info.crossing * life;
-        this.ambTone(a.bus, 2900, 0.09, g, 'sine', 2300, 0);
-        this.ambTone(a.bus, 2900, 0.09, g, 'sine', 2300, 0.32);
+        const pan = this.spot(info.crossingX ?? 0, info.crossingZ ?? 0, 200).pan;
+        this.ambTone(a.bus, 2900, 0.09, g, 'sine', 2300, 0, pan);
+        this.ambTone(a.bus, 2900, 0.09, g, 'sine', 2300, 0.32, pan);
       }
     }
   }
 
-  ambTone(bus, freq, duration, gain, type, slideTo, delay) {
+  // Ausgang mit Stereo-Position und etwas Hall (für Vögel, Krähen, Ampel)
+  ambOut(bus, pan, send = 0.25) {
+    const p = this.ctx.createStereoPanner();
+    p.pan.value = Math.max(-1, Math.min(1, pan));
+    p.connect(bus);
+    const r = this.ctx.createGain();
+    r.gain.value = send;
+    p.connect(r).connect(this.reverb);
+    return p;
+  }
+
+  ambTone(out, freq, duration, gain, type, slideTo, delay, pan = null) {
+    if (pan !== null) out = this.ambOut(out, pan, 0.15);
     const t = this.ctx.currentTime + delay;
     const o = this.ctx.createOscillator();
     o.type = type;
@@ -913,26 +927,28 @@ export class Sfx {
     g.gain.setValueAtTime(0.0001, t);
     g.gain.exponentialRampToValueAtTime(gain, t + Math.min(0.02, duration / 3));
     g.gain.exponentialRampToValueAtTime(0.0001, t + duration);
-    o.connect(g).connect(bus);
+    o.connect(g).connect(out);
     o.start(t);
     o.stop(t + duration + 0.02);
   }
 
   // kurze Folge heller, gleitender Pfiffe
-  birdSong(bus, gain) {
+  birdSong(bus, gain, pan) {
+    const out = this.ambOut(bus, pan);
     const base = 2600 + Math.random() * 2200;
     const notes = 2 + Math.floor(Math.random() * 5);
     let at = 0;
     for (let i = 0; i < notes; i++) {
       const f = base * (0.85 + Math.random() * 0.35);
       const d = 0.05 + Math.random() * 0.08;
-      this.ambTone(bus, f, d, gain, 'sine', f * (Math.random() < 0.5 ? 1.35 : 0.75), at);
+      this.ambTone(out, f, d, gain, 'sine', f * (Math.random() < 0.5 ? 1.35 : 0.75), at);
       at += d + 0.03 + Math.random() * 0.08;
     }
   }
 
   // „Krah“ einer Krähe, zwei bis drei Mal
-  crow(bus, gain) {
+  crow(bus, gain, pan) {
+    const out = this.ambOut(bus, pan, 0.35);
     const calls = 2 + Math.floor(Math.random() * 2);
     for (let i = 0; i < calls; i++) {
       const t = this.ctx.currentTime + i * 0.42;
@@ -948,7 +964,7 @@ export class Sfx {
       g.gain.setValueAtTime(0.0001, t);
       g.gain.exponentialRampToValueAtTime(gain, t + 0.03);
       g.gain.exponentialRampToValueAtTime(0.0001, t + 0.28);
-      o.connect(f).connect(g).connect(bus);
+      o.connect(f).connect(g).connect(out);
       o.start(t);
       o.stop(t + 0.3);
     }
@@ -960,11 +976,11 @@ export class Sfx {
     const t = ctx.currentTime;
     const len = 9;
     const src = ctx.createBufferSource();
-    src.buffer = this.noiseBuffer;
+    src.buffer = this.brown;
     src.loop = true;
     const f = ctx.createBiquadFilter();
     f.type = 'lowpass';
-    f.frequency.value = 220;
+    f.frequency.value = 260;
     const g = ctx.createGain();
     g.gain.setValueAtTime(0.0001, t);
     g.gain.exponentialRampToValueAtTime(gain, t + len * 0.45);
@@ -979,7 +995,7 @@ export class Sfx {
       for (const off of [0, 0.13]) {
         const tt = t + at + off;
         const s2 = ctx.createBufferSource();
-        s2.buffer = this.noiseBuffer;
+        s2.buffer = this.white;
         const f2 = ctx.createBiquadFilter();
         f2.type = 'bandpass';
         f2.frequency.value = 400;

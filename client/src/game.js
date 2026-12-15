@@ -254,7 +254,7 @@ export class Game {
         if (ground <= WATER_LEVEL + 0.01) near = 0;
         water = 1 - THREE.MathUtils.smoothstep(near, 4, 34);
       }
-      this.ambienceInfo = { water, crossing, height: y - ground };
+      this.ambienceInfo = { water, crossing, crossingX: CROSSING.x, crossingZ: CROSSING.z, height: y - ground };
     }
     this.sfx.updateAmbience(dt, this.ambienceInfo);
   }

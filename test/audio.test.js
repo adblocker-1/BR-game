@@ -61,3 +61,48 @@ test('Räumlicher Klang: rechts = rechter Kanal, weiter weg = leiser und dumpfer
 test('Jede Waffe hat eine Hörweite für Schüsse anderer Figuren', () => {
   for (const id of WEAPON_IDS) assert.ok(SHOT_RANGE[id] >= 40, id);
 });
+
+// Minimaler Ersatz für einen AudioContext: merkt sich Knoten und Verbindungen
+function fakeContext() {
+  const nodes = [];
+  const param = (v = 0) => ({ value: v, setValueAtTime() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime(x) { assert.ok(x > 0, 'exponentielle Rampe auf 0'); }, setTargetAtTime() {}, cancelScheduledValues() {} });
+  const node = (kind, extra = {}) => {
+    const n = { kind, out: [], connect(t) { this.out.push(t); return t; }, disconnect() { this.out = []; }, start() {}, stop() {}, ...extra };
+    nodes.push(n);
+    return n;
+  };
+  const ctx = {
+    nodes, currentTime: 0, sampleRate: 8000, state: 'running', destination: { kind: 'destination' },
+    createGain: () => node('gain', { gain: param(1) }),
+    createBiquadFilter: () => node('filter', { frequency: param(), Q: param(), type: '' }),
+    createBufferSource: () => node('source', { playbackRate: param(1), loop: false }),
+    createOscillator: () => node('osc', { frequency: param(), detune: param(), type: '' }),
+    createStereoPanner: () => node('pan', { pan: param() }),
+    createDynamicsCompressor: () => node('comp', { threshold: param(), knee: param(), ratio: param(), attack: param(), release: param() }),
+    createConvolver: () => node('reverb'),
+    createBuffer: (ch, len) => { const d = new Float32Array(len); return { getChannelData: () => d }; },
+  };
+  return ctx;
+}
+
+test('Umgebungsgeräusche: Tal und Stadt laufen ohne Fehler über den Effekte-Bus und lassen sich beenden', () => {
+  for (const kind of ['valley', 'city']) {
+    const ctx = fakeContext();
+    const sfx = new Sfx({ context: ctx });
+    sfx.setListener({ position: { x: 0, y: 2, z: 20 }, matrixWorld: { elements: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1] } });
+    sfx.startAmbience(kind);
+    assert.ok(sfx.amb, kind);
+    assert.ok(sfx.amb.bus.out.includes(sfx.sfxBus), 'Ambiente hängt am Effekte-Bus');
+    // eine Minute am Boden nahe Wasser und Kreuzung, dann hoch in der Luft
+    for (let i = 0; i < 1200; i++) {
+      ctx.currentTime += 0.05;
+      sfx.updateAmbience(0.05, { water: 1, crossing: 1, crossingX: 0, crossingZ: 0, height: i < 600 ? 1.7 : 90 });
+    }
+    const events = ctx.nodes.filter((n) => n.kind === 'osc').length;
+    assert.ok(events > 5, `${kind}: Vögel/Krähen/Ampel erklingen (${events})`);
+    // Kein Ambiente-Knoten geht direkt an die Lautsprecher vorbei an Limiter und Reglern
+    assert.ok(!ctx.nodes.some((n) => n.kind !== 'comp' && n.out.includes(ctx.destination)));
+    sfx.stopAmbience();
+    assert.equal(sfx.amb, null);
+  }
+});
