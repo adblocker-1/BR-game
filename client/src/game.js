@@ -29,6 +29,7 @@ const CAM_DIST = 3.7;
 const TWO_PI = Math.PI * 2;
 const ENGINE_RANGE = 80; // m: so weit hört man Motoren
 const MAX_ENGINES = 4; // gleichzeitig laufende Motorgeräusche
+const STEP_RANGE = 30; // m: so weit hört man Schritte anderer Figuren
 const CAM_FOLLOW_AFTER = 1200; // ms ohne Umsehen, dann dreht die Kamera hinter das Fahrzeug
 
 const escapeKey = (s) => s.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]);
@@ -522,7 +523,7 @@ export class Game {
       return;
     }
     if (f.k === 've' || f.k === 'vo') {
-      const vol = f.s === this.myId ? 1 : this.volumeAt(f.x, f.z, 45);
+      const vol = f.s === this.myId ? 1 : this.sfx.spot(f.x, f.z, 45);
       if (f.k === 've') this.sfx.vehicleEnter(f.t, vol);
       else this.sfx.vehicleExit(f.t, vol);
       return;
@@ -530,7 +531,7 @@ export class Game {
     if (f.k === 'vc') {
       // Aufprall (Wand, Fahrzeug, überfahrene Figur)
       const mine = this.drivingId && f.v === this.drivingId;
-      this.sfx.crash(f.i, mine ? 1 : this.volumeAt(f.x, f.z, 70));
+      this.sfx.crash(f.i, mine ? 1 : this.sfx.spot(f.x, f.z, 70));
       const v = this.vehicles.get(f.v);
       if (v && f.i > 6) this.effects.impact(this.tmpV.set(f.x, v.pos.y + 0.7, f.z), '#ffe08a', Math.min(12, Math.round(f.i / 2)));
       if (mine) {
@@ -545,7 +546,7 @@ export class Game {
       const at = new THREE.Vector3(f.x, f.y + 0.9, f.z);
       this.effects.explosion(at);
       const vol = this.volumeAt(f.x, f.z, 160);
-      this.sfx.explosion(vol);
+      this.sfx.explosion(this.sfx.spot(f.x, f.z, 200));
       this.trauma = Math.min(1, this.trauma + 0.9 * vol * vol);
       if (vol > 0.6) this.input.vibrate(120);
       if (v) {
@@ -567,7 +568,7 @@ export class Game {
       this.effects.impact(at, '#ffd36b', 4);
       if (f.a === this.myId) {
         this.hud.hitmarker(false);
-        this.sfx.tone(620, 0.06, 0.12, 'square');
+        this.sfx.vehicleHit();
       }
       return;
     }
@@ -584,8 +585,7 @@ export class Game {
       this.effects.tracer(from, to, tracerColor(id, f.r));
       this.effects.muzzle(from);
       p.model.recoil();
-      const d = from.distanceTo(this.camera.position);
-      this.sfx.shot(id, Math.max(0, 1 - d / 90) * 0.8);
+      this.sfx.shotAt(id, from.x, from.z, 0.8);
     } else if (f.k === 'j') {
       // Absprung vom Drachen: Wolkenstoß und Geräusch für die eigene Figur
       const p = this.players.get(f.s);
@@ -602,8 +602,7 @@ export class Game {
       const p = this.players.get(f.s);
       if (p && f.s !== this.myId) {
         p.model.swing();
-        const d = p.pos.distanceTo(this.camera.position);
-        this.sfx.shot('blade', Math.max(0, 1 - d / 40));
+        this.sfx.shotAt('blade', p.pos.x, p.pos.z);
       }
     } else if (f.k === 'h') {
       const v = this.players.get(f.v);
@@ -642,14 +641,14 @@ export class Game {
         this.effects.muzzle(muzzle);
         p.model.recoil();
       }
-      this.sfx.shot('rocket', this.volumeAt(f.x, f.z, 120) * 0.9);
+      if (f.s !== this.myId) this.sfx.shotAt('rocket', f.x, f.z, 0.9);
       return;
     }
     this.rockets.remove(f.i);
     const at = new THREE.Vector3(f.x, f.y, f.z);
     this.effects.explosion(at, 0.85);
     const vol = this.volumeAt(f.x, f.z, 150);
-    this.sfx.explosion(vol);
+    this.sfx.explosion(this.sfx.spot(f.x, f.z, 200, 0.85, f.y));
     this.trauma = Math.min(1, this.trauma + 0.7 * vol * vol);
     if (vol > 0.7) this.input.vibrate(90);
   }
@@ -775,7 +774,7 @@ export class Game {
     if (distance > 60) return;
     this.effects.dust(p.pos, 6, '#ffffff', 0.8);
     this.effects.impact(this.tmpV.copy(p.pos).add(new THREE.Vector3(0, 0.2, 0)), '#dff3ff', 4);
-    this.sfx.airJump(Math.max(0.2, 1 - distance / 60));
+    this.sfx.airJump(p.id === this.myId ? 1 : this.sfx.spot(p.pos.x, p.pos.z, 60));
   }
 
   onFeed(feed) {
@@ -958,6 +957,7 @@ export class Game {
     this.updateVehicles(sdt, dt);
     this.updatePlayers(sdt);
     this.updateCamera(dt);
+    this.sfx.setListener(this.camera);
     this.updateWorldFx(sdt);
     this.updateHud();
     this.paperFigures();
@@ -998,13 +998,12 @@ export class Game {
     d.root.position.set(at.x, at.y, at.z);
     d.root.rotation.y = dragonYaw(route);
     const downstroke = d.update(dt);
-    const dist = this.camera.position.distanceTo(d.root.position);
-    const volume = Math.max(0, 1 - dist / 260);
-    if (downstroke) this.sfx.flap(volume * 0.7);
+    const P = d.root.position;
+    if (downstroke) this.sfx.flap(this.sfx.spot(P.x, P.z, 260, 0.8, P.y));
     if (!this.dragonRoared && t > 0.6) {
       this.dragonRoared = true;
       d.roar();
-      this.sfx.roar(volume);
+      this.sfx.roar(this.sfx.spot(P.x, P.z, 320, 1, P.y));
     }
   }
 
@@ -1146,7 +1145,7 @@ export class Game {
       const rpm = ratio < 0.02 ? 0.05 : 0.18 + (ratio * 4 - gear) * 0.62 + gear * 0.05;
       const load = mine ? ((this.lastKeys & (KEY.FWD | KEY.BACK)) ? 1 : 0) : Math.min(1, ratio * 1.5);
       const vol = mine ? 1 : (1 - Math.sqrt(d2) / ENGINE_RANGE) ** 2 * 0.8;
-      e.set(rpm, load, vol);
+      e.set(rpm, load, vol, mine ? 0 : this.sfx.spot(v.pos.x, v.pos.z, ENGINE_RANGE).pan);
     }
     for (const [id, e] of this.engines) {
       if (keep.has(id)) continue;
@@ -1286,7 +1285,16 @@ export class Game {
           if (p.dustT <= 0) {
             p.dustT = 0.2;
             this.effects.dust(p.pos, 1, '#f3ead6', 0.5);
-            if (p.id === this.myId) this.sfx.step();
+          }
+        }
+        // Schritte im Takt des Tempos; andere Figuren hört man räumlich (geduckt leiser)
+        if (grounded && !car && !slide && !climb && !downed && p.speed > 1.6) {
+          p.stepT = (p.stepT ?? 0) - dt;
+          if (p.stepT <= 0) {
+            p.stepT = Math.max(0.24, Math.min(0.55, 2.4 / p.speed));
+            const quiet = crouch ? 0.35 : 1;
+            if (p.id === this.myId) this.sfx.step(0.75 * quiet, wet);
+            else if (this.camera.position.distanceToSquared(p.pos) < STEP_RANGE ** 2) this.sfx.step(this.sfx.spot(p.pos.x, p.pos.z, STEP_RANGE, quiet), wet);
           }
         }
       }

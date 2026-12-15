@@ -1,189 +1,673 @@
-// Prozedural erzeugte Soundeffekte mit der Web Audio API (keine Audiodateien nötig).
+// Prozedurale Soundeffekte und Menümusik mit der Web Audio API (keine Audiodateien nötig).
+//
+// Signalweg: Geräusch → Stimme (Lautstärke, Entfernungsfilter, Stereo-Position, Hall-Anteil)
+// → Effekte-Bus → Gesamt → Limiter → Lautsprecher. Die Menümusik hat einen eigenen Bus,
+// so lassen sich Gesamt, Effekte und Musik in den Einstellungen getrennt regeln.
+//
+// Räumlicher Klang: Das Spiel meldet jedes Bild die Kamera (setListener). Geräusche an einer
+// Stelle bekommen über spot()/shotAt() Lautstärke, links/rechts und mit der Entfernung
+// weniger Höhen und mehr Hall. Jedes Geräusch variiert leicht in Tonhöhe und Klang.
+import { renderMenuTheme } from './music.js';
+
+const STORE = { master: 'kumo.vol.master', sfx: 'kumo.vol.sfx', music: 'kumo.vol.music' };
+export const DEFAULT_VOLUME = { master: 0.8, sfx: 0.85, music: 0.6 };
+const MAX_VOICES = 40; // gleichzeitige Geräusche; leise, entfernte fallen bei Gedränge weg
+const MUSIC_FADE_IN = 2.5; // s
+const MUSIC_FADE_OUT = 1.2; // s
+
+// Hörweite der Schüsse anderer Figuren (m)
+export const SHOT_RANGE = { blade: 40, pistol: 90, revolver: 110, smg: 90, rifle: 120, dmr: 140, lmg: 130, shotgun: 100, autoshotgun: 100, sniper: 180, rocket: 160 };
+
+// Schussklang je Waffe:
+// crack = Knall (Rauschen über 3 kHz), body = [Filter von, Filter bis, Dauer, Pegel],
+// thump = Druck [Hz von, Hz bis, Dauer, Pegel], tail = Nachhall [Dauer, Pegel], mech = Repetieren nach s,
+// level = Gesamtpegel (Standard 1). Pegel sind im Browser gemessen und aufeinander abgestimmt.
+const GUNS = {
+  pistol: { level: 1.25, crack: 0.45, body: [2200, 900, 0.09, 0.55], thump: [170, 70, 0.07, 0.35], tail: [0.35, 0.16] },
+  revolver: { crack: 0.6, body: [1700, 600, 0.16, 0.7], thump: [140, 50, 0.14, 0.5], tail: [0.6, 0.26] },
+  smg: { level: 1.3, crack: 0.35, body: [2600, 1300, 0.06, 0.42], thump: [190, 90, 0.05, 0.25], tail: [0.25, 0.1] },
+  rifle: { crack: 0.5, body: [2000, 800, 0.1, 0.55], thump: [150, 60, 0.08, 0.38], tail: [0.45, 0.18] },
+  dmr: { crack: 0.6, body: [1800, 650, 0.14, 0.62], thump: [130, 50, 0.11, 0.45], tail: [0.7, 0.24] },
+  lmg: { crack: 0.45, body: [1500, 650, 0.1, 0.55], thump: [120, 55, 0.08, 0.42], tail: [0.45, 0.2] },
+  shotgun: { crack: 0.55, body: [1100, 350, 0.22, 0.8], thump: [100, 40, 0.18, 0.62], tail: [0.8, 0.3], mech: 0.38 },
+  autoshotgun: { crack: 0.5, body: [1200, 420, 0.17, 0.7], thump: [110, 45, 0.13, 0.5], tail: [0.6, 0.24] },
+  sniper: { crack: 0.75, body: [1500, 450, 0.22, 0.75], thump: [95, 35, 0.2, 0.62], tail: [1.3, 0.34], mech: 0.55 },
+};
+
+const clamp01 = (v) => Math.max(0, Math.min(1, v));
+const vary = (x, k) => x * (1 + (Math.random() * 2 - 1) * k);
+// Regler wirken quadratisch (gehörrichtiger als linear)
+const curve = (v) => v * v;
+
+function readVolume(key) {
+  try {
+    const v = parseFloat(localStorage.getItem(STORE[key]));
+    if (Number.isFinite(v)) return clamp01(v);
+  } catch {
+    // kein localStorage (z. B. gesperrt): Standardwert
+  }
+  return DEFAULT_VOLUME[key];
+}
+
 export class Sfx {
-  constructor() {
+  // context: optional ein vorhandener (z. B. Offline-)AudioContext, etwa für Tests
+  constructor({ context = null } = {}) {
     this.ctx = null;
+    this.given = context;
     this.master = null;
-    this.muted = localStorage.getItem('kumo.muted') === '1';
-    this.noiseBuffer = null;
+    this.muted = !context && localStorage.getItem('kumo.muted') === '1';
+    this.vol = { master: readVolume('master'), sfx: readVolume('sfx'), music: readVolume('music') };
+    this.voices = [];
+    this.listener = null; // { x, y, z, rx, rz }: Position und Rechts-Richtung der Kamera
+    this.musicWanted = false;
+    this.musicBuffer = null;
+    this.musicLoading = false;
+    this.musicSrc = null;
+    this.musicFade = null;
+    if (!context && typeof window !== 'undefined') this.installUnlock();
+  }
+
+  // Browser erlauben Ton erst nach einer Berührung, einem Klick oder einer Taste.
+  installUnlock() {
+    const events = ['pointerdown', 'pointerup', 'keydown', 'touchend', 'click'];
+    const unlock = () => {
+      if (!this.ensure()) return;
+      if (this.ctx.state === 'running') {
+        for (const e of events) window.removeEventListener(e, unlock, true);
+      }
+    };
+    for (const e of events) window.addEventListener(e, unlock, true);
+    // Musik im Hintergrund-Tab stummschalten
+    document.addEventListener('visibilitychange', () => this.applyMusicGain(0.15));
   }
 
   ensure() {
     if (this.ctx) {
-      if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+      if (this.ctx.state === 'suspended' && !this.given) this.ctx.resume().catch(() => {});
       return true;
     }
-    const AC = window.AudioContext || window.webkitAudioContext;
-    if (!AC) return false;
-    this.ctx = new AC();
-    this.master = this.ctx.createGain();
-    this.master.gain.value = this.muted ? 0 : 0.35;
-    this.master.connect(this.ctx.destination);
-    const len = this.ctx.sampleRate * 0.5;
-    this.noiseBuffer = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
-    const d = this.noiseBuffer.getChannelData(0);
-    for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+    let ctx = this.given;
+    if (!ctx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return false;
+      try {
+        ctx = new AC({ latencyHint: 'interactive' });
+      } catch {
+        return false;
+      }
+    }
+    this.ctx = ctx;
+    // Limiter am Ende: viele gleichzeitige Schüsse oder Explosionen übersteuern nicht
+    const limiter = ctx.createDynamicsCompressor();
+    limiter.threshold.value = -10;
+    limiter.knee.value = 8;
+    limiter.ratio.value = 10;
+    limiter.attack.value = 0.002;
+    limiter.release.value = 0.2;
+    limiter.connect(ctx.destination);
+    this.master = ctx.createGain();
+    this.master.connect(limiter);
+    this.sfxBus = ctx.createGain();
+    this.sfxBus.connect(this.master);
+    this.musicBus = ctx.createGain();
+    this.musicBus.connect(this.master);
+    // Hall: künstliche Impulsantwort, Anteil je Geräusch über einen Send
+    this.reverb = ctx.createConvolver();
+    this.reverb.buffer = this.makeImpulse(1.9, 2.6);
+    const revOut = ctx.createGain();
+    revOut.gain.value = 0.6;
+    this.reverb.connect(revOut).connect(this.sfxBus);
+    this.white = this.makeNoise(1, false);
+    this.brown = this.makeNoise(2, true);
+    this.applyVolumes();
+    ctx.onstatechange = () => {
+      if (ctx.state === 'running' && this.musicWanted) this.startMusic();
+    };
+    if (ctx.state === 'suspended' && !this.given) ctx.resume().catch(() => {});
+    if (ctx.state === 'running' && this.musicWanted) this.startMusic();
     return true;
+  }
+
+  makeNoise(seconds, brown) {
+    const len = Math.floor(this.ctx.sampleRate * seconds);
+    const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+    const d = buf.getChannelData(0);
+    let last = 0;
+    let peak = 0;
+    for (let i = 0; i < len; i++) {
+      const w = Math.random() * 2 - 1;
+      if (brown) {
+        last = (last + 0.02 * w) / 1.02;
+        d[i] = last;
+      } else d[i] = w;
+      peak = Math.max(peak, Math.abs(d[i]));
+    }
+    if (brown) for (let i = 0; i < len; i++) d[i] /= peak;
+    return buf;
+  }
+
+  makeImpulse(seconds, decay) {
+    const ctx = this.ctx;
+    const len = Math.floor(ctx.sampleRate * seconds);
+    const buf = ctx.createBuffer(2, len, ctx.sampleRate);
+    for (let c = 0; c < 2; c++) {
+      const d = buf.getChannelData(c);
+      let lp = 0;
+      for (let i = 0; i < len; i++) {
+        const t = i / len;
+        lp += (Math.random() * 2 - 1 - lp) * (0.85 - 0.7 * t);
+        d[i] = lp * (1 - t) ** decay * (i < ctx.sampleRate * 0.012 ? 0.4 : 1);
+      }
+    }
+    return buf;
+  }
+
+  // ---------- Lautstärke ----------
+
+  volume(key) {
+    return this.vol[key];
+  }
+
+  setVolume(key, value) {
+    if (!(key in this.vol)) return;
+    this.vol[key] = clamp01(value);
+    try {
+      localStorage.setItem(STORE[key], String(this.vol[key]));
+    } catch {
+      // nicht speicherbar: gilt nur bis zum Neuladen
+    }
+    if (key === 'master' && this.muted && value > 0) this.toggleMute();
+    this.applyVolumes();
+  }
+
+  applyVolumes() {
+    if (!this.master) return;
+    const t = this.ctx.currentTime;
+    this.master.gain.setTargetAtTime(this.muted ? 0 : curve(this.vol.master), t, 0.03);
+    this.sfxBus.gain.setTargetAtTime(curve(this.vol.sfx), t, 0.03);
+    this.applyMusicGain(0.03);
+  }
+
+  applyMusicGain(tau) {
+    if (!this.musicBus) return;
+    const hidden = typeof document !== 'undefined' && document.hidden;
+    this.musicBus.gain.setTargetAtTime(hidden ? 0 : curve(this.vol.music), this.ctx.currentTime, tau);
   }
 
   toggleMute() {
     this.muted = !this.muted;
     localStorage.setItem('kumo.muted', this.muted ? '1' : '0');
-    if (this.master) this.master.gain.value = this.muted ? 0 : 0.35;
+    this.applyVolumes();
     return this.muted;
   }
 
-  noise(duration, freq, q, gain, type = 'bandpass', delay = 0) {
-    if (!this.ensure()) return;
-    const t = this.ctx.currentTime + delay;
+  // ---------- Menümusik ----------
+
+  // Musik nur im Hauptmenü: an = einblenden (sobald der Browser Ton erlaubt), aus = ausblenden
+  setMenuMusic(on) {
+    this.musicWanted = !!on;
+    if (!this.ctx || this.ctx.state !== 'running') return;
+    if (on) this.startMusic();
+    else this.stopMusic();
+  }
+
+  async startMusic() {
+    if (this.musicSrc || this.musicLoading || !this.ctx) return;
+    if (!this.musicBuffer) {
+      this.musicLoading = true;
+      try {
+        this.musicBuffer = await renderMenuTheme(this.ctx);
+      } catch (e) {
+        console.warn('Menümusik konnte nicht erzeugt werden', e);
+      }
+      this.musicLoading = false;
+      if (!this.musicBuffer) return;
+    }
+    if (!this.musicWanted || this.musicSrc || this.ctx.state !== 'running') return;
+    const t = this.ctx.currentTime;
     const src = this.ctx.createBufferSource();
-    src.buffer = this.noiseBuffer;
-    src.loop = true; // längere Geräusche (Explosion) wiederholen das halbsekündige Rauschen
-    const f = this.ctx.createBiquadFilter();
-    f.type = type;
-    f.frequency.value = freq;
-    f.Q.value = q;
-    const g = this.ctx.createGain();
-    g.gain.setValueAtTime(gain, t);
-    g.gain.exponentialRampToValueAtTime(0.001, t + duration);
-    src.connect(f).connect(g).connect(this.master);
+    src.buffer = this.musicBuffer;
+    src.loop = true;
+    const fade = this.ctx.createGain();
+    fade.gain.setValueAtTime(0, t);
+    fade.gain.linearRampToValueAtTime(1, t + MUSIC_FADE_IN);
+    src.connect(fade).connect(this.musicBus);
     src.start(t);
-    src.stop(t + duration);
+    this.musicSrc = src;
+    this.musicFade = fade;
+    this.musicStart = t;
+  }
+
+  stopMusic() {
+    const src = this.musicSrc;
+    if (!src) return;
+    const fade = this.musicFade;
+    const t = this.ctx.currentTime;
+    // Aktuellen Stand der Einblendung selbst ausrechnen (gain.value liefert in Chrome nicht den Rampenwert)
+    const now = Math.min(1, Math.max(0, (t - this.musicStart) / MUSIC_FADE_IN));
+    fade.gain.cancelScheduledValues(t);
+    fade.gain.setValueAtTime(now, t);
+    fade.gain.linearRampToValueAtTime(0, t + MUSIC_FADE_OUT);
+    src.stop(t + MUSIC_FADE_OUT + 0.05);
+    src.onended = () => fade.disconnect();
+    this.musicSrc = null;
+    this.musicFade = null;
+  }
+
+  get musicPlaying() {
+    return !!this.musicSrc;
+  }
+
+  // ---------- Räumlicher Klang ----------
+
+  // Kamera als Zuhörer (Position und Blickrichtung), jedes Bild aufrufen
+  setListener(camera) {
+    const e = camera.matrixWorld.elements;
+    const len = Math.hypot(e[0], e[2]) || 1;
+    this.listener = { x: camera.position.x, y: camera.position.y, z: camera.position.z, rx: e[0] / len, rz: e[2] / len };
+  }
+
+  // Lautstärke, Stereo-Position und Entfernung eines Geräuschs bei (x, z) mit Hörweite range (m)
+  spot(x, z, range, volume = 1, y = null) {
+    const L = this.listener;
+    if (!L) return { gain: volume, pan: 0, far: 0 };
+    const dx = x - L.x;
+    const dz = z - L.z;
+    const flat = Math.hypot(dx, dz);
+    const d = y == null ? flat : Math.hypot(flat, y - L.y);
+    if (d >= range) return { gain: 0, pan: 0, far: 1 };
+    const far = d / range;
+    const gain = volume * (1 - far) ** 1.6;
+    // Links/rechts aus der Richtung; ganz nah klingt es mittiger
+    const side = flat > 0.01 ? (dx * L.rx + dz * L.rz) / flat : 0;
+    const pan = side * Math.min(1, flat / 4) * 0.85;
+    return { gain, pan, far };
+  }
+
+  // Schuss einer anderen Figur bei (x, z)
+  shotAt(weaponId, x, z, volume = 1) {
+    this.shot(weaponId, this.spot(x, z, SHOT_RANGE[weaponId] || 90, volume));
+  }
+
+  // Ausgang für ein Geräusch. spot: Zahl (Lautstärke) oder { gain, pan, far } aus spot().
+  // send = Hall-Anteil in der Nähe (wächst mit der Entfernung)
+  voice(spot = 1, duration = 0.5, send = 0.12) {
+    if (!this.ensure()) return null;
+    const s = typeof spot === 'number' ? { gain: spot, pan: 0, far: 0 } : spot || { gain: 0 };
+    if (!(s.gain > 0.015)) return null;
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+    this.voices = this.voices.filter((end) => end > t);
+    // Gedränge: erst leise (entfernte) Geräusche weglassen, ab 1,5-facher Menge alles Weitere
+    const n = this.voices.length;
+    if ((n >= MAX_VOICES && s.gain < 0.6) || n >= MAX_VOICES * 1.5) return null;
+    this.voices.push(t + duration);
+    const g = ctx.createGain();
+    g.gain.value = s.gain;
+    let node = g;
+    // Luft schluckt Höhen: je weiter weg, desto dumpfer
+    if (s.far > 0.05) {
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 700 + 17000 * (1 - s.far) ** 2.2;
+      lp.Q.value = 0.5;
+      node.connect(lp);
+      node = lp;
+    }
+    if (s.pan && ctx.createStereoPanner) {
+      const p = ctx.createStereoPanner();
+      p.pan.value = Math.max(-1, Math.min(1, s.pan));
+      node.connect(p);
+      node = p;
+    }
+    node.connect(this.sfxBus);
+    const sendGain = send + 0.6 * (s.far || 0);
+    if (sendGain > 0.01) {
+      const sg = ctx.createGain();
+      sg.gain.value = sendGain;
+      node.connect(sg).connect(this.reverb);
+    }
+    return { out: g, t };
+  }
+
+  // Gefiltertes Rauschen mit Hüllkurve
+  layerNoise(out, t, { dur, type = 'bandpass', f = 1000, f2 = null, q = 0.8, gain = 0.3, attack = 0.002, rate = 1, brown = false }) {
+    const ctx = this.ctx;
+    const src = ctx.createBufferSource();
+    src.buffer = brown ? this.brown : this.white;
+    src.loop = true;
+    src.playbackRate.value = rate;
+    const fl = ctx.createBiquadFilter();
+    fl.type = type;
+    fl.frequency.setValueAtTime(f, t);
+    if (f2) fl.frequency.exponentialRampToValueAtTime(f2, t + dur);
+    fl.Q.value = q;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(gain, t + attack);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + Math.max(attack + 0.005, dur));
+    src.connect(fl).connect(g).connect(out);
+    src.start(t, Math.random() * (src.buffer.duration - 0.05));
+    src.stop(t + dur + 0.03);
+  }
+
+  // Oszillator mit Tonhöhenverlauf, Hüllkurve und optionalem Tiefpass
+  layerTone(out, t, { f, f2 = null, dur, gain = 0.2, type = 'sine', attack = 0.003, lp = 0, detune = 0 }) {
+    const ctx = this.ctx;
+    const o = ctx.createOscillator();
+    o.type = type;
+    o.frequency.setValueAtTime(f, t);
+    if (f2) o.frequency.exponentialRampToValueAtTime(f2, t + dur);
+    if (detune) o.detune.value = detune;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(gain, t + attack);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + Math.max(attack + 0.005, dur));
+    let src = o;
+    if (lp) {
+      const fl = ctx.createBiquadFilter();
+      fl.type = 'lowpass';
+      fl.frequency.value = lp;
+      o.connect(fl);
+      src = fl;
+    }
+    src.connect(g).connect(out);
+    o.start(t);
+    o.stop(t + dur + 0.03);
+  }
+
+  // Einfache Bausteine (ältere Schnittstelle, nicht räumlich)
+  noise(duration, freq, q, gain, type = 'bandpass', delay = 0) {
+    const v = this.voice(1, duration + delay);
+    if (v) this.layerNoise(v.out, v.t + delay, { dur: duration, type, f: freq, q, gain });
   }
 
   tone(freq, duration, gain = 0.2, type = 'sine', slideTo = null, delay = 0) {
-    if (!this.ensure()) return;
-    const t = this.ctx.currentTime + delay;
-    const o = this.ctx.createOscillator();
-    o.type = type;
-    o.frequency.setValueAtTime(freq, t);
-    if (slideTo) o.frequency.exponentialRampToValueAtTime(slideTo, t + duration);
-    const g = this.ctx.createGain();
-    g.gain.setValueAtTime(gain, t);
-    g.gain.exponentialRampToValueAtTime(0.001, t + duration);
-    o.connect(g).connect(this.master);
-    o.start(t);
-    o.stop(t + duration + 0.02);
+    const v = this.voice(1, duration + delay, 0.05);
+    if (v) this.layerTone(v.out, v.t + delay, { f: freq, f2: slideTo, dur: duration, gain, type });
   }
 
-  shot(weaponId, volume = 1) {
-    if (volume <= 0.02) return;
-    switch (weaponId) {
-      case 'sniper': this.noise(0.35, 900, 0.7, 0.9 * volume); this.tone(120, 0.25, 0.25 * volume, 'square', 50); break;
-      case 'shotgun': this.noise(0.28, 600, 0.6, 0.9 * volume); this.tone(90, 0.2, 0.2 * volume, 'square', 40); break;
-      case 'rifle': this.noise(0.12, 1400, 0.8, 0.6 * volume); break;
-      case 'smg': this.noise(0.08, 1800, 0.9, 0.45 * volume); break;
-      case 'lmg': this.noise(0.1, 1100, 0.8, 0.55 * volume); this.tone(150, 0.06, 0.08 * volume, 'square', 80); break;
-      case 'revolver': this.noise(0.2, 1000, 0.7, 0.75 * volume); this.tone(160, 0.16, 0.16 * volume, 'square', 60); break;
-      case 'dmr': this.noise(0.22, 1200, 0.75, 0.7 * volume); this.tone(200, 0.14, 0.12 * volume, 'square', 70); break;
-      case 'autoshotgun': this.noise(0.2, 700, 0.65, 0.75 * volume); this.tone(110, 0.12, 0.14 * volume, 'square', 50); break;
-      case 'rocket':
-        // Panzerfaust: dumpfer Abschuss, Fauchen des Treibsatzes, das sich entfernt
-        this.noise(0.3, 180, 0.7, 1.0 * volume, 'lowpass');
-        this.tone(95, 0.28, 0.3 * volume, 'square', 38);
-        this.noise(0.9, 2600, 0.5, 0.35 * volume, 'bandpass', 0.04);
-        this.tone(900, 0.8, 0.05 * volume, 'sawtooth', 300, 0.05);
-        break;
-      case 'blade': this.noise(0.15, 3000, 2, 0.25 * volume, 'highpass'); this.tone(700, 0.12, 0.05 * volume, 'sine', 1400); break;
-      default: this.noise(0.1, 1600, 1, 0.5 * volume);
+  // ---------- Waffen ----------
+
+  shot(weaponId, spot = 1) {
+    if (weaponId === 'blade') {
+      this.swing(spot);
+      return;
+    }
+    if (weaponId === 'rocket') {
+      this.rocketLaunch(spot);
+      return;
+    }
+    const G = GUNS[weaponId] || GUNS.pistol;
+    const v = this.voice(spot, G.tail[0] + 0.2, 0.18);
+    if (!v) return;
+    const { out, t } = v;
+    if (G.level) out.gain.value *= G.level;
+    const p = vary(1, 0.06);
+    this.layerNoise(out, t, { dur: 0.028, type: 'highpass', f: 3200, q: 0.7, gain: G.crack * vary(1, 0.1) });
+    this.layerNoise(out, t, { dur: G.body[2], f: G.body[0] * p, f2: G.body[1] * p, q: 0.9, gain: G.body[3], attack: 0.001 });
+    this.layerTone(out, t, { f: G.thump[0] * p, f2: G.thump[1], dur: G.thump[2], gain: G.thump[3] });
+    this.layerNoise(out, t + 0.012, { dur: G.tail[0], type: 'lowpass', f: 1100 * p, f2: 160, q: 0.4, gain: G.tail[1], attack: 0.015, brown: true });
+    if (G.mech) {
+      // Repetieren bzw. Pumpen: zwei metallische Klicks
+      this.layerNoise(out, t + G.mech, { dur: 0.04, f: 2600, q: 4, gain: 0.16 });
+      this.layerNoise(out, t + G.mech + 0.11, { dur: 0.05, f: 1900, q: 4, gain: 0.2 });
     }
   }
 
+  // Panzerfaust: dumpfer Ausstoß, Druckwelle nach hinten, dann das Fauchen des Treibsatzes, das sich entfernt
+  rocketLaunch(spot = 1) {
+    const v = this.voice(spot, 1.6, 0.22);
+    if (!v) return;
+    const { out, t } = v;
+    const p = vary(1, 0.05);
+    this.layerNoise(out, t, { dur: 0.05, type: 'highpass', f: 2400, gain: 0.4 });
+    this.layerTone(out, t, { f: 110 * p, f2: 38, dur: 0.32, gain: 0.7 });
+    this.layerNoise(out, t, { dur: 0.4, type: 'lowpass', f: 900 * p, f2: 120, q: 0.6, gain: 0.85, attack: 0.003, brown: true });
+    // Treibsatz: zischendes Rauschen, das heller wird und dann verklingt
+    this.layerNoise(out, t + 0.05, { dur: 1.2, f: 1800 * p, f2: 3600, q: 0.7, gain: 0.32, attack: 0.06 });
+    this.layerTone(out, t + 0.06, { f: 520 * p, f2: 260, dur: 1.0, gain: 0.04, type: 'sawtooth', lp: 1800 });
+  }
+
+  // Klinge: Luftzug mit hellem Schliff
+  swing(spot = 1) {
+    const v = this.voice(spot, 0.35, 0.08);
+    if (!v) return;
+    const { out, t } = v;
+    const p = vary(1, 0.12);
+    this.layerNoise(out, t, { dur: 0.2, f: 700 * p, f2: 2800 * p, q: 1.4, gain: 0.48, attack: 0.07 });
+    this.layerTone(out, t + 0.05, { f: 3300 * p, dur: 0.16, gain: 0.025, type: 'sine' });
+    this.layerTone(out, t + 0.05, { f: 4870 * p, dur: 0.12, gain: 0.015, type: 'sine' });
+  }
+
+  // Trefferbestätigung (eigener Treffer): kurzer Tick, Kopftreffer mit hellem „Ping“
   hit(head) {
-    this.tone(head ? 1500 : 1100, 0.08, 0.18, 'triangle');
-    if (head) this.tone(2200, 0.08, 0.12, 'triangle', null, 0.04);
+    const v = this.voice(1, 0.4, 0.04);
+    if (!v) return;
+    const { out, t } = v;
+    const p = vary(1, 0.03);
+    this.layerTone(out, t, { f: 1650 * p, dur: 0.06, gain: 0.32, type: 'triangle' });
+    this.layerNoise(out, t, { dur: 0.02, type: 'highpass', f: 4000, gain: 0.18 });
+    if (head) {
+      this.layerTone(out, t + 0.012, { f: 2650 * p, dur: 0.32, gain: 0.13 });
+      this.layerTone(out, t + 0.012, { f: 3975 * p, dur: 0.22, gain: 0.05 });
+    }
   }
 
+  // Treffer an einer Karosserie
+  vehicleHit() {
+    const v = this.voice(1, 0.2, 0.05);
+    if (!v) return;
+    const { out, t } = v;
+    this.layerTone(out, t, { f: vary(640, 0.05), dur: 0.07, gain: 0.21, type: 'triangle' });
+    this.layerNoise(out, t, { dur: 0.06, f: 3200, q: 5, gain: 0.2 });
+  }
+
+  // Selbst getroffen: dumpfer Schlag
   hurt() {
-    this.tone(220, 0.15, 0.2, 'sawtooth', 110);
+    const v = this.voice(1, 0.3, 0.04);
+    if (!v) return;
+    const { out, t } = v;
+    const p = vary(1, 0.08);
+    this.layerTone(out, t, { f: 170 * p, f2: 65, dur: 0.17, gain: 0.42 });
+    this.layerNoise(out, t, { dur: 0.13, type: 'lowpass', f: 700 * p, q: 0.6, gain: 0.35 });
+    this.layerTone(out, t, { f: 240 * p, f2: 120, dur: 0.14, gain: 0.06, type: 'sawtooth', lp: 900 });
   }
 
+  // ---------- Spielereignisse ----------
+
+  // Aufheben: kleines Glöckchen aus der Pentatonik
   pickup() {
-    this.tone(660, 0.08, 0.12, 'triangle', null, 0);
-    this.tone(990, 0.1, 0.12, 'triangle', null, 0.07);
+    const v = this.voice(1, 0.5, 0.15);
+    if (!v) return;
+    const { out, t } = v;
+    const base = 880 * 2 ** ([0, 2, 4, 7][Math.floor(Math.random() * 4)] / 12);
+    this.layerTone(out, t, { f: base, dur: 0.14, gain: 0.12, type: 'triangle' });
+    this.layerTone(out, t, { f: base * 2, dur: 0.1, gain: 0.03 });
+    this.layerTone(out, t + 0.07, { f: base * 1.5, dur: 0.28, gain: 0.12, type: 'triangle' });
+    this.layerTone(out, t + 0.07, { f: base * 3, dur: 0.18, gain: 0.03 });
   }
 
   eliminated() {
-    this.tone(400, 0.5, 0.25, 'sawtooth', 90);
+    const v = this.voice(1, 1.4, 0.3);
+    if (!v) return;
+    const { out, t } = v;
+    this.layerNoise(out, t, { dur: 0.45, type: 'lowpass', f: 380, q: 0.6, gain: 0.4 });
+    this.layerTone(out, t, { f: 392, f2: 98, dur: 1.05, gain: 0.16, type: 'sawtooth', lp: 1300 });
+    this.layerTone(out, t, { f: 196, f2: 65, dur: 1.2, gain: 0.26, type: 'triangle' });
   }
 
+  // Sieg: kurze Fanfare mit Schlussakkord
   victory() {
-    [523, 659, 784, 1047].forEach((f, i) => this.tone(f, 0.3, 0.18, 'triangle', null, i * 0.12));
+    const v = this.voice(1, 2.4, 0.3);
+    if (!v) return;
+    const { out, t } = v;
+    [523.3, 659.3, 784, 1046.5].forEach((f, i) => {
+      this.layerTone(out, t + i * 0.11, { f, dur: 0.22, gain: 0.13, type: 'triangle' });
+      this.layerTone(out, t + i * 0.11, { f, dur: 0.18, gain: 0.04, type: 'square', lp: 2600 });
+    });
+    for (const f of [523.3, 659.3, 784, 1046.5]) {
+      this.layerTone(out, t + 0.46, { f, dur: 1.6, gain: 0.07, type: 'triangle', attack: 0.02 });
+      this.layerTone(out, t + 0.46, { f: f * 2, dur: 1.1, gain: 0.015, attack: 0.02 });
+    }
+    this.layerNoise(out, t + 0.46, { dur: 1.2, type: 'highpass', f: 7000, gain: 0.03, attack: 0.05 });
   }
 
+  // Landung nach einem Fall
   land() {
-    this.noise(0.12, 220, 0.8, 0.35, 'lowpass');
+    const v = this.voice(1, 0.3, 0.05);
+    if (!v) return;
+    const { out, t } = v;
+    const p = vary(1, 0.1);
+    this.layerTone(out, t, { f: 115 * p, f2: 45, dur: 0.15, gain: 0.26 });
+    this.layerNoise(out, t, { dur: 0.13, type: 'lowpass', f: 450 * p, q: 0.7, gain: 0.22 });
+    this.layerNoise(out, t + 0.01, { dur: 0.06, f: 1700 * p, q: 1, gain: 0.05 });
   }
 
   // Doppelsprung: kurzer Luftstoß
-  airJump(volume = 1) {
-    this.noise(0.22, 900, 0.7, 0.22 * volume, 'bandpass');
-    this.tone(420, 0.16, 0.05 * volume, 'sine', 640);
+  airJump(spot = 1) {
+    const v = this.voice(spot, 0.35, 0.08);
+    if (!v) return;
+    const { out, t } = v;
+    const p = vary(1, 0.1);
+    this.layerNoise(out, t, { dur: 0.26, f: 500 * p, f2: 1700 * p, q: 0.8, gain: 0.36, attack: 0.03 });
+    this.layerTone(out, t, { f: 420 * p, f2: 700 * p, dur: 0.15, gain: 0.055 });
   }
 
-  step(volume = 1) {
-    this.noise(0.05, 700 + Math.random() * 300, 1.2, 0.06 * volume, 'bandpass');
+  // Schritt: Ferse und Ballen, jedes Mal etwas anders; im Wasser ein Platschen
+  step(spot = 1, wet = false) {
+    const v = this.voice(spot, 0.2, 0.04);
+    if (!v) return;
+    const { out, t } = v;
+    if (wet) {
+      this.layerNoise(out, t, { dur: 0.12, f: vary(1100, 0.2), f2: 500, q: 1.2, gain: 0.3, attack: 0.008 });
+      this.layerNoise(out, t + 0.03, { dur: 0.08, type: 'highpass', f: 3500, gain: 0.1 });
+      return;
+    }
+    this.layerNoise(out, t, { dur: 0.055, type: 'lowpass', f: vary(650, 0.25), q: 0.9, gain: 0.4 });
+    this.layerNoise(out, t + vary(0.045, 0.3), { dur: 0.04, f: vary(1700, 0.3), q: 1.1, gain: 0.14 });
   }
 
   beep() {
-    this.tone(880, 0.12, 0.12, 'square');
+    this.tone(880, 0.12, 0.1, 'square');
   }
 
-  // Rutschen über Gras/Kies
+  // Leiser Klick für Knöpfe im Menü
+  ui() {
+    const v = this.voice(1, 0.1, 0);
+    if (!v) return;
+    this.layerTone(v.out, v.t, { f: vary(1250, 0.03), dur: 0.035, gain: 0.12, type: 'triangle' });
+    this.layerNoise(v.out, v.t, { dur: 0.012, type: 'highpass', f: 5000, gain: 0.06 });
+  }
+
   // ---------- Teams (Duo/Squad) ----------
 
   // Selbst niedergeschlagen: dumpfer Aufprall und absteigender Ton
   knocked() {
-    this.noise(0.3, 260, 0.8, 0.7, 'lowpass');
-    this.tone(330, 0.55, 0.18, 'triangle', 140, 0.05);
+    const v = this.voice(1, 0.8, 0.2);
+    if (!v) return;
+    const { out, t } = v;
+    this.layerNoise(out, t, { dur: 0.32, type: 'lowpass', f: 280, q: 0.8, gain: 0.55 });
+    this.layerTone(out, t, { f: 120, f2: 50, dur: 0.25, gain: 0.3 });
+    this.layerTone(out, t + 0.05, { f: 330, f2: 140, dur: 0.6, gain: 0.15, type: 'triangle' });
   }
 
   // Gegner niedergeschlagen (vom eigenen Schuss): zwei kurze, helle Klicks
   knockConfirm() {
-    this.tone(1180, 0.07, 0.14, 'square');
-    this.tone(880, 0.1, 0.12, 'square', null, 0.07);
+    const v = this.voice(1, 0.25, 0.05);
+    if (!v) return;
+    const { out, t } = v;
+    this.layerTone(out, t, { f: 1180, dur: 0.07, gain: 0.11, type: 'square', lp: 4000 });
+    this.layerTone(out, t + 0.07, { f: 880, dur: 0.11, gain: 0.1, type: 'square', lp: 3000 });
   }
 
   // Teammitglied am Boden: Warnsignal (zweimal fallender Ton)
   teamDown() {
-    this.tone(740, 0.16, 0.16, 'triangle', 520);
-    this.tone(740, 0.16, 0.16, 'triangle', 520, 0.2);
+    const v = this.voice(1, 0.5, 0.1);
+    if (!v) return;
+    const { out, t } = v;
+    for (const d of [0, 0.2]) {
+      this.layerTone(out, t + d, { f: 740, f2: 520, dur: 0.17, gain: 0.15, type: 'triangle' });
+      this.layerTone(out, t + d, { f: 1480, f2: 1040, dur: 0.12, gain: 0.025 });
+    }
   }
 
   // Wiederbeleben läuft: leiser Herzschlag-Puls (einmal pro Sekunde)
   reviveTick(progress = 0) {
-    this.tone(220 + progress * 220, 0.12, 0.1, 'sine', null);
-    this.tone(330 + progress * 330, 0.1, 0.06, 'sine', null, 0.04);
+    const v = this.voice(1, 0.25, 0.05);
+    if (!v) return;
+    const { out, t } = v;
+    this.layerTone(out, t, { f: 220 + progress * 220, dur: 0.13, gain: 0.12 });
+    this.layerTone(out, t + 0.04, { f: 330 + progress * 330, dur: 0.11, gain: 0.07 });
   }
 
   // Wiederbelebt: aufsteigender Dreiklang
   revived() {
-    this.tone(523, 0.14, 0.13, 'triangle');
-    this.tone(659, 0.14, 0.13, 'triangle', null, 0.1);
-    this.tone(784, 0.26, 0.15, 'triangle', null, 0.2);
+    const v = this.voice(1, 0.6, 0.15);
+    if (!v) return;
+    const { out, t } = v;
+    [[523.3, 0, 0.14], [659.3, 0.1, 0.14], [784, 0.2, 0.3]].forEach(([f, d, len]) => {
+      this.layerTone(out, t + d, { f, dur: len, gain: 0.13, type: 'triangle' });
+      this.layerTone(out, t + d, { f: f * 2, dur: len * 0.7, gain: 0.025 });
+    });
   }
 
+  // Rutschen über Gras/Kies
   slide() {
-    this.noise(0.55, 380, 0.6, 0.32, 'bandpass');
-    this.noise(0.35, 1800, 0.8, 0.08, 'highpass');
+    const v = this.voice(1, 0.6, 0.05);
+    if (!v) return;
+    const { out, t } = v;
+    this.layerNoise(out, t, { dur: 0.55, f: vary(420, 0.1), f2: 250, q: 0.6, gain: 0.3, attack: 0.03 });
+    this.layerNoise(out, t, { dur: 0.35, type: 'highpass', f: 2000, gain: 0.06, attack: 0.02 });
   }
 
   // Absprung vom Drachen: Luftstoß
   whoosh() {
-    this.noise(0.7, 520, 0.5, 0.5, 'lowpass');
-    this.tone(320, 0.45, 0.06, 'sine', 140);
+    const v = this.voice(1, 0.9, 0.15);
+    if (!v) return;
+    const { out, t } = v;
+    this.layerNoise(out, t, { dur: 0.8, type: 'lowpass', f: 1100, f2: 260, q: 0.7, gain: 0.45, attack: 0.06 });
+    this.layerNoise(out, t, { dur: 0.6, f: 600, f2: 1800, q: 1.2, gain: 0.12, attack: 0.15 });
   }
 
-  // Drachenruf zu Beginn des Flugs (tiefes, ansteigendes Grollen)
-  roar(volume = 1) {
-    this.tone(90, 1.1, 0.22 * volume, 'sawtooth', 150);
-    this.tone(135, 0.9, 0.1 * volume, 'square', 220, 0.12);
-    this.noise(1.0, 300, 0.7, 0.3 * volume, 'lowpass');
+  // Drachenruf zu Beginn des Flugs: tiefes, rauhes Grollen mit Vibrato
+  roar(spot = 1) {
+    const v = this.voice(spot, 1.6, 0.5);
+    if (!v) return;
+    const { out, t } = v;
+    const ctx = this.ctx;
+    const lfo = ctx.createOscillator();
+    lfo.frequency.value = 23;
+    const depth = ctx.createGain();
+    depth.gain.value = 0.35;
+    const amp = ctx.createGain();
+    amp.gain.value = 0.65;
+    lfo.connect(depth).connect(amp.gain);
+    const formant = ctx.createBiquadFilter();
+    formant.type = 'bandpass';
+    formant.frequency.setValueAtTime(380, t);
+    formant.frequency.linearRampToValueAtTime(720, t + 0.5);
+    formant.frequency.linearRampToValueAtTime(300, t + 1.3);
+    formant.Q.value = 1.6;
+    amp.connect(formant).connect(out);
+    this.layerTone(amp, t, { f: 85, f2: 140, dur: 1.2, gain: 0.5, type: 'sawtooth', attack: 0.12 });
+    this.layerTone(amp, t + 0.05, { f: 128, f2: 205, dur: 1.0, gain: 0.3, type: 'sawtooth', attack: 0.12 });
+    this.layerNoise(out, t, { dur: 1.1, type: 'lowpass', f: 420, q: 0.8, gain: 0.3, attack: 0.15, brown: true });
+    lfo.start(t);
+    lfo.stop(t + 1.3);
+  }
+
+  // Flügelschlag (Luftdruck)
+  flap(spot = 1) {
+    const v = this.voice(spot, 0.6, 0.2);
+    if (!v) return;
+    this.layerNoise(v.out, v.t, { dur: 0.5, type: 'lowpass', f: 260, f2: 110, q: 0.9, gain: 0.12, attack: 0.12, brown: true });
   }
 
   // ---------- Fahrzeuge ----------
 
-  // Laufender Motor als Dauerklang (null, wenn kein Audio möglich). Rückgabe: { set(rpm, last, volume), stop() }
-  // rpm 0 … 1 (Leerlauf … Drehzahlgrenze), last 0 … 1 (Gas), volume 0 … 1
+  // Laufender Motor als Dauerklang (null, wenn kein Audio möglich). Rückgabe: { set(rpm, last, volume, pan), stop() }
+  // rpm 0 … 1 (Leerlauf … Drehzahlgrenze), last 0 … 1 (Gas), volume 0 … 1, pan -1 … 1
   engine(kind) {
     if (!this.ensure()) return null;
     const ctx = this.ctx;
@@ -216,8 +700,27 @@ export class Sfx {
     a.connect(filter);
     b.connect(filter);
     sub.connect(subGain).connect(filter);
-    filter.connect(amp).connect(out).connect(this.master);
-    const nodes = [a, b, sub, pulse];
+    // Ansaugrauschen, das mit dem Gas lauter wird
+    const hiss = ctx.createBufferSource();
+    hiss.buffer = this.white;
+    hiss.loop = true;
+    const hissFilter = ctx.createBiquadFilter();
+    hissFilter.type = 'bandpass';
+    hissFilter.frequency.value = 900;
+    hissFilter.Q.value = 0.8;
+    const hissGain = ctx.createGain();
+    hissGain.gain.value = 0;
+    hiss.connect(hissFilter).connect(hissGain).connect(out);
+    filter.connect(amp).connect(out);
+    let tail = out;
+    let panner = null;
+    if (ctx.createStereoPanner) {
+      panner = ctx.createStereoPanner();
+      out.connect(panner);
+      tail = panner;
+    }
+    tail.connect(this.sfxBus);
+    const nodes = [a, b, sub, pulse, hiss];
     const setFreq = (rpm, when) => {
       const f = base + (top - base) * rpm;
       a.frequency.setTargetAtTime(f, when, 0.06);
@@ -229,13 +732,16 @@ export class Sfx {
     for (const n of nodes) n.start();
     let stopped = false;
     return {
-      set: (rpm, load, volume) => {
+      set: (rpm, load, volume, pan = 0) => {
         if (stopped) return;
         const t = ctx.currentTime;
         const r = Math.max(0, Math.min(1, rpm));
         setFreq(r, t);
         filter.frequency.setTargetAtTime(260 + r * (moto ? 1500 : 900) + load * 500, t, 0.08);
-        out.gain.setTargetAtTime(Math.max(0, Math.min(1, volume)) * (0.16 + 0.1 * load + 0.06 * r), t, 0.08);
+        hissFilter.frequency.setTargetAtTime(700 + r * 1400, t, 0.08);
+        hissGain.gain.setTargetAtTime(0.03 + 0.07 * load * (0.4 + r), t, 0.08);
+        if (panner) panner.pan.setTargetAtTime(Math.max(-1, Math.min(1, pan)), t, 0.05);
+        out.gain.setTargetAtTime(Math.max(0, Math.min(1, volume)) * (0.09 + 0.055 * load + 0.035 * r), t, 0.08);
       },
       stop: () => {
         if (stopped) return;
@@ -244,66 +750,72 @@ export class Sfx {
         out.gain.cancelScheduledValues(t);
         out.gain.setTargetAtTime(0, t, 0.05);
         for (const n of nodes) n.stop(t + 0.3);
-        setTimeout(() => out.disconnect(), 400);
+        setTimeout(() => tail.disconnect(), 400);
       },
     };
   }
 
   // Einsteigen: Tür bzw. Seitenständer, dann Anlasser und kurzes Aufheulen
-  vehicleEnter(kind, volume = 1) {
-    if (volume <= 0.02) return;
+  vehicleEnter(kind, spot = 1) {
+    const v = this.voice(spot, 1.3, 0.08);
+    if (!v) return;
+    const { out, t } = v;
     if (kind === 'moto') {
-      this.noise(0.06, 2600, 3, 0.25 * volume, 'bandpass');
-      this.tone(70, 0.5, 0.16 * volume, 'sawtooth', 210, 0.12);
-      this.noise(0.4, 500, 0.8, 0.12 * volume, 'lowpass');
+      this.layerNoise(out, t, { dur: 0.06, f: 2600, q: 3, gain: 0.25 });
+      this.layerTone(out, t + 0.12, { f: 70, f2: 210, dur: 0.5, gain: 0.16, type: 'sawtooth', lp: 900 });
+      this.layerNoise(out, t + 0.12, { dur: 0.4, type: 'lowpass', f: 500, gain: 0.12 });
     } else {
-      this.noise(0.12, 180, 0.9, 0.5 * volume, 'lowpass'); // Tür zu
-      this.tone(160, 0.05, 0.08 * volume, 'square', null, 0.02);
+      this.layerNoise(out, t, { dur: 0.12, type: 'lowpass', f: 180, q: 0.9, gain: 0.5 }); // Tür zu
+      this.layerTone(out, t + 0.02, { f: 160, dur: 0.05, gain: 0.08, type: 'square', lp: 1200 });
       // Anlasser: schnelles Rattern
-      for (let i = 0; i < 5; i++) this.tone(55 + i * 4, 0.07, 0.1 * volume, 'square', 40, 0.18 + i * 0.08);
-      this.tone(48, 0.55, 0.14 * volume, 'sawtooth', 120, 0.6);
+      for (let i = 0; i < 5; i++) this.layerTone(out, t + 0.18 + i * 0.08, { f: 55 + i * 4, f2: 40, dur: 0.07, gain: 0.1, type: 'square', lp: 900 });
+      this.layerTone(out, t + 0.6, { f: 48, f2: 120, dur: 0.55, gain: 0.14, type: 'sawtooth', lp: 800 });
     }
   }
 
   // Aussteigen: Tür auf und zu bzw. Ständer
-  vehicleExit(kind, volume = 1) {
-    if (volume <= 0.02) return;
-    if (kind === 'moto') this.noise(0.08, 2200, 3, 0.22 * volume, 'bandpass');
+  vehicleExit(kind, spot = 1) {
+    const v = this.voice(spot, 0.5, 0.08);
+    if (!v) return;
+    const { out, t } = v;
+    if (kind === 'moto') this.layerNoise(out, t, { dur: 0.08, f: 2200, q: 3, gain: 0.22 });
     else {
-      this.noise(0.08, 900, 1.2, 0.18 * volume, 'bandpass');
-      this.noise(0.14, 170, 0.9, 0.45 * volume, 'lowpass', 0.25);
+      this.layerNoise(out, t, { dur: 0.08, f: 900, q: 1.2, gain: 0.18 });
+      this.layerNoise(out, t + 0.25, { dur: 0.14, type: 'lowpass', f: 170, q: 0.9, gain: 0.45 });
     }
   }
 
   // Aufprall: dumpfer Schlag und Blech, lauter bei mehr Tempo
-  crash(intensity = 10, volume = 1) {
-    const k = Math.min(1, intensity / 20) * volume;
-    if (k <= 0.02) return;
-    this.noise(0.25 + k * 0.2, 140, 0.7, 0.8 * k, 'lowpass');
-    this.noise(0.18, 1600, 1.4, 0.35 * k, 'bandpass');
-    this.tone(320, 0.22, 0.08 * k, 'square', 140);
-    if (k > 0.5) this.tone(980, 0.3, 0.05 * k, 'triangle', 720, 0.03); // klirrendes Blech
+  crash(intensity = 10, spot = 1) {
+    const k = Math.min(1, intensity / 20);
+    const s = typeof spot === 'number' ? spot * k : { ...spot, gain: spot.gain * k };
+    const v = this.voice(s, 0.8, 0.15);
+    if (!v) return;
+    const { out, t } = v;
+    this.layerNoise(out, t, { dur: 0.25 + k * 0.2, type: 'lowpass', f: 160, q: 0.7, gain: 0.8, brown: true });
+    this.layerNoise(out, t, { dur: 0.18, f: vary(1600, 0.15), q: 1.4, gain: 0.35 });
+    this.layerTone(out, t, { f: 320, f2: 140, dur: 0.22, gain: 0.08, type: 'square', lp: 1500 });
+    if (k > 0.5) this.layerTone(out, t + 0.03, { f: vary(980, 0.08), f2: 720, dur: 0.3, gain: 0.05, type: 'triangle' }); // klirrendes Blech
   }
 
-  // Explosion: tiefes Grollen und Knall
-  explosion(volume = 1) {
-    if (volume <= 0.02) return;
-    this.noise(0.5, 2200, 0.6, 0.5 * volume, 'bandpass');
-    this.noise(1.6, 120, 0.7, 1.0 * volume, 'lowpass');
-    this.tone(70, 1.2, 0.35 * volume, 'sawtooth', 28);
-    this.tone(45, 1.4, 0.25 * volume, 'square', 22, 0.05);
+  // Explosion: Knall, tiefer Druck, langes Grollen und herabfallende Teile
+  explosion(spot = 1) {
+    const v = this.voice(spot, 2.6, 0.35);
+    if (!v) return;
+    const { out, t } = v;
+    this.layerNoise(out, t, { dur: 0.09, type: 'highpass', f: 1500, gain: 0.55 });
+    this.layerTone(out, t, { f: vary(90, 0.1), f2: 28, dur: 0.9, gain: 0.75 });
+    this.layerNoise(out, t, { dur: 2.2, type: 'lowpass', f: 700, f2: 70, q: 0.7, gain: 0.95, attack: 0.008, brown: true });
+    this.layerNoise(out, t, { dur: 0.5, f: 2200, f2: 600, q: 0.6, gain: 0.35 });
+    this.layerNoise(out, t + 0.15, { dur: 0.7, f: 3200, q: 2, gain: 0.07, attack: 0.05 });
   }
 
   // Quietschende Reifen (Handbremse, scharfe Kurve)
   skid(volume = 1) {
-    if (volume <= 0.02) return;
-    this.noise(0.28, 2400, 6, 0.16 * volume, 'bandpass');
-    this.tone(1250 + Math.random() * 200, 0.26, 0.025 * volume, 'triangle', 1100);
-  }
-
-  // Flügelschlag (leises Brausen)
-  flap(volume = 1) {
-    if (volume <= 0.02) return;
-    this.noise(0.45, 160, 0.9, 0.22 * volume, 'lowpass');
+    const v = this.voice(volume, 0.35, 0.05);
+    if (!v) return;
+    const { out, t } = v;
+    this.layerNoise(out, t, { dur: 0.28, f: vary(2400, 0.05), q: 6, gain: 0.16, attack: 0.02 });
+    this.layerTone(out, t, { f: 1250 + Math.random() * 200, f2: 1100, dur: 0.26, gain: 0.025, type: 'triangle', attack: 0.02 });
   }
 }
