@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { toon, canvasTexture } from './toon.js';
 import { mulberry32 } from '../../../shared/rng.js';
+import { SIGN_FONT } from '../assets.js';
 import {
   STREET_LINES, streetWidth, isAvenue, SIDEWALK, riverZ, RIVER, PARK, SHRINE, CROSSING, TV_TOWER, RAIL,
 } from '../../../shared/city.js';
@@ -292,7 +293,7 @@ function signTexture() {
       ctx.lineWidth = 4;
       ctx.strokeRect(x + 5, 5, 54, 502);
       ctx.fillStyle = i === 2 ? '#1b1b1b' : '#fffdf2';
-      ctx.font = 'bold 46px "Noto Sans JP", "Hiragino Sans", "Yu Gothic", "Meiryo", sans-serif';
+      ctx.font = `bold 46px "${SIGN_FONT}", "Noto Sans JP", "Hiragino Sans", "Yu Gothic", "Meiryo", sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       const chars = [...word];

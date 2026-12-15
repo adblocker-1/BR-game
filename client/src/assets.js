@@ -20,5 +20,17 @@ export function preloadTextures(onProgress, timeoutMs = 12000) {
     img.onerror = finish; // fehlende Datei: Spiel startet trotzdem (Ersatzdarstellung)
     img.src = base + file;
   }));
+  loads.push(loadSignFont());
   return Promise.race([Promise.all(loads), new Promise((resolve) => setTimeout(resolve, timeoutMs))]);
+}
+
+// Schrift für die japanischen Leuchtschilder auf der Karte Tokio. Ohne sie zeigen Rechner ohne
+// japanische Schriften nur Kästchen. Die Datei enthält nur die Zeichen der Schilder (Noto Sans JP, OFL).
+export const SIGN_FONT = 'Kumo Schilder';
+function loadSignFont() {
+  if (typeof FontFace === 'undefined' || !document.fonts) return Promise.resolve();
+  const url = `${import.meta.env.BASE_URL || '/'}fonts/noto-sans-jp-schilder.woff2`;
+  const face = new FontFace(SIGN_FONT, `url(${url})`, { weight: '700' });
+  document.fonts.add(face);
+  return face.load().catch(() => {});
 }

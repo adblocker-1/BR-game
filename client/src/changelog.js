@@ -8,14 +8,17 @@ export const CHANGELOG = [
   {
     version: '1.1.0',
     date: '2026-12-15',
-    title: 'Papier-Look für alle, Handy-HUD und genauere Treffer',
+    title: 'Zwei neue Karten, eigene Tastenbelegung und genauere Treffer',
     changes: [
+      { type: 'neu', text: 'Neue Karte Kirschhof: kleine Karte für schnelle Runden mit 16 Spielern, alle starten mit einer Pistole.' },
+      { type: 'neu', text: 'Neue Karte Tokio: große Stadt mit Hochhäusern, Kreuzung, Fernsehturm, Fluss und Hochbahn.' },
+      { type: 'neu', text: 'Karte im Startmenü wählen. Online wird nach Karte getrennt gesucht.' },
+      { type: 'neu', text: 'PC: Tastenbelegung in den Einstellungen frei anpassbar, auch mit Maustasten.' },
+      { type: 'neu', text: 'Neuigkeiten im Menü zeigen, was sich in der neuesten Version geändert hat.' },
       { type: 'besser', text: 'Der Papier-Look ist jetzt das Standard-Design, der alte Anime-Stil fällt weg.' },
       { type: 'besser', text: 'Handy: HUD und Waffenfelder neu angeordnet, damit nichts mehr verdeckt wird.' },
-      { type: 'besser', text: 'Neue, flüssigere Laufanimation für alle Figuren.' },
-      { type: 'besser', text: 'PC: Tastenbelegung überarbeitet.' },
-      { type: 'fix', text: 'Treffer werden genauer erkannt.' },
-      { type: 'neu', text: 'Neuigkeiten im Menü zeigen, was sich in der neuesten Version geändert hat.' },
+      { type: 'besser', text: 'Flüssigere Laufanimation ohne Stolpern.' },
+      { type: 'fix', text: 'Treffer werden genauer erkannt, kurze Klicks gehen nicht mehr verloren.' },
     ],
   },
   {
