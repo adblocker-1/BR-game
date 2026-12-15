@@ -5,7 +5,7 @@ import {
   PICKUP_RANGE, DROP_HEIGHT, HEADSHOT_HEIGHT, MEDKIT_HEAL, ARMOR_PICKUP,
 } from '../../shared/constants.js';
 import { CHARACTER_IDS, BOT_NAMES } from '../../shared/characters.js';
-import { WEAPONS, WEAPON_IDS, weaponIndex } from '../../shared/weapons.js';
+import { WEAPONS, WEAPON_IDS, weaponIndex, damageAtDistance, addBloom, decayBloom } from '../../shared/weapons.js';
 import { mulberry32, pick, pickWeighted, randRange } from '../../shared/rng.js';
 import {
   createWorld, stepPlayer, aimPivot, aimDirection, raycastWorld, rayCylinder,
@@ -99,7 +99,7 @@ export class Room {
       id, name, character, isBot, socketId: socketId || null, connected: !isBot,
       x: 0, y: 0, z: 0, vx: 0, vz: 0, vy: 0, onGround: false, gliding: false, moving: false, sprinting: false,
       yaw: 0, pitch: 0, hp: MAX_HP, armor: 0, alive: true,
-      slots: [{ w: 'blade', ammo: 0 }, null, null], active: 0, cooldown: 0,
+      slots: [{ w: 'blade', ammo: 0 }, null, null], active: 0, cooldown: 0, bloom: 0,
       queue: [], tokens: 3, lastSeq: -1, lastQueuedSeq: -1, lastInputAt: 0, prevKeys: 0,
       kills: 0, damage: 0, place: 0, killedBy: null, zoneAcc: 0, brain: null,
     };
@@ -417,9 +417,14 @@ export class Room {
   applyInput(p, inp, dt) {
     p.yaw = inp.y;
     p.pitch = inp.p;
-    if (inp.w >= 0 && inp.w <= 2 && p.slots[inp.w]) p.active = inp.w;
+    if (inp.w >= 0 && inp.w <= 2 && p.slots[inp.w] && inp.w !== p.active) {
+      p.active = inp.w;
+      p.bloom = 0;
+    }
     stepPlayer(this.world, p, inp.k, inp.y, dt);
     p.cooldown = Math.max(0, p.cooldown - dt);
+    const held = p.slots[p.active];
+    if (p.bloom) p.bloom = held ? decayBloom(WEAPONS[held.w], p.bloom, dt) : 0;
     const useEdge = (inp.k & KEY.USE) && !(p.prevKeys & KEY.USE);
     p.prevKeys = inp.k;
     if (useEdge && !p.gliding) this.tryPickupWeapon(p);
@@ -449,8 +454,9 @@ export class Room {
     const piv = aimPivot(p, p.yaw);
     const base = aimDirection(p.yaw, p.pitch);
     const sprintPenalty = p.sprinting ? 1.8 : p.onGround ? 1 : 1.5;
+    const s = W.spread * sprintPenalty + (p.bloom || 0);
+    p.bloom = addBloom(W, p.bloom || 0);
     for (let i = 0; i < W.pellets; i++) {
-      const s = W.spread * sprintPenalty;
       let dx = base.x + (this.rand() - 0.5) * 2 * s;
       let dy = base.y + (this.rand() - 0.5) * 2 * s;
       let dz = base.z + (this.rand() - 0.5) * 2 * s;
@@ -478,7 +484,7 @@ export class Room {
     this.fx.push({ k: 't', s: p.id, w: weaponIndex(W.id), b: [r2(ex), r2(ey), r2(ez)], h: victim ? 1 : worldT !== Infinity ? 2 : 0 });
     if (victim) {
       const head = ey - victim.y >= HEADSHOT_HEIGHT;
-      this.applyDamage(victim, W.damage * (head ? W.headshot : 1), p, W.id, head);
+      this.applyDamage(victim, damageAtDistance(W, best) * (head ? W.headshot : 1), p, W.id, head);
     }
   }
 
@@ -503,19 +509,21 @@ export class Room {
         best = q;
       }
     }
-    if (best) this.applyDamage(best, W.damage, p, W.id, false);
+    if (best) this.applyDamage(best, W.damage, p, W.id, false, W.pierce || 0);
   }
 
-  applyDamage(v, rawAmount, attacker, weaponId, head) {
+  applyDamage(v, rawAmount, attacker, weaponId, head, pierce = 0) {
     if (!v.alive || this.state !== 'playing') return;
     const amount = Math.max(1, Math.round(rawAmount));
-    let rest = amount;
+    // pierce: dieser Anteil geht am Schild vorbei direkt auf die Lebenspunkte
+    const direct = Math.round(amount * pierce);
+    let rest = amount - direct;
     if (v.armor > 0) {
       const absorbed = Math.min(v.armor, rest);
       v.armor -= absorbed;
       rest -= absorbed;
     }
-    v.hp -= rest;
+    v.hp -= rest + direct;
     if (attacker) attacker.damage += amount;
     this.fx.push({ k: 'h', v: v.id, a: attacker ? attacker.id : 0, d: amount, hs: head ? 1 : 0 });
     if (v.brain && attacker) v.brain.onDamaged(attacker);

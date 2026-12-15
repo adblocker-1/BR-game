@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { createWorld, groundHeight, reachableLoot, stepPlayer, aimPivot, aimDirection, raycastWorld } from '../../shared/world.js';
 import { TICK_DT, FLAG, WATER_LEVEL, PICKUP_RANGE, KEY, MAX_PITCH } from '../../shared/constants.js';
-import { WEAPONS, WEAPON_IDS } from '../../shared/weapons.js';
+import { WEAPONS, WEAPON_IDS, addBloom, decayBloom } from '../../shared/weapons.js';
 import { buildWorldMesh, buildSky } from './scene/worldMesh.js';
 import { CharacterModel } from './scene/characters.js';
 import { Effects, createZoneMesh, createLootMesh, disposeObject } from './scene/effects.js';
@@ -230,6 +230,8 @@ export class Game {
     this.spectateId = null;
     this.killerId = 0;
     this.localCd = 0;
+    this.localBloom = 0;
+    this.crossGap = -1;
     this.predictedAmmo = 0;
     this.activeSlot = 0;
     this.lastHp = 100;
@@ -462,6 +464,8 @@ export class Game {
 
   predictFire(keys) {
     this.localCd = Math.max(0, this.localCd - TICK_DT);
+    const held = this.me?.sl[this.activeSlot];
+    if (this.localBloom) this.localBloom = held ? decayBloom(WEAPONS[WEAPON_IDS[held[0]]], this.localBloom, TICK_DT) : 0;
     if (!(keys & KEY.FIRE) || this.local.gliding || this.localCd > 0 || !this.me) return;
     const slot = this.me.sl[this.activeSlot];
     if (!slot) return;
@@ -481,6 +485,7 @@ export class Game {
     }
     this.predictedAmmo--;
     this.localCd = W.cooldown;
+    this.localBloom = addBloom(W, this.localBloom || 0);
     const piv = aimPivot(this.local, this.input.yaw);
     const dir = aimDirection(this.input.yaw, this.input.pitch);
     let t = raycastWorld(this.world, piv.x, piv.y, piv.z, dir.x, dir.y, dir.z, W.range);
@@ -753,6 +758,15 @@ export class Game {
       if (me.hp < this.lastHp && me.out) hud.damageFlash(0.35);
       this.lastHp = me.hp;
       hud.setNavigation(this.zone, this.myAlive ? this.local : null, this.input.yaw, !!me.out);
+    }
+    // Fadenkreuz zeigt die aktuelle Streuung (Grundstreuung + Dauerfeuer)
+    const held = me?.sl[this.activeSlot];
+    const W = held ? WEAPONS[WEAPON_IDS[held[0]]] : null;
+    const spread = W && W.type === 'gun' ? W.spread * (this.local?.sprinting ? 1.8 : this.local && !this.local.onGround ? 1.5 : 1) + (this.localBloom || 0) : 0;
+    const gap = Math.round(7 + spread * 260);
+    if (gap !== this.crossGap) {
+      this.crossGap = gap;
+      document.getElementById('crosshair')?.style.setProperty('--gap', `${gap}px`);
     }
     hud.setSpeedLines(this.myAlive && !!this.local && (this.local.sprinting || this.local.gliding));
     hud.setZone(this.zone);

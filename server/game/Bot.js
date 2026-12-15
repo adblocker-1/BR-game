@@ -5,7 +5,8 @@ import { WEAPONS } from '../../shared/weapons.js';
 import { aimPivot, hasLineOfSight, pointInsideCollider } from '../../shared/world.js';
 
 const SIGHT_RANGE = 55;
-const PREFERRED_RANGE = { blade: 1.5, pistol: 16, smg: 11, shotgun: 6, rifle: 22, sniper: 38 };
+// Bevorzugte Kampfentfernung je Waffe (passend zu Schadensabfall/Streuung in shared/weapons.js)
+const PREFERRED_RANGE = { blade: 1.5, pistol: 24, smg: 9, shotgun: 4.5, rifle: 26, sniper: 45 };
 const TURN_SPEED = 7; // rad/s
 
 function angleDiff(a, b) {
@@ -346,10 +347,13 @@ export class BotBrain {
       const s = p.slots[i];
       if (!s || s.ammo <= 0) continue;
       const W = WEAPONS[s.w];
+      // Seltenheit zählt, die passende Entfernung aber mehr: jede Waffe hat ihren Bereich
       let score = W.rarity + 1;
-      if (s.w === 'shotgun') score += distance < 10 ? 4 : distance > 22 ? -2 : 0;
+      if (s.w === 'shotgun') score += distance < 8 ? 5 : distance < 14 ? 1 : -4;
+      if (s.w === 'smg') score += distance < 18 ? 3 : distance > 30 ? -3 : 0;
+      if (s.w === 'rifle') score += distance >= 15 && distance <= 70 ? 2 : 0;
+      if (s.w === 'pistol') score += distance >= 25 && distance <= 90 ? 2 : 0;
       if (s.w === 'sniper') score += distance > 35 ? 4 : distance < 12 ? -3 : 0;
-      if (s.w === 'smg') score += distance < 18 ? 2 : 0;
       if (score > bestScore) {
         bestScore = score;
         bestSlot = i;

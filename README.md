@@ -49,6 +49,16 @@ Interpolation anderer Spieler               • Matchmaking/Lobbys (RoomManager)
 - **Absprung:** Alle starten gleitend über der Arena (WASD steuern, Shift = schneller sinken). Gleitende sind geschützt.
 - Third-Person-Kamera mit Pointer Lock, gut sichtbarer Aktivierungshinweis, Kamerakollision mit Wänden
 - Waffen: Energieklinge (Nahkampf, immer dabei), Pistole, MP, Schrotflinte, Sturmgewehr, Präzisionsgewehr (Seltenheitsfarben, Kopftreffer-Bonus); Munition, Medikits, Schilde
+- Waffenrollen (jede Waffe ist in ihrem Bereich die beste; Schaden fällt mit der Entfernung ab, Dauerfeuer vergrößert die Streuung, das Fadenkreuz zeigt sie an):
+
+  | Waffe | Stärkster Bereich | Besonderheit |
+  |---|---|---|
+  | Energieklinge | Nahkampf | Die Hälfte des Schadens geht am Schild vorbei |
+  | Kirschpistole | 25–90 m | Sehr präzise, hoher Kopftreffer-Bonus (×1,75) |
+  | Wirbel-MP | 0–18 m | Höchste Feuerrate, Schaden fällt ab 12 m deutlich ab |
+  | Taifun-Schrotflinte | 0–8 m | 8 Schrotkugeln: aus nächster Nähe fast ein Treffer zum Ausschalten |
+  | Himmelsgewehr | 15–70 m | Streuung wächst bei Dauerfeuer – in Feuerstößen schießen |
+  | Mondlicht-Präzisionsgewehr | ab 60 m | Keine Streuung, Kopftreffer ×2 |
 - Schrumpfende Zone in 7 Phasen mit steigendem Schaden außerhalb; danach verschwindet sie ganz
 - HUD: Lebenspunkte/Schild, Waffenslots/Munition, verbleibende Teilnehmer, Eliminierungen, Zonenstatus und Timer, Minikarte mit aktueller und nächster Zone, Killfeed, Treffermarker, Schadenszahlen, Meldungen für Treffer/Ausscheiden/Sieg, Tab-Übersicht
 - Zuschauermodus nach dem Ausscheiden, Ergebnisbildschirm mit Platzierungen

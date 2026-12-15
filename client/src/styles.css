@@ -191,10 +191,11 @@ kbd {
   box-shadow: 0 0 0 2px var(--ink);
   border-radius: 2px;
 }
-#crosshair i:nth-child(1) { width: 3px; height: 9px; left: -1.5px; top: -16px; }
-#crosshair i:nth-child(2) { width: 3px; height: 9px; left: -1.5px; top: 7px; }
-#crosshair i:nth-child(3) { width: 9px; height: 3px; left: -16px; top: -1.5px; }
-#crosshair i:nth-child(4) { width: 9px; height: 3px; left: 7px; top: -1.5px; }
+#crosshair { --gap: 7px; }
+#crosshair i:nth-child(1) { width: 3px; height: 9px; left: -1.5px; top: calc(-9px - var(--gap)); }
+#crosshair i:nth-child(2) { width: 3px; height: 9px; left: -1.5px; top: var(--gap); }
+#crosshair i:nth-child(3) { width: 9px; height: 3px; left: calc(-9px - var(--gap)); top: -1.5px; }
+#crosshair i:nth-child(4) { width: 9px; height: 3px; left: var(--gap); top: -1.5px; }
 #hitmarker {
   position: absolute;
   left: 50%;
