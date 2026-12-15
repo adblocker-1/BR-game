@@ -1,6 +1,7 @@
 // Tastatur, Maus und Pointer Lock; auf Handy und Tablet die Touch-Steuerung.
 import { KEY, MAX_PITCH } from '../../shared/constants.js';
 import { TouchControls, detectTouch } from './touch.js';
+import { Keybinds } from './keybinds.js';
 
 const TOUCH_PREFS = ['auto', 'on', 'off'];
 
@@ -8,7 +9,7 @@ export class Input {
   constructor(canvas) {
     this.canvas = canvas;
     this.keys = new Set();
-    this.mouseDown = false;
+    this.binds = new Keybinds();
     this.locked = false;
     this.yaw = 0;
     this.pitch = -0.1;
@@ -37,15 +38,14 @@ export class Input {
     document.addEventListener('mousedown', (e) => {
       // Touch-Geräte senden nach jedem Tippen zusätzlich Mausereignisse
       if (!this.locked || this.touchMode) return;
-      if (e.button === 0) {
-        this.mouseDown = true;
-        this.fireLatch = true;
-      }
+      this.press(`Mouse${e.button}`, true, false);
       this.emit('click', e);
     });
     document.addEventListener('mouseup', (e) => {
-      if (e.button === 0) this.mouseDown = false;
+      this.press(`Mouse${e.button}`, false, false);
     });
+    // Rechtsklick soll im Spiel kein Kontextmenü öffnen (z. B. wenn er belegt ist)
+    canvas.addEventListener?.('contextmenu', (e) => e.preventDefault());
     document.addEventListener('wheel', (e) => {
       if (!this.locked || this.touchMode) return;
       this.wheel += Math.sign(e.deltaY);
@@ -83,11 +83,22 @@ export class Input {
   reset() {
     this.touch?.reset();
     this.keys.clear();
-    this.mouseDown = false;
     this.useLatch = false;
+    this.fireLatch = false;
     this.slotRequest = -1;
     this.wheel = 0;
     this.emit('tab', false);
+  }
+
+  // Feuern gedrückt? (Setzen auf false lässt alle Maustasten los, z. B. beim Ausscheiden)
+  get mouseDown() {
+    return this.binds.held('fire', this.keys);
+  }
+
+  set mouseDown(v) {
+    if (v) return;
+    this.fireLatch = false;
+    for (const c of [...this.keys]) if (c.startsWith('Mouse')) this.keys.delete(c);
   }
 
   on(ev, fn) {
@@ -141,20 +152,25 @@ export class Input {
     const tag = e.target && e.target.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA') return;
     const code = e.code;
-    if (code === 'Tab') {
-      e.preventDefault();
-      this.emit('tab', down);
-      return;
-    }
-    if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(code)) e.preventDefault();
+    // Tab, Leertaste, Pfeiltasten usw. sollen die Seite nicht scrollen oder den Fokus wechseln
+    if (this.binds.actionFor(code) || ['Tab', 'Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(code)) e.preventDefault();
+    this.press(code, down, e.repeat);
+  }
+
+  // Gemeinsamer Weg für Tasten und Maustasten (Code z. B. „KeyW“ oder „Mouse0“)
+  press(code, down, repeat) {
+    const action = this.binds.actionFor(code);
     if (down) {
-      if (code === 'KeyE' && !e.repeat) this.useLatch = true;
-      if (code === 'Digit1') this.slotRequest = 0;
-      if (code === 'Digit2') this.slotRequest = 1;
-      if (code === 'Digit3') this.slotRequest = 2;
-      if (code === 'KeyM' && !e.repeat) this.emit('mute');
+      if (action === 'scores' && !repeat) this.emit('tab', true);
+      if (action === 'use' && !repeat) this.useLatch = true;
+      if (action === 'fire' && !repeat) this.fireLatch = true;
+      if (action === 'slot1') this.slotRequest = 0;
+      if (action === 'slot2') this.slotRequest = 1;
+      if (action === 'slot3') this.slotRequest = 2;
+      if (action === 'mute' && !repeat) this.emit('mute');
       this.keys.add(code);
     } else {
+      if (action === 'scores' && this.keys.has(code)) this.emit('tab', false);
       this.keys.delete(code);
     }
   }
@@ -167,15 +183,16 @@ export class Input {
       return 0;
     }
     const k = this.keys;
+    const b = this.binds;
     let bits = 0;
-    if (k.has('KeyW') || k.has('ArrowUp')) bits |= KEY.FWD;
-    if (k.has('KeyS') || k.has('ArrowDown')) bits |= KEY.BACK;
-    if (k.has('KeyA') || k.has('ArrowLeft')) bits |= KEY.LEFT;
-    if (k.has('KeyD') || k.has('ArrowRight')) bits |= KEY.RIGHT;
-    if (k.has('Space')) bits |= KEY.JUMP;
-    if (k.has('ShiftLeft') || k.has('ShiftRight')) bits |= KEY.SPRINT;
-    if (k.has('KeyC')) bits |= KEY.CROUCH; // Ducken (im Sprint: Slide); Strg wäre mit W = Tab schließen
-    if (this.mouseDown || this.fireLatch) bits |= KEY.FIRE;
+    if (b.held('fwd', k)) bits |= KEY.FWD;
+    if (b.held('back', k)) bits |= KEY.BACK;
+    if (b.held('left', k)) bits |= KEY.LEFT;
+    if (b.held('right', k)) bits |= KEY.RIGHT;
+    if (b.held('jump', k)) bits |= KEY.JUMP;
+    if (b.held('sprint', k)) bits |= KEY.SPRINT;
+    if (b.held('crouch', k)) bits |= KEY.CROUCH; // Ducken (im Sprint: Slide)
+    if (b.held('fire', k) || this.fireLatch) bits |= KEY.FIRE;
     this.fireLatch = false;
     if (this.touchMode && this.touch) bits |= this.touch.bits();
     if (this.useLatch) {

@@ -10,6 +10,7 @@ import { Game } from './game.js';
 import { Minimap } from './minimap.js';
 import { Hud, Menu, LobbyView, showScreen, renderResults, $ } from './ui.js';
 import { preloadTextures } from './assets.js';
+import { mountKeybindEditor, refreshKeyHints } from './keybinds.js';
 import { setupChangelog } from './changelog.js';
 
 const net = new Net();
@@ -170,7 +171,22 @@ input.on('lockchange', () => updateLockOverlay());
 input.on('tab', (down) => {
   if (phase === 'playing') hud.toggleScoreboard(down);
 });
-input.on('mute', () => hud.toast(sfx.toggleMute() ? 'Ton aus (M)' : 'Ton an (M)'));
+input.on('mute', () => {
+  const key = input.binds.label('mute');
+  hud.toast(sfx.toggleMute() ? `Ton aus (${key})` : `Ton an (${key})`);
+});
+
+// Tastenbelegung in den Einstellungen; Hinweise im Spiel folgen der Belegung
+mountKeybindEditor(input.binds, {
+  table: $('keybind-table'),
+  reset: $('keybind-reset'),
+  note: $('keybind-note'),
+  dialog: $('settings'),
+});
+input.binds.onChange(() => refreshKeyHints(input.binds));
+refreshKeyHints(input.binds);
+// Das Tastaturlayout (z. B. QWERTZ) kennt der Browser erst etwas später
+setTimeout(() => refreshKeyHints(input.binds), 500);
 
 $('lock-overlay').addEventListener('click', async () => {
   sfx.ensure();
