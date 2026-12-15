@@ -2,7 +2,8 @@
 import { randomBytes } from 'node:crypto';
 import { TICK_DT } from '../../shared/constants.js';
 import { Room } from './Room.js';
-import { sanitizeCharacter, sanitizeMode, sanitizeName, sanitizeRoomCode, sanitizeMap } from './validation.js';
+import { sanitizeCharacter, sanitizeMode, sanitizeName, sanitizeRoomCode, sanitizeMap, sanitizeTeam } from './validation.js';
+import { teamPlayerCount, teamModeName } from '../../shared/teams.js';
 import { getMap } from '../../shared/maps.js';
 import { sanitizeDeviceKey, hashDeviceKey } from '../security.js';
 
@@ -89,9 +90,10 @@ export class RoomManager {
     return null;
   }
 
-  createRoom(mode, code, ip = null, mapId = undefined) {
+  createRoom(mode, code, ip = null, mapId = undefined, teamSize = 1) {
     const id = `${mode === 'single' ? 'S' : 'M'}-${randomBytes(4).toString('hex')}`;
     const map = getMap(mapId);
+    const team = sanitizeTeam(teamSize);
     // Jede Partie hat so viele Teilnehmende, wie die Karte vorsieht; alle freien Plätze bekommen KI-Gegner.
     // Bewusst ohne Servereinstellung, damit eine alte MAX_PLAYERS-Zeile die Partien nicht verkleinert.
     const room = new Room({
@@ -99,7 +101,9 @@ export class RoomManager {
       mode,
       code,
       map: map.id,
-      maxPlayers: mode === 'single' ? map.singlePlayers : map.maxPlayers,
+      // Duo/Squad: nur volle Teams (z. B. Bergtal im Squad 48 statt 50)
+      maxPlayers: teamPlayerCount(mode === 'single' ? map.singlePlayers : map.maxPlayers, team),
+      teamSize: team,
       lobbyWait: this.config.lobbyWaitSeconds,
       transport: this.transport,
       db: this.db,
@@ -108,7 +112,7 @@ export class RoomManager {
     });
     room.creatorIp = ip;
     this.rooms.set(id, room);
-    this.log.info(`[Raum ${id}] erstellt (${mode}, ${map.name}${code ? `, Code ${code}` : ''})`);
+    this.log.info(`[Raum ${id}] erstellt (${mode}, ${map.name}, ${teamModeName(team)}${code ? `, Code ${code}` : ''})`);
     return room;
   }
 
@@ -121,6 +125,7 @@ export class RoomManager {
     const name = sanitizeName(data.name);
     const character = sanitizeCharacter(data.character);
     const mapId = sanitizeMap(data.map);
+    const teamSize = sanitizeTeam(data.team);
     const code = mode === 'multi' ? sanitizeRoomCode(data.code) : null;
     if (mode === 'multi' && typeof data.code === 'string' && data.code.trim() !== '' && !code) {
       return { ok: false, error: 'Ungültiger Raumcode (4–8 Zeichen, Buchstaben A–Z und Ziffern).' };
@@ -140,7 +145,7 @@ export class RoomManager {
     if (mode === 'single') {
       const refused = this.canCreateRoom(ip);
       if (refused) return { ok: false, error: refused };
-      room = this.createRoom('single', null, ip, mapId);
+      room = this.createRoom('single', null, ip, mapId, teamSize);
     } else if (code) {
       room = [...this.rooms.values()].find((r) => r.mode === 'multi' && r.code === code && r.state !== 'closed');
       if (room && !room.canJoin()) {
@@ -154,15 +159,16 @@ export class RoomManager {
       if (!room) {
         const refused = this.canCreateRoom(ip);
         if (refused) return { ok: false, error: refused };
-        room = this.createRoom('multi', code, ip, mapId);
+        // Private Räume: Karte und Teamgröße bestimmt, wer den Raum anlegt
+        room = this.createRoom('multi', code, ip, mapId, teamSize);
       }
     } else {
-      // Öffentliches Matchmaking getrennt nach Karte
-      room = [...this.rooms.values()].find((r) => r.mode === 'multi' && !r.code && r.map.id === mapId && r.canJoin());
+      // Öffentliches Matchmaking getrennt nach Karte und Teamgröße
+      room = [...this.rooms.values()].find((r) => r.mode === 'multi' && !r.code && r.map.id === mapId && r.teamSize === teamSize && r.canJoin());
       if (!room) {
         const refused = this.canCreateRoom(ip);
         if (refused) return { ok: false, error: refused };
-        room = this.createRoom('multi', null, ip, mapId);
+        room = this.createRoom('multi', null, ip, mapId, teamSize);
       }
     }
 
@@ -177,6 +183,7 @@ export class RoomManager {
       code: room.code,
       mode: room.mode,
       map: room.map.id,
+      team: room.teamSize,
       playerId: player.id,
       name: player.name,
       character: player.character,

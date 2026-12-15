@@ -218,10 +218,19 @@ export class TouchControls {
   }
 
   // Spielzustand für die passenden Tasten: Drache, Gleitflug, Boden, Aufnehmen möglich
-  setContext({ riding, gliding, canUse, alive, canScope = false, scoped = false, driving = false, canDrive = false }) {
+  // useLabel: Beschriftung der Aufnehmen-Taste („Nehmen“ oder „Helfen“ zum Wiederbeleben); downed: niedergeschlagen (nur kriechen)
+  setContext({ riding, gliding, canUse, alive, canScope = false, scoped = false, driving = false, canDrive = false, useLabel = 'Nehmen', downed = false }) {
     const c = this.context;
     if (c.riding === riding && c.gliding === gliding && c.canUse === canUse && c.alive === alive && c.canScope === canScope && c.scoped === scoped
-      && c.driving === driving && c.canDrive === canDrive) return;
+      && c.driving === driving && c.canDrive === canDrive && c.useLabel === useLabel && c.downed === downed) return;
+    c.useLabel = useLabel;
+    c.downed = downed;
+    const useBtn = this.root.querySelector('[data-act="use"]');
+    if (useBtn) {
+      useBtn.querySelector('span').textContent = useLabel;
+      useBtn.setAttribute('aria-label', useLabel === 'Nehmen' ? 'Waffe aufnehmen' : 'Teammitglied wiederbeleben');
+    }
+    this.root.classList.toggle('downed', downed && alive);
     c.driving = driving;
     c.canDrive = canDrive;
     c.riding = riding;

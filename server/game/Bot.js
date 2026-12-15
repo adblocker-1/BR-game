@@ -1,6 +1,6 @@
 // Einfache KI-Gegner. Sie erzeugen dieselben Eingaben wie menschliche Spieler
 // (Tasten, Blickrichtung, Waffenslot) und durchlaufen damit dieselbe Simulation.
-import { KEY, PICKUP_RANGE } from '../../shared/constants.js';
+import { KEY, PICKUP_RANGE, REVIVE_RANGE } from '../../shared/constants.js';
 import { BASE_WEAPONS, weaponStats } from '../../shared/weapons.js';
 
 // Wert einer Waffe für Bots: Grundstärke plus Seltenheit
@@ -11,6 +11,10 @@ const SIGHT_RANGE = 55;
 // Bevorzugte Kampfentfernung je Waffe (passend zu Schadensabfall/Streuung in shared/weapons.js)
 const PREFERRED_RANGE = { blade: 1.5, pistol: 24, smg: 9, shotgun: 4.5, rifle: 26, sniper: 45 };
 const TURN_SPEED = 7; // rad/s
+// Team (Duo/Squad): so weit dürfen sich KI-Mitglieder von der führenden Figur entfernen,
+// so weit laufen sie zu niedergeschlagenen Teammitgliedern
+const FOLLOW_DISTANCE = 28;
+const REVIVE_SEARCH = 90;
 
 function angleDiff(a, b) {
   let d = (b - a) % (Math.PI * 2);
@@ -54,7 +58,7 @@ export class BotBrain {
   }
 
   onDamaged(attacker) {
-    if (!attacker || attacker === this.p || !attacker.alive) return;
+    if (!attacker || attacker === this.p || !attacker.alive || attacker.team === this.p.team) return;
     // Auf Angreifer reagieren, wenn kein näheres Ziel vorhanden ist
     if (!this.target || !this.target.alive) {
       this.target = attacker;
@@ -66,6 +70,7 @@ export class BotBrain {
   // Die Teilschritte arbeiten auf einer gemeinsamen Absicht (Bewegungsrichtung, Tasten, Feuer).
   think(dt) {
     if (this.p.riding) return this.ride();
+    if (this.p.downed) return this.crawl();
     this.thinkTimer -= dt;
     if (this.thinkTimer <= 0) {
       this.thinkTimer = 0.22 + this.rand() * 0.12;
@@ -73,15 +78,121 @@ export class BotBrain {
     }
     const intent = { keys: 0, x: 0, z: 0, sprint: false, combat: false, fire: false };
     this.fight(dt, intent);
-    if (!intent.combat && this.goal) this.walkToGoal(intent);
+    if (!intent.combat && this.p.reviving) {
+      // Beim Wiederbeleben stehen bleiben (jede Bewegung bricht ab); nur die Zone hat Vorrang
+      this.unstickTimer = 0;
+      this.avoidZone(intent);
+      return this.toInput(dt, intent);
+    }
+    if (!intent.combat && this.reviveTarget) this.walkToRevive(intent);
+    else if (!intent.combat && this.goal) this.walkToGoal(intent);
     this.avoidZone(intent);
     this.handleStuck(dt, intent);
     return this.toInput(dt, intent);
   }
 
+  // Niedergeschlagen: zum nächsten stehenden Teammitglied kriechen (außerhalb der Zone zur Zonenmitte)
+  crawl() {
+    const p = this.p;
+    const zone = this.room.zone;
+    let tx = null;
+    let tz = null;
+    if (zone && zone.isOutside(p.x, p.z)) {
+      tx = zone.cx;
+      tz = zone.cz;
+    } else {
+      const mate = this.room.teamLeader(p.team);
+      if (mate && Math.hypot(mate.x - p.x, mate.z - p.z) > 1.5) {
+        tx = mate.x;
+        tz = mate.z;
+      }
+    }
+    if (tx === null || (p.revivedBy && p.revivedBy.reviving === p)) return { k: 0, y: p.yaw, p: 0, w: -1 };
+    const yaw = ((yawTo(tx - p.x, tz - p.z) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+    return { k: KEY.FWD, y: yaw, p: 0, w: -1 };
+  }
+
+  onDowned() {
+    this.target = null;
+    this.goal = null;
+    this.goalItem = null;
+    this.reviveTarget = null;
+  }
+
+  onRevived() {
+    this.goal = null;
+    this.goalItem = null;
+  }
+
+  // Zu einer niedergeschlagenen Person aus dem Team laufen und mit E (USE) das Wiederbeleben starten
+  walkToRevive(intent) {
+    const p = this.p;
+    const t = this.reviveTarget;
+    if (!t.alive || !t.downed) {
+      this.reviveTarget = null;
+      return;
+    }
+    const dx = t.x - p.x;
+    const dz = t.z - p.z;
+    const d = Math.hypot(dx, dz);
+    if (d > REVIVE_RANGE * 0.75) {
+      intent.x = dx / d;
+      intent.z = dz / d;
+      intent.sprint = d > 6;
+      return;
+    }
+    // Angekommen: stehen bleiben und einmal E drücken (als Flanke, abwechselnd)
+    this.useToggle = !this.useToggle;
+    if (this.useToggle) intent.keys |= KEY.USE;
+  }
+
+  // Niedergeschlagene Person aus dem Team in der Nähe, die noch niemand wiederbelebt
+  planRevive() {
+    const p = this.p;
+    if (this.room.teamSize <= 1) return false;
+    let best = null;
+    let bestD = REVIVE_SEARCH;
+    for (const m of this.room.teamOf(p.team)) {
+      if (m === p || !m.alive || !m.downed || (m.revivedBy && m.revivedBy !== p)) continue;
+      const d = Math.hypot(m.x - p.x, m.z - p.z);
+      if (d < bestD) {
+        bestD = d;
+        best = m;
+      }
+    }
+    this.reviveTarget = best;
+    return !!best;
+  }
+
+  // Bei der führenden Figur des Teams bleiben (Mensch zuerst); true, wenn das Vorrang hat
+  planFollow() {
+    const p = this.p;
+    if (this.room.teamSize <= 1) return false;
+    const leader = this.room.teamLeader(p.team);
+    if (!leader || leader === p || leader.gliding) return false;
+    const d = Math.hypot(leader.x - p.x, leader.z - p.z);
+    if (d <= FOLLOW_DISTANCE) return false;
+    // Etwas versetzt neben der führenden Figur ankommen (nicht alle auf denselben Punkt)
+    const a = (p.id * 2.399) % (Math.PI * 2);
+    this.goal = { x: leader.x + Math.cos(a) * 4, z: leader.z + Math.sin(a) * 4 };
+    this.goalItem = null;
+    return true;
+  }
+
   // Auf dem Drachen: zu einem zufälligen Zeitpunkt der Route abspringen (verteilt die Landungen)
   ride() {
     const d = this.room.dragon;
+    const p = this.p;
+    if (this.room.teamSize > 1) {
+      // Im Team mit der führenden Figur abspringen: warten, bis sie springt, dann kurz danach hinterher
+      const leader = this.room.teamLeader(p.team);
+      if (leader && leader !== p) {
+        if (leader.riding) return { k: 0, y: p.yaw, p: 0, w: -1 };
+        if (this.jumpAt === undefined) this.jumpAt = this.room.time + 0.2 + this.rand() * 0.6;
+        this.followDrop = true;
+        return { k: this.room.time >= this.jumpAt && this.room.time >= d.open ? KEY.JUMP : 0, y: p.yaw, p: 0, w: -1 };
+      }
+    }
     if (this.jumpAt === undefined) {
       const u = this.rand();
       this.jumpAt = d.open + (d.forced - d.open) * (0.04 + 0.92 * u);
@@ -112,7 +223,7 @@ export class BotBrain {
     const piv = aimPivot(p, this.aimYaw);
     const dx = t.x - piv.x;
     const dz = t.z - piv.z;
-    const dy = t.y + 1.15 - piv.y;
+    const dy = t.y + (t.downed ? 0.45 : 1.15) - piv.y;
     const horiz = Math.hypot(dx, dz);
     const dist = Math.hypot(horiz, dy);
     const wantYaw = yawTo(dx, dz) + this.errYaw;
@@ -275,6 +386,7 @@ export class BotBrain {
 
   // Lagebeurteilung (ca. 4× pro Sekunde): Ziel wählen, Waffe wählen, sonst ein Ziel ohne Kampf
   evaluate() {
+    this.reviveTarget = null;
     const best = this.pickTarget();
     this.chooseWeapon(best ? Math.hypot(best.x - this.p.x, best.z - this.p.z) : 25);
     if (best) return;
@@ -283,6 +395,8 @@ export class BotBrain {
       return;
     }
     if (this.planZoneEscape()) return;
+    if (this.planRevive()) return;
+    if (this.planFollow()) return;
     if (this.goalItem && !this.room.loot.has(this.goalItem.id)) {
       this.goalItem = null;
       this.goal = null;
@@ -298,11 +412,12 @@ export class BotBrain {
     let best = null;
     let bestScore = Infinity;
     for (const q of this.room.players.values()) {
-      if (q === p || !q.alive || q.gliding) continue;
+      if (q === p || !q.alive || q.gliding || q.team === p.team) continue;
       const d = Math.hypot(q.x - p.x, q.y - p.y, q.z - p.z);
       if (d > SIGHT_RANGE) continue;
-      if (!hasLineOfSight(this.room.world, p.x, p.y + 1.5, p.z, q.x, q.y + 1.2, q.z)) continue;
+      if (!hasLineOfSight(this.room.world, p.x, p.y + 1.5, p.z, q.x, q.y + (q.downed ? 0.5 : 1.2), q.z)) continue;
       let score = d;
+      if (q.downed) score *= 1.8; // Stehende Gegner sind gefährlicher
       if (q === this.target) score *= 0.6;
       if (score < bestScore) {
         bestScore = score;
@@ -326,8 +441,18 @@ export class BotBrain {
 
   // Im Gleitflug eine Waffe als Landeplatz anpeilen (sonst Richtung Mitte)
   planLanding() {
-    if (this.goal) return;
     const p = this.p;
+    if (this.followDrop) {
+      // Im Team: der führenden Figur im Gleitflug folgen (leicht versetzt)
+      const leader = this.room.teamLeader(p.team);
+      if (leader && leader !== p) {
+        const a = (p.id * 2.399) % (Math.PI * 2);
+        this.goal = { x: leader.x + Math.cos(a) * 5, z: leader.z + Math.sin(a) * 5 };
+        this.goalItem = null;
+        return;
+      }
+    }
+    if (this.goal) return;
     const at = this.dropAt || p;
     const item = this.nearestLoot((it) => it.t === 'weapon', 60, at);
     this.goal = item ? { x: item.x, z: item.z } : this.dropAt ? { x: at.x, z: at.z } : { x: p.x * 0.6, z: p.z * 0.6 };

@@ -3,7 +3,9 @@
 import {
   TICK_DT, FINALE_SECONDS, FINALE_TIME_SCALE, SNAPSHOT_EVERY_TICKS, KEY, FLAG, MAX_ARMOR, PLAYER_HEIGHT,
   PICKUP_RANGE, HEADSHOT_HEIGHT, MEDKIT_HEAL, ARMOR_PICKUP,
+  DOWN_HP, DOWN_BLEED, REVIVE_SECONDS, REVIVE_RANGE, REVIVE_HP,
 } from '../../shared/constants.js';
+import { sanitizeTeamSize, teamForIndex } from '../../shared/teams.js';
 import { CHARACTER_IDS, BOT_NAMES, characterStats } from '../../shared/characters.js';
 import { WEAPON_IDS, weaponIndex, weaponStats, clampRarity, BASE_WEAPONS, damageAtDistance, addBloom, decayBloom, spreadFactor, aimSpreadFactor } from '../../shared/weapons.js';
 import { mulberry32, pick, pickWeighted, randRange } from '../../shared/rng.js';
@@ -37,6 +39,9 @@ const VIS_NEAR = 22; // Meter: immer übertragen (verhindert Aufpoppen an Ecken)
 const VIS_FAR = 260; // Meter: darüber nie (Reichweite des Präzisionsgewehrs)
 const VIS_MEMORY = 0.6; // Sekunden: nach Sichtverlust noch übertragen
 
+// Tasten, die ein laufendes Wiederbeleben abbrechen (bewegen, springen, schießen, einsteigen)
+const REVIVE_CANCEL_KEYS = KEY.FWD | KEY.BACK | KEY.LEFT | KEY.RIGHT | KEY.JUMP | KEY.FIRE | KEY.VEHICLE;
+
 const r2 = (v) => Math.round(v * 100) / 100;
 const r3 = (v) => Math.round(v * 1000) / 1000;
 
@@ -58,6 +63,7 @@ export class Room {
    * @param {number} [opts.seed]
    * @param {string} [opts.map] Karten-ID aus shared/maps.js (Standard: Bergtal)
    * @param {boolean} [opts.fillBots]
+   * @param {number} [opts.teamSize] 1 = Solo, 2 = Duo, 4 = Squad
    */
   constructor(opts) {
     this.id = opts.id;
@@ -69,6 +75,9 @@ export class Room {
     this.db = opts.db;
     this.log = opts.log || console;
     this.fillBots = opts.fillBots !== false;
+    this.teamSize = sanitizeTeamSize(opts.teamSize ?? 1);
+    this.teams = new Map(); // Team-Nummer -> Mitglieder (ab Partiestart)
+    this.teamCount = 0;
     this.seed = (opts.seed ?? Math.floor(Math.random() * 2 ** 31)) >>> 0;
     this.map = getMap(opts.map);
     this.rand = mulberry32(this.seed ^ 0x5bd1e995);
@@ -127,6 +136,8 @@ export class Room {
       queue: [], tokens: 3, lastSeq: -1, lastQueuedSeq: -1, lastInputAt: 0, prevKeys: 0,
       kills: 0, damage: 0, place: 0, killedBy: null, zoneAcc: 0, brain: null,
       hist: [], viewT: null, vehicle: null,
+      // Team (beim Partiestart vergeben; bis dahin eigenes Team), Niederschlagen und Wiederbeleben
+      team: id, downed: false, downedBy: null, downCause: null, reviving: null, reviveT: 0, revivedBy: null,
     };
     this.players.set(id, p);
     return p;
@@ -214,6 +225,7 @@ export class Room {
       code: this.code,
       mode: this.mode,
       map: this.map.id,
+      team: this.teamSize,
       state: this.state,
       countdown: Math.ceil(this.countdown),
       lobbyTimer: Math.ceil(Math.max(0, this.lobbyTimer)),
@@ -221,7 +233,8 @@ export class Room {
       max: this.maxPlayers,
       humans: humans.length,
       bots: this.fillBots ? Math.max(0, this.maxPlayers - humans.length) : 0,
-      players: humans.map((p) => ({ id: p.id, name: p.name, character: p.character })),
+      // Menschen bilden in Beitrittsreihenfolge die ersten Teams, KI füllt den Rest
+      players: humans.map((p, i) => ({ id: p.id, name: p.name, character: p.character, team: teamForIndex(i, this.teamSize) })),
     };
   }
 
@@ -297,6 +310,8 @@ export class Room {
       }
     }
 
+    this.assignTeams();
+
     // Alle starten auf dem Drachen, der in gerader Linie über die Karte fliegt (Leertaste: abspringen)
     this.dragon = createDragonRoute(mulberry32(this.seed ^ 0x6d2b79f5), this.map.half, this.map.dragon?.offset);
     // Schnelle Karten: alle starten mit einer Pistole im zweiten Feld
@@ -319,7 +334,7 @@ export class Room {
     this.spawnVehicles();
     this.state = 'playing';
 
-    const roster = [...this.players.values()].map((p) => ({ id: p.id, name: p.name, character: p.character, bot: p.isBot }));
+    const roster = [...this.players.values()].map((p) => ({ id: p.id, name: p.name, character: p.character, bot: p.isBot, team: p.team }));
     const loot = [...this.loot.values()].map(serializeLoot);
     const humanCount = this.humans.length;
     for (const p of this.players.values()) {
@@ -337,9 +352,45 @@ export class Room {
         vehicles: [...this.vehicles.values()].map((v) => serializeVehicle(v)),
         humans: humanCount,
         max: this.maxPlayers,
+        team: this.teamSize,
+        teams: this.teamCount,
       });
     }
     this.log.info?.(`[Raum ${this.id}] Partie gestartet: ${humanCount} Mensch(en), ${this.players.size - humanCount} KI`);
+  }
+
+  // Teams in Beitrittsreihenfolge bilden: zuerst die Menschen, dann die KI (Solo: jeder für sich)
+  assignTeams() {
+    this.teams = new Map();
+    let i = 0;
+    for (const p of this.players.values()) {
+      p.team = teamForIndex(i++, this.teamSize);
+      if (!this.teams.has(p.team)) this.teams.set(p.team, []);
+      this.teams.get(p.team).push(p);
+    }
+    this.teamCount = this.teams.size;
+  }
+
+  // Mitglieder eines Teams (vor dem Partiestart: Spieler mit dieser Nummer)
+  teamOf(team) {
+    return this.teams.get(team) || [...this.players.values()].filter((p) => p.team === team);
+  }
+
+  // Teams mit mindestens einer lebenden Figur
+  aliveTeamCount() {
+    const alive = new Set();
+    for (const p of this.players.values()) if (p.alive) alive.add(p.team);
+    return alive.size;
+  }
+
+  // Erste stehende Figur des Teams, Menschen zuerst (KI im Team folgt ihr)
+  teamLeader(team) {
+    let best = null;
+    for (const m of this.teamOf(team)) {
+      if (!m.alive || m.downed) continue;
+      if (!best || (!m.isBot && best.isBot)) best = m;
+    }
+    return best;
   }
 
   spawnLoot() {
@@ -449,6 +500,8 @@ export class Room {
 
     if (this.vehicles.size) this.updateVehicles(sdt);
     if (this.state !== 'playing') return;
+    if (this.teamSize > 1) this.updateTeams(sdt);
+    if (this.state !== 'playing') return;
 
     this.recordHistory();
     this.zone.update(sdt);
@@ -461,7 +514,7 @@ export class Room {
           const dmg = Math.floor(p.zoneAcc);
           p.zoneAcc -= dmg;
           p.hp -= dmg;
-          if (p.hp <= 0) this.eliminate(p, null, 'zone');
+          if (p.hp <= 0) this.hpDepleted(p, null, 'zone');
         }
       } else {
         p.zoneAcc = 0;
@@ -507,7 +560,14 @@ export class Room {
     // Neu gedrückte Tasten (Aufnehmen, Ein- und Aussteigen reagieren nur auf den Tastendruck)
     const edge = inp.k & ~p.prevKeys;
     p.prevKeys = inp.k;
-    p.aiming = (inp.k & KEY.AIM) !== 0;
+    p.aiming = (inp.k & KEY.AIM) !== 0 && !p.downed;
+    if (p.downed) {
+      // Niedergeschlagen: nur kriechen (stepPlayer begrenzt die Tasten), kein Kampf, keine Beute, kein Fahrzeug
+      stepPlayer(this.world, p, inp.k, inp.y, dt);
+      if (this.vehicleList.length) pushOutOfVehicles(p, this.vehicleList);
+      if (p.fallDrop > 0) this.applyFallDamage(p, p.fallDrop);
+      return;
+    }
     if (inp.w >= 0 && inp.w < p.slots.length && p.slots[inp.w] && inp.w !== p.active) {
       p.active = inp.w;
       p.bloom = 0;
@@ -515,6 +575,12 @@ export class Room {
     if (p.vehicle) {
       this.drive(p, inp.k, edge, dt);
       return;
+    }
+    // Wiederbeleben läuft, solange man stehen bleibt; Bewegen, Schießen oder erneutes Drücken bricht ab
+    let useTaken = false;
+    if (p.reviving && ((inp.k & REVIVE_CANCEL_KEYS) || (edge & KEY.USE))) {
+      useTaken = (edge & KEY.USE) !== 0;
+      this.cancelRevive(p);
     }
     if ((edge & KEY.VEHICLE) && this.tryEnterVehicle(p)) return;
     const airJumps = p.airJumps;
@@ -526,8 +592,127 @@ export class Room {
     p.cooldown = Math.max(0, p.cooldown - dt);
     const held = p.slots[p.active];
     if (p.bloom) p.bloom = held ? decayBloom(weaponStats(held.w, held.r), p.bloom, dt) : 0;
-    if ((edge & KEY.USE) && !p.gliding) this.tryPickupWeapon(p);
-    if ((inp.k & KEY.FIRE) && !p.gliding && p.cooldown <= 0) this.fire(p);
+    if ((edge & KEY.USE) && !p.gliding && !useTaken && !this.tryStartRevive(p)) this.tryPickupWeapon(p);
+    if ((inp.k & KEY.FIRE) && !p.gliding && !p.reviving && p.cooldown <= 0) this.fire(p);
+  }
+
+  // ---------- Teams: Niederschlagen und Wiederbeleben ----------
+
+  // Lebenspunkte aufgebraucht: im Team erst niederschlagen, sonst (oder schon am Boden) ausscheiden
+  hpDepleted(v, attacker, cause) {
+    if (!v.alive) return;
+    if (v.downed) {
+      // Am Boden erledigt: Die Eliminierung zählt für den Angreifer, sonst für den, der niedergeschlagen hat
+      this.eliminate(v, attacker || v.downedBy, attacker ? cause : v.downCause || cause);
+      return;
+    }
+    if (this.canKnock(v)) this.knockDown(v, attacker, cause);
+    else this.eliminate(v, attacker, cause);
+  }
+
+  // Niederschlagen geht nur, solange noch jemand aus dem Team steht (sonst scheidet man direkt aus)
+  canKnock(v) {
+    if (this.teamSize <= 1 || this.finale) return false;
+    return this.teamOf(v.team).some((m) => m !== v && m.alive && !m.downed);
+  }
+
+  knockDown(v, attacker, cause) {
+    v.downed = true;
+    v.hp = DOWN_HP;
+    v.zoneAcc = 0;
+    v.downedBy = attacker && attacker !== v ? attacker : null;
+    v.downCause = cause;
+    this.cancelRevive(v);
+    if (v.vehicle) this.exitVehicle(v);
+    v.sliding = false;
+    v.slideT = 0;
+    v.climbing = false;
+    v.crouching = true;
+    v.sprinting = false;
+    v.bloom = 0;
+    this.fx.push({ k: 'dn', s: v.id, a: v.downedBy ? v.downedBy.id : 0 });
+    this.transport.toRoom(this.id, 'feed', {
+      victim: v.name,
+      victimId: v.id,
+      killer: v.downedBy ? v.downedBy.name : null,
+      killerId: v.downedBy ? v.downedBy.id : 0,
+      cause,
+      down: 1,
+      alive: this.alivePlayerCount(),
+      teams: this.aliveTeamCount(),
+    });
+    v.brain?.onDowned?.();
+  }
+
+  alivePlayerCount() {
+    let n = 0;
+    for (const p of this.players.values()) if (p.alive) n++;
+    return n;
+  }
+
+  // Wiederbeleben beginnen: niedergeschlagene Person aus dem eigenen Team in Reichweite (die nächste)
+  tryStartRevive(p) {
+    if (this.teamSize <= 1 || !p.alive || p.downed || p.vehicle || p.gliding || p.riding || p.reviving || this.finale) return false;
+    let best = null;
+    let bestD = REVIVE_RANGE;
+    for (const m of this.teamOf(p.team)) {
+      if (m === p || !m.alive || !m.downed || (m.revivedBy && m.revivedBy !== p) || Math.abs(m.y - p.y) > 1.6) continue;
+      const d = Math.hypot(m.x - p.x, m.z - p.z);
+      if (d <= bestD) {
+        bestD = d;
+        best = m;
+      }
+    }
+    if (!best) return false;
+    p.reviving = best;
+    p.reviveT = 0;
+    best.revivedBy = p;
+    this.fx.push({ k: 'rs', s: p.id, v: best.id });
+    return true;
+  }
+
+  cancelRevive(p) {
+    const t = p.reviving;
+    if (t && t.revivedBy === p) t.revivedBy = null;
+    p.reviving = null;
+    p.reviveT = 0;
+  }
+
+  // Läuft das Wiederbeleben noch? (beide im Spiel, nah genug, Helfer steht und sitzt nicht im Fahrzeug)
+  reviveValid(p, t) {
+    if (!p.alive || p.downed || p.vehicle || p.gliding || !t.alive || !t.downed || t.team !== p.team) return false;
+    return Math.hypot(t.x - p.x, t.z - p.z) <= REVIVE_RANGE + 0.6 && Math.abs(t.y - p.y) <= 1.8;
+  }
+
+  // Je Schritt: Wiederbeleben fortsetzen, Niedergeschlagene verlieren Lebenspunkte (nicht während sie Hilfe bekommen)
+  updateTeams(dt) {
+    for (const p of this.players.values()) {
+      if (!p.reviving) continue;
+      const t = p.reviving;
+      if (!this.reviveValid(p, t)) {
+        this.cancelRevive(p);
+        continue;
+      }
+      t.revivedBy = p;
+      p.reviveT += dt;
+      if (p.reviveT >= REVIVE_SECONDS) {
+        this.cancelRevive(p);
+        t.downed = false;
+        t.hp = REVIVE_HP;
+        t.downedBy = null;
+        t.downCause = null;
+        this.fx.push({ k: 'rv', s: t.id, a: p.id });
+        t.brain?.onRevived?.();
+      }
+    }
+    if (this.finale) return;
+    for (const p of [...this.players.values()]) {
+      if (!p.alive || !p.downed) continue;
+      if (p.revivedBy && p.revivedBy.reviving === p) continue;
+      p.hp -= DOWN_BLEED * dt;
+      if (p.hp <= 0) this.hpDepleted(p, null, 'bleed');
+      if (this.state !== 'playing') return;
+    }
   }
 
   // ---------- Fahrzeuge ----------
@@ -571,7 +756,7 @@ export class Room {
 
   // Nächstes freies Fahrzeug in Reichweite besteigen
   tryEnterVehicle(p) {
-    if (!p.alive || p.gliding || p.riding || p.climbing || p.vehicle || this.finale) return false;
+    if (!p.alive || p.downed || p.gliding || p.riding || p.climbing || p.vehicle || this.finale) return false;
     let best = null;
     let bestD = ENTER_RANGE;
     for (const v of this.vehicleList) {
@@ -846,6 +1031,7 @@ export class Room {
       e.y = p.y;
       e.z = p.z;
       e.crouching = p.crouching;
+      e.downed = p.downed;
       e.gliding = p.gliding || !!p.riding;
       h.push(e);
     }
@@ -874,6 +1060,7 @@ export class Room {
         y: a.y + (b.y - a.y) * k,
         z: a.z + (b.z - a.z) * k,
         crouching: k < 0.5 ? a.crouching : b.crouching,
+        downed: k < 0.5 ? a.downed : b.downed,
         gliding: k < 0.5 ? a.gliding : b.gliding,
       };
     }
@@ -889,6 +1076,7 @@ export class Room {
     const rewind = this.rewindTime(p);
     for (const q of this.players.values()) {
       if (q === p || !q.alive || q.gliding) continue; // Absprungschutz: Gleitende sind nicht treffbar
+      if (q.team === p.team) continue; // Kugeln fliegen durch das eigene Team (kein Eigenbeschuss)
       if (q.vehicle && q.vehicle.type === 'car') continue; // im Auto schützt die Karosserie (sie wird getroffen)
       const s = this.stateAt(q, rewind);
       if (s.gliding) continue;
@@ -940,7 +1128,7 @@ export class Room {
     let bestD = Infinity;
     const rewind = this.rewindTime(p);
     for (const q of this.players.values()) {
-      if (q === p || !q.alive || q.gliding || (q.vehicle && q.vehicle.type === 'car')) continue;
+      if (q === p || !q.alive || q.gliding || q.team === p.team || (q.vehicle && q.vehicle.type === 'car')) continue;
       const s = this.stateAt(q, rewind);
       const dx = s.x - p.x;
       const dz = s.z - p.z;
@@ -959,11 +1147,13 @@ export class Room {
 
   applyDamage(v, rawAmount, attacker, weaponId, head, pierce = 0) {
     if (!v.alive || this.state !== 'playing') return;
+    // Kein Eigenbeschuss: Das eigene Team (auch Explosionen und Anfahren) verletzt nicht
+    if (attacker && attacker !== v && attacker.team === v.team) return;
     const amount = Math.max(1, Math.round(rawAmount));
     // pierce: dieser Anteil geht am Schild vorbei direkt auf die Lebenspunkte
     const direct = Math.round(amount * pierce);
     let rest = amount - direct;
-    if (v.armor > 0) {
+    if (v.armor > 0 && !v.downed) {
       const absorbed = Math.min(v.armor, rest);
       v.armor -= absorbed;
       rest -= absorbed;
@@ -972,7 +1162,7 @@ export class Room {
     if (attacker) attacker.damage += amount;
     this.fx.push({ k: 'h', v: v.id, a: attacker ? attacker.id : 0, d: amount, hs: head ? 1 : 0 });
     if (v.brain && attacker) v.brain.onDamaged(attacker);
-    if (v.hp <= 0) this.eliminate(v, attacker, weaponId);
+    if (v.hp <= 0) this.hpDepleted(v, attacker, weaponId);
   }
 
   // Harte Landung: Schaden geht am Schild vorbei (Gleiten landet immer sicher, siehe stepPlayer)
@@ -982,22 +1172,67 @@ export class Room {
     if (dmg > 0) this.applyDamage(p, dmg, null, 'fall', false, 1);
   }
 
+  // Ausscheiden. Steht danach niemand mehr aus dem Team, scheiden die Niedergeschlagenen mit aus
+  // und das Team bekommt seine Platzierung (Solo: jede Figur ist ein eigenes Team).
   eliminate(v, killer, cause) {
     if (!v.alive || this.finale) return;
+    const fallen = [v];
+    this.markOut(v, killer, cause);
+    const team = this.teamOf(v.team);
+    const rest = team.filter((m) => m.alive);
+    if (rest.length && rest.every((m) => m.downed)) {
+      for (const m of rest) {
+        this.markOut(m, m.downedBy, m.downCause || 'bleed');
+        fallen.push(m);
+      }
+    }
+    const out = !team.some((m) => m.alive);
+    let place = 0;
+    if (out) {
+      place = this.aliveTeamCount() + 1;
+      for (const m of team) m.place = place;
+    }
+    for (const m of team) {
+      if (!m.socketId) continue;
+      if (fallen.includes(m)) {
+        this.transport.toSocket(m.socketId, 'eliminated', {
+          place, // 0: Das Team spielt noch (Platz folgt mit "teamOut")
+          by: m.killedBy,
+          cause: m.outCause,
+          kills: m.kills,
+          damage: m.damage,
+          total: this.teamCount || this.players.size,
+          team: this.teamSize,
+        });
+      } else if (out) {
+        // Früher ausgeschiedene Teammitglieder erfahren die Platzierung des Teams
+        this.transport.toSocket(m.socketId, 'teamOut', { place, total: this.teamCount || this.players.size });
+      }
+    }
+  }
+
+  // Eine Figur als ausgeschieden markieren: Waffen fallen lassen, Killfeed
+  markOut(v, killer, cause) {
     v.alive = false;
     v.hp = 0;
+    v.downed = false;
     v.queue.length = 0;
+    this.cancelRevive(v);
+    if (v.revivedBy) {
+      this.cancelRevive(v.revivedBy);
+      v.revivedBy = null;
+    }
     if (v.vehicle) {
       // Fahrer scheidet aus: das Fahrzeug rollt ohne ihn weiter
       v.vehicle.driver = null;
       v.vehicle.awake = true;
       v.vehicle = null;
     }
-    let alive = 0;
-    for (const p of this.players.values()) if (p.alive) alive++;
-    v.place = alive + 1;
-    if (killer && killer !== v) killer.kills += 1;
+    if (killer && (killer === v || killer.team === v.team)) killer = null;
+    const alive = this.alivePlayerCount();
+    if (killer) killer.kills += 1;
     v.killedBy = killer ? killer.name : null;
+    v.outCause = cause;
     this.diedThisTick.push(v);
 
     // Waffen fallen lassen
@@ -1011,31 +1246,21 @@ export class Room {
     v.slots = emptySlots(v.stats);
     v.active = 0;
 
-    const feed = {
+    this.transport.toRoom(this.id, 'feed', {
       victim: v.name,
       victimId: v.id,
       killer: killer ? killer.name : null,
       killerId: killer ? killer.id : 0,
-      cause, // Waffen-ID oder zone/disconnect/leave
+      cause, // Waffen-ID oder zone/bleed/disconnect/leave
       alive,
-    };
-    this.transport.toRoom(this.id, 'feed', feed);
-    if (v.socketId) {
-      this.transport.toSocket(v.socketId, 'eliminated', {
-        place: v.place,
-        by: killer ? killer.name : null,
-        cause,
-        kills: v.kills,
-        damage: v.damage,
-        total: this.players.size,
-      });
-    }
+      teams: this.aliveTeamCount(),
+    });
   }
 
   autoPickups() {
     const R2 = PICKUP_RANGE * PICKUP_RANGE;
     for (const p of this.players.values()) {
-      if (!p.alive || p.gliding || p.vehicle) continue;
+      if (!p.alive || p.gliding || p.vehicle || p.downed) continue;
       for (const it of this.loot.values()) {
         const dx = it.x - p.x;
         const dz = it.z - p.z;
@@ -1115,27 +1340,51 @@ export class Room {
 
   checkEnd() {
     if (this.state !== 'playing' || this.finale) return;
-    const alive = [...this.players.values()].filter((p) => p.alive);
-    if (alive.length > 1) return;
-    if (alive.length === 1 && FINALE_SECONDS > 0) {
-      this.startFinale(alive[0]);
+    const teams = new Set();
+    for (const p of this.players.values()) if (p.alive) teams.add(p.team);
+    if (teams.size > 1) return;
+    if (teams.size === 1 && FINALE_SECONDS > 0) {
+      this.startFinale(this.teamRepresentative([...teams][0]));
       return;
     }
-    let winner = alive[0] || null;
+    let winner = teams.size === 1 ? this.teamRepresentative([...teams][0]) : null;
     if (!winner && this.diedThisTick.length) {
-      // Alle gleichzeitig ausgeschieden: der zuletzt ausgeschiedene gewinnt
-      winner = this.diedThisTick[this.diedThisTick.length - 1];
+      // Alle gleichzeitig ausgeschieden: das Team der zuletzt ausgeschiedenen Figur gewinnt
+      winner = this.teamRepresentative(this.diedThisTick[this.diedThisTick.length - 1].team);
     }
     this.endMatch(winner);
   }
 
+  // Wer das Siegerteam im Siegesbild vertritt: stehend vor niedergeschlagen vor ausgeschieden, Menschen zuerst, dann Eliminierungen
+  teamRepresentative(team) {
+    const score = (m) => (m.alive ? (m.downed ? 2 : 4) : 0) + (m.isBot ? 0 : 1);
+    let best = null;
+    for (const m of this.teamOf(team)) {
+      if (!best || score(m) > score(best) || (score(m) === score(best) && m.kills > best.kills)) best = m;
+    }
+    return best;
+  }
+
+  teamIds(team) {
+    return this.teamOf(team).map((m) => m.id);
+  }
+
   // Siegeszeitlupe: Alles läuft verlangsamt weiter, die siegreiche Figur bleibt steuerbar,
-  // es scheidet niemand mehr aus. Nach FINALE_SECONDS folgt endMatch().
+  // es scheidet niemand mehr aus. Niedergeschlagene im Siegerteam stehen wieder auf. Nach FINALE_SECONDS folgt endMatch().
   startFinale(winner) {
     this.finale = { winner, left: FINALE_SECONDS };
-    winner.place = 1;
+    for (const m of this.teamOf(winner.team)) {
+      m.place = 1;
+      this.cancelRevive(m);
+      if (m.alive && m.downed) {
+        m.downed = false;
+        m.revivedBy = null;
+        m.hp = Math.max(m.hp, REVIVE_HP);
+      }
+    }
     this.transport.toRoom(this.id, 'finale', {
       winner: { id: winner.id, name: winner.name, character: winner.character, bot: winner.isBot },
+      team: this.teamIds(winner.team),
       seconds: FINALE_SECONDS,
       scale: FINALE_TIME_SCALE,
     });
@@ -1148,16 +1397,20 @@ export class Room {
     this.state = 'ended';
     this.endTimer = END_SCREEN_SECONDS;
     this.winner = winner;
-    if (winner) winner.place = 1;
+    const winnerTeam = winner ? this.teamIds(winner.team) : [];
+    for (const id of winnerTeam) this.players.get(id).place = 1;
     const standings = [...this.players.values()]
       .map((p) => ({
-        id: p.id, name: p.name, character: p.character, bot: p.isBot,
+        id: p.id, name: p.name, character: p.character, bot: p.isBot, team: p.team,
         place: p.place || 1, kills: p.kills, damage: Math.round(p.damage),
       }))
       .sort((a, b) => a.place - b.place || b.kills - a.kills);
     const duration = Math.round(this.time);
     this.transport.toRoom(this.id, 'matchEnd', {
       winner: winner ? { id: winner.id, name: winner.name, character: winner.character, bot: winner.isBot } : null,
+      winnerTeam,
+      team: this.teamSize,
+      teams: this.teamCount || this.players.size,
       standings,
       duration,
       closesIn: END_SCREEN_SECONDS,
@@ -1190,6 +1443,7 @@ export class Room {
    */
   canSee(viewer, target) {
     if (viewer === target || !viewer.alive || !target.alive || target.gliding) return true;
+    if (viewer.team === target.team) return true; // Das eigene Team sieht man immer (Markierungen, Minikarte)
     const dx = target.x - viewer.x;
     const dz = target.z - viewer.z;
     const d2 = dx * dx + dz * dz;
@@ -1231,12 +1485,15 @@ export class Room {
       if (p.riding) flags |= FLAG.RIDING;
       if (p.climbing) flags |= FLAG.CLIMB;
       if (p.vehicle) flags |= FLAG.DRIVE;
+      if (p.downed) flags |= FLAG.DOWN;
+      if (p.reviving) flags |= FLAG.REVIVE;
       const slot = p.slots[p.active];
       entries.set(p.id, [p.id, r2(p.x), r2(p.y), r2(p.z), r3(p.yaw), r3(p.pitch), Math.max(0, Math.ceil(p.hp)), Math.ceil(p.armor), flags, weaponIndex(slot ? slot.w : 'blade'), p.kills, slot ? slot.r : 0]);
       // Für alle Spieler: nur Status und Eliminierungen (für Übersicht und Killfeed), keine Position
       roster.push([p.id, p.alive ? 1 : 0, p.kills]);
     }
     const zone = this.zone.serialize();
+    const aliveTeams = this.teamSize > 1 ? this.aliveTeamCount() : alive;
     const vehicleEntries = this.vehicleList.map((v) => [v, serializeVehicleState(v)]);
     this.losCache = new Map();
     for (const viewer of this.players.values()) {
@@ -1261,14 +1518,17 @@ export class Room {
         if (f.k === 'vc' || f.k === 'vx') return withinRange(viewer, f, VIS_FAR);
         return f.s === viewer.id || visible.has(f.s);
       });
-      const common = { t: r3(this.time), a: alive, z: zone, p: players, r: roster, fx, la: this.lootAdded, lr: this.lootRemoved, v: vehicles };
+      const common = { t: r3(this.time), a: alive, ta: aliveTeams, z: zone, p: players, r: roster, fx, la: this.lootAdded, lr: this.lootRemoved, v: vehicles };
       const me = {
         s: viewer.lastSeq,
         x: r3(viewer.x), y: r3(viewer.y), z: r3(viewer.z), vx: r3(viewer.vx), vz: r3(viewer.vz), vy: r3(viewer.vy),
         g: viewer.onGround ? 1 : 0,
         gl: viewer.gliding ? 1 : 0,
         // Für den Abgleich der Vorhersage: [Ducktaste gehalten, geduckt, rutscht, Slidezeit, Abklingzeit, klettert, Sprungtaste gehalten, Luftsprünge]
-        mv: [viewer.crouchHeld ? 1 : 0, viewer.crouching ? 1 : 0, viewer.sliding ? 1 : 0, r3(viewer.slideT || 0), r3(viewer.slideCd || 0), viewer.climbing ? 1 : 0, viewer.jumpHeld ? 1 : 0, viewer.airJumps || 0],
+        // Index 8: niedergeschlagen (kriecht)
+        mv: [viewer.crouchHeld ? 1 : 0, viewer.crouching ? 1 : 0, viewer.sliding ? 1 : 0, r3(viewer.slideT || 0), r3(viewer.slideCd || 0), viewer.climbing ? 1 : 0, viewer.jumpHeld ? 1 : 0, viewer.airJumps || 0, viewer.downed ? 1 : 0],
+        // Wiederbeleben: [Fortschritt 0–1, ID der anderen Person, 1 = ich helfe / 2 = mir wird geholfen] oder 0
+        rv: reviveInfo(viewer),
         rd: viewer.riding ? 1 : 0,
         // Eigenes Fahrzeug für die Vorhersage: [ID, Typ, x, y, z, Richtung, Tempo, vy, am Boden]
         dv: viewer.vehicle ? serializeDrive(viewer.vehicle) : null,
@@ -1286,6 +1546,13 @@ export class Room {
     this.lootAdded = [];
     this.lootRemoved = [];
   }
+}
+
+function reviveInfo(p) {
+  if (p.reviving) return [r2(p.reviveT / REVIVE_SECONDS), p.reviving.id, 1];
+  const by = p.revivedBy;
+  if (p.downed && by && by.reviving === p) return [r2(by.reviveT / REVIVE_SECONDS), by.id, 2];
+  return 0;
 }
 
 function withinRange(a, b, range) {

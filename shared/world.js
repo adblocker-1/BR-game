@@ -11,7 +11,7 @@ import {
   WALK_SPEED, SPRINT_SPEED, AIR_ACCELERATION, JUMP_SPEED, CLIMB_SPEED, GRAVITY, GLIDE_FALL_SPEED, GLIDE_SPEED,
   EYE_HEIGHT, SHOULDER_OFFSET, CROUCH_HEIGHT, CROUCH_EYE_HEIGHT, CROUCH_SPEED, SLIDE_MIN_SPEED,
   SLIDE_BOOST_SPEED, SLIDE_FRICTION, SLIDE_SLOPE_GRAVITY, SLIDE_END_SPEED, SLIDE_MAX_TIME, SLIDE_COOLDOWN, SLIDE_STEER,
-  AIR_JUMPS, AIR_JUMP_SPEED, FALL_SAFE_HEIGHT, FALL_DAMAGE_PER_M,
+  AIR_JUMPS, AIR_JUMP_SPEED, FALL_SAFE_HEIGHT, FALL_DAMAGE_PER_M, DOWN_SPEED, DOWN_HEIGHT, DOWN_EYE_HEIGHT,
 } from './constants.js';
 
 const CELL = 16;
@@ -597,11 +597,11 @@ export function pointInsideCollider(world, x, z, margin = 0) {
 
 // Aktuelle Körperhöhe und Augenhöhe (geduckt niedriger)
 export function bodyHeight(s) {
-  return s.crouching ? CROUCH_HEIGHT : PLAYER_HEIGHT;
+  return s.downed ? DOWN_HEIGHT : s.crouching ? CROUCH_HEIGHT : PLAYER_HEIGHT;
 }
 
 export function eyeHeight(s) {
-  return s.crouching ? CROUCH_EYE_HEIGHT : EYE_HEIGHT;
+  return s.downed ? DOWN_EYE_HEIGHT : s.crouching ? CROUCH_EYE_HEIGHT : EYE_HEIGHT;
 }
 
 // Ist über der geduckten Figur Platz zum Aufstehen?
@@ -719,6 +719,8 @@ export function groundHeight(world, x, z, y) {
  * in s.fallDrop (nur in diesem Schritt > 0). Den Schaden rechnet der Server aus (fallDamage).
  */
 export function stepPlayer(world, s, keys, yaw, dt) {
+  // Niedergeschlagen: nur kriechen (kein Springen, Sprinten, Klettern oder Slide)
+  if (s.downed) keys = (keys & (KEY.FWD | KEY.BACK | KEY.LEFT | KEY.RIGHT)) | KEY.CROUCH;
   let f = 0;
   let r = 0;
   if (keys & KEY.FWD) f += 1;
@@ -744,7 +746,7 @@ export function stepPlayer(world, s, keys, yaw, dt) {
   if (s.slideCd > 0) s.slideCd = Math.max(0, s.slideCd - dt);
   const vx = s.vx ?? 0, vz = s.vz ?? 0;
   const ground = Math.hypot(vx, vz);
-  if (crouchEdge && s.onGround && !s.sliding && !(s.slideCd > 0) && ground >= SLIDE_MIN_SPEED) {
+  if (crouchEdge && s.onGround && !s.sliding && !s.downed && !(s.slideCd > 0) && ground >= SLIDE_MIN_SPEED) {
     s.sliding = true;
     s.slideT = 0;
     const k = Math.max(ground, SLIDE_BOOST_SPEED) / ground;
@@ -758,7 +760,7 @@ export function stepPlayer(world, s, keys, yaw, dt) {
   // Figuren-Attribute (shared/characters.js): fehlen sie, gelten die Standardwerte
   const st = s.stats;
   const run = st ? st.speed : 1;
-  const speed = s.gliding ? GLIDE_SPEED * (st ? st.glide : 1) : (s.crouching ? CROUCH_SPEED : sprint ? SPRINT_SPEED : WALK_SPEED) * run;
+  const speed = s.gliding ? GLIDE_SPEED * (st ? st.glide : 1) : s.downed ? DOWN_SPEED : (s.crouching ? CROUCH_SPEED : sprint ? SPRINT_SPEED : WALK_SPEED) * run;
   const climbSpeed = CLIMB_SPEED * (st ? st.climb : 1);
   if (len > 0) {
     mx = (mx / len) * speed;

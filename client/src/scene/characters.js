@@ -1111,6 +1111,8 @@ export class CharacterModel {
       this.body.rotation.x = k * (Math.PI / 2 - 0.06);
       this.body.rotation.z = this.deathSide * 0.28 * k;
       this.body.position.y = 0.1 * k + Math.max(0, bounce);
+      this.body.position.z = lerp(this.body.position.z, 0, dt * 6); // falls vorher am Boden gelegen
+      this.downT = 0;
       this.torso.rotation.set(lerp(this.torso.rotation.x, 0.1, dt * 6), 0, 0);
       this.head.rotation.x = lerp(this.head.rotation.x, 0.25, dt * 6);
       A[0].shoulder.rotation.x = lerp(A[0].shoulder.rotation.x, 0.3, dt * 8);
@@ -1132,7 +1134,45 @@ export class CharacterModel {
       this.deadT = 0;
       this.body.rotation.set(0, 0, 0);
       this.body.position.y = 0;
+      this.body.position.z = 0;
       if (this.nameTag) this.nameTag.visible = true;
+    }
+
+    // ---------- Niedergeschlagen (Duo/Squad): bäuchlings am Boden, kriecht mit den Armen ----------
+    if (s.downed) {
+      this.downT = Math.min(1, (this.downT || 0) + dt * 3.2);
+      const k = 1 - (1 - this.downT) ** 3;
+      const crawl = Math.min(s.speed || 0, 2.5);
+      this.crawlPhase = (this.crawlPhase || 0) + crawl * dt * 4.5;
+      const c = Math.sin(this.crawlPhase) * Math.min(1, crawl);
+      this.body.rotation.set(-k * (Math.PI / 2 - 0.12), 0, 0);
+      this.body.position.y = 0.16 * k;
+      // Körpermitte über den Standpunkt schieben (dort liegt die Trefferfläche): Füße hinten, Kopf vorn
+      this.body.position.z = 0.75 * k;
+      this.torso.rotation.set(lerp(this.torso.rotation.x, -0.08, dt * 8), 0, 0);
+      this.head.rotation.x = lerp(this.head.rotation.x, -0.75, dt * 8);
+      // Arme nach vorn (über den Kopf), abwechselnd ziehend
+      A[0].shoulder.rotation.x = lerp(A[0].shoulder.rotation.x, 2.5 + c * 0.45, dt * 10);
+      A[1].shoulder.rotation.x = lerp(A[1].shoulder.rotation.x, 2.5 - c * 0.45, dt * 10);
+      A[0].shoulder.rotation.z = lerp(A[0].shoulder.rotation.z, -0.35, dt * 8);
+      A[1].shoulder.rotation.z = lerp(A[1].shoulder.rotation.z, 0.35, dt * 8);
+      A[0].elbow.rotation.x = lerp(A[0].elbow.rotation.x, 0.5 - c * 0.3, dt * 10);
+      A[1].elbow.rotation.x = lerp(A[1].elbow.rotation.x, 0.5 + c * 0.3, dt * 10);
+      L[0].hip.rotation.x = lerp(L[0].hip.rotation.x, 0.12 + c * 0.25, dt * 10);
+      L[1].hip.rotation.x = lerp(L[1].hip.rotation.x, 0.12 - c * 0.25, dt * 10);
+      L[0].hip.rotation.z = lerp(L[0].hip.rotation.z, -0.12, dt * 8);
+      L[1].hip.rotation.z = lerp(L[1].hip.rotation.z, 0.12, dt * 8);
+      L[0].knee.rotation.x = lerp(L[0].knee.rotation.x, -0.35 - Math.max(0, c) * 0.5, dt * 10);
+      L[1].knee.rotation.x = lerp(L[1].knee.rotation.x, -0.35 - Math.max(0, -c) * 0.5, dt * 10);
+      this.glider.visible = false;
+      return;
+    }
+    if (this.downT > 0) {
+      // Wiederbelebt: aufstehen
+      this.downT = 0;
+      this.body.rotation.set(0, 0, 0);
+      this.body.position.y = 0;
+      this.body.position.z = 0;
     }
 
     // ---------- Eingangsgrößen ----------
