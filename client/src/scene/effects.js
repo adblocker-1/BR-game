@@ -134,31 +134,32 @@ export class Effects {
     this.puffs.push({ m, v, t: life, life, size });
   }
 
-  // Fahrzeugexplosion: Lichtblitz, Feuerbälle, Funken und eine dunkle Rauchwolke
-  explosion(pos) {
+  // Explosion (Fahrzeug, Rakete): Lichtblitz, Feuerbälle, Funken und eine dunkle Rauchwolke.
+  // size skaliert alles (Rakete etwas kleiner als ein Fahrzeug)
+  explosion(pos, size = 1) {
     const f = this.take('flash', () => new THREE.Sprite(this.flashMat));
     f.position.copy(pos);
-    f.scale.setScalar(8);
+    f.scale.setScalar(8 * size);
     this.scene.add(f);
     this.flashes.push({ m: f, t: 0.16 });
-    this.star(pos, '#ffe27a', 4.6);
+    this.star(pos, '#ffe27a', 4.6 * size);
     const colors = ['#ffe066', '#ffab2e', '#ff7a1f', '#ff4d24'];
     for (let i = 0; i < 5; i++) {
       const b = this.take('ball', () => new THREE.Mesh(this.ballGeo, new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, toneMapped: false })));
       b.material.color.set(colors[i % colors.length]);
       b.material.opacity = 1;
       const a = Math.random() * Math.PI * 2;
-      const r = i === 0 ? 0 : 0.8 + Math.random() * 0.8;
+      const r = i === 0 ? 0 : (0.8 + Math.random() * 0.8) * size;
       b.position.set(pos.x + Math.cos(a) * r, pos.y + (i === 0 ? 0 : Math.random() * 0.9), pos.z + Math.sin(a) * r);
       b.scale.setScalar(0.3);
       this.scene.add(b);
       const life = 0.45 + i * 0.07;
-      this.balls.push({ m: b, t: life, life, size: i === 0 ? 3.2 : 1.6 + Math.random() * 0.8, rise: 1.5 + Math.random() });
+      this.balls.push({ m: b, t: life, life, size: (i === 0 ? 3.2 : 1.6 + Math.random() * 0.8) * size, rise: 1.5 + Math.random() });
     }
-    this.impact(pos, '#ffb347', 18);
-    this.impact(pos, '#ff5e3a', 10);
-    for (let i = 0; i < 16; i++) this.smoke(pos, i % 3 ? '#2f2a35' : '#4a4550', 3.4, 2.8, 3.2, 2.2);
-    this.dust(pos, 10, '#d9cbb0', 2.6);
+    this.impact(pos, '#ffb347', Math.round(18 * size));
+    this.impact(pos, '#ff5e3a', Math.round(10 * size));
+    for (let i = 0; i < Math.round(16 * size); i++) this.smoke(pos, i % 3 ? '#2f2a35' : '#4a4550', 3.4 * size, 2.8, 3.2, 2.2 * size);
+    this.dust(pos, 10, '#d9cbb0', 2.6 * size);
   }
 
   impact(pos, color = '#ffe08a', count = 6) {

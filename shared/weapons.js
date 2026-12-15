@@ -8,7 +8,10 @@
 //   minR:    niedrigste Seltenheit, in der die Waffe vorkommt; tier: Grundstärke (für Bots und Beuteverteilung)
 //   aim:     Zielen (Rechtsklick, Ich-Perspektive): zoom = Vergrößerung, spread = Faktor auf die Streuung
 //            beim Zielen, sight = Visier im Client
-//            (iron = Kimme und Korn, red = Rotpunkt, holo = Leuchtkreis, scope = Zielfernrohr)
+//            (iron = Kimme und Korn, red = Rotpunkt, holo = Leuchtkreis, scope = Zielfernrohr,
+//            rocket = Klappvisier mit Entfernungsmarken)
+//   rocket:  Geschosswaffe statt Sofort-Treffer: fliegt mit eigenem Tempo und explodiert (Werte in shared/rocket.js)
+//   ammoBox: Munition aus einer Munitionskiste (Standard: halbe ammoPickup), maxAmmo: Obergrenze im Inventar
 export const BASE_WEAPONS = {
   blade: {
     id: 'blade', name: 'Energieklinge', type: 'melee', tier: 0, minR: 0, maxR: 0,
@@ -67,6 +70,14 @@ export const BASE_WEAPONS = {
     dmg: [72, 80, 88, 95], cooldown: 1.4, spread: 0.02, range: 260, pellets: 1, ammoPickup: 12, headshot: 2,
     aim: { zoom: 4, spread: 0, sight: 'scope' }, // aus der Hüfte ungenau, im Zielfernrohr exakt
   },
+  // Nur legendär. dmg = Explosionsschaden im Kern (fällt zum Rand hin ab, siehe shared/rocket.js).
+  // Annahmen ohne Playtest: 3 Raketen beim Fund, höchstens 6, keine Raketen aus Munitionskisten.
+  rocket: {
+    id: 'rocket', name: 'Phönix-Panzerfaust', type: 'gun', tier: 5, minR: 3, maxR: 3,
+    dmg: [120, 120, 120, 120], cooldown: 1.6, spread: 0.006, range: 160, pellets: 1, ammoPickup: 3, headshot: 1,
+    ammoBox: 0, maxAmmo: 6, rocket: true,
+    aim: { zoom: 1.5, spread: 0.3, sight: 'rocket' },
+  },
 };
 
 // Seltenheit: Standard (grau), Selten (blau), Episch (lila), Legendär (gold)
@@ -83,6 +94,18 @@ export const RARITY_MOD = {
   headshot: [0, 0, 0.1, 0.2],
   bloom: [1, 0.93, 0.86, 0.78],
 };
+
+// Munition, die eine Waffe aus einer Munitionskiste bekommt, und Obergrenze im Inventar
+export function ammoFromBox(id) {
+  const B = BASE_WEAPONS[id];
+  if (!B || B.type !== 'gun') return 0;
+  return B.ammoBox ?? Math.ceil(B.ammoPickup * 0.5);
+}
+
+export function capAmmo(id, ammo) {
+  const max = BASE_WEAPONS[id]?.maxAmmo;
+  return max ? Math.min(max, ammo) : ammo;
+}
 
 export function clampRarity(id, r) {
   const B = BASE_WEAPONS[id] || BASE_WEAPONS.blade;
@@ -104,7 +127,7 @@ export function weaponStats(id, rarity = 0) {
     damage: base.dmg[r],
     cooldown: +(base.cooldown * (base.type === 'gun' ? RARITY_MOD.cooldown[r] : 1)).toFixed(4),
     range: base.type === 'gun' ? Math.round(base.range * RARITY_MOD.range[r]) : base.range,
-    headshot: +(base.headshot + RARITY_MOD.headshot[r]).toFixed(2),
+    headshot: base.rocket ? 1 : +(base.headshot + RARITY_MOD.headshot[r]).toFixed(2),
   };
   if (base.type === 'gun') {
     W.spread = base.spread * RARITY_MOD.spread[r];
@@ -155,7 +178,8 @@ export function decayBloom(W, bloom, dt) {
 
 // Feste Reihenfolge für kompakte Übertragung (Index statt String)
 // Neue Waffen nur hinten anhängen: der Index wird übertragen.
-export const WEAPON_IDS = ['blade', 'pistol', 'smg', 'shotgun', 'rifle', 'sniper', 'revolver', 'autoshotgun', 'lmg', 'dmr'];
+// Höchstens 16 Einträge: Figuren übertragen Waffenindex | Seltenheit << 4.
+export const WEAPON_IDS = ['blade', 'pistol', 'smg', 'shotgun', 'rifle', 'sniper', 'revolver', 'autoshotgun', 'lmg', 'dmr', 'rocket'];
 export const GUN_IDS = WEAPON_IDS.filter((id) => BASE_WEAPONS[id].type === 'gun');
 
 export function weaponIndex(id) {

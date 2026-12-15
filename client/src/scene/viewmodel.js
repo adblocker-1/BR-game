@@ -1,5 +1,5 @@
 // Waffe in der Ich-Sicht beim Zielen: dasselbe Modell wie in der Hand der Figur, dazu ein Visier
-// (Kimme und Korn, Rotpunkt oder Leuchtkreis). Die Visierlinie liegt genau in der Bildmitte,
+// (Kimme und Korn, Rotpunkt, Leuchtkreis oder Klappvisier). Die Visierlinie liegt genau in der Bildmitte,
 // also dort, wo der Schuss hingeht.
 import * as THREE from 'three';
 import { createWeaponMesh } from './weapons.js';
@@ -17,6 +17,9 @@ const MOUNT = {
   lmg: { y: 0.12, mid: -0.08 },
   dmr: { y: 0.13 },
   sniper: { y: 0.14 },
+  // Panzerfaust: Klappvisier links neben dem Rohr (side), das Auge sitzt dahinter; das Rohr liegt rechts
+  // unten im Bild und ragt hinter das Auge (rear = Augenpunkt statt Waffenende)
+  rocket: { y: 0.05, mid: -0.3, side: -0.13, rear: -0.12 },
 };
 
 const metal = new THREE.MeshStandardMaterial({ color: '#1c1e29', metalness: 0.3, roughness: 0.45 });
@@ -61,6 +64,14 @@ export function createViewModel(id, rarity) {
   } else if (sight === 'red') {
     line = m.y + 0.034;
     frame(group, 0.064, 0.05, 0.007, line, m.mid, m.y);
+  } else if (sight === 'rocket') {
+    // Klappvisier der Panzerfaust: Rahmen links am Rohr; Leuchtpunkt und Entfernungsmarken zeichnet das Overlay
+    line = m.y;
+    const leaf = new THREE.Group();
+    leaf.position.x = m.side;
+    group.add(leaf);
+    frame(leaf, 0.09, 0.08, 0.007, line, m.mid, line - 0.046);
+    block(group, Math.abs(m.side) - 0.04, 0.014, 0.05, (m.side - 0.06) / 2, line - 0.047, m.mid); // Halter am Rohr
   } else if (sight === 'holo') {
     line = m.y + 0.044;
     frame(group, 0.088, 0.066, 0.009, line, m.mid, m.y);
@@ -73,5 +84,8 @@ export function createViewModel(id, rarity) {
     }
   });
   const box = new THREE.Box3().setFromObject(gun);
-  return { group, line, sight, rear: box.max.z, muzzle: new THREE.Vector3(0, Math.min(line - 0.04, 0.04), box.min.z) };
+  return {
+    group, line, sight, side: m.side || 0, rear: m.rear ?? box.max.z,
+    muzzle: new THREE.Vector3(0, Math.min(line - 0.04, 0.04), box.min.z),
+  };
 }

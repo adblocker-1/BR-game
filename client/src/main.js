@@ -149,7 +149,11 @@ net.on('eliminated', (d) => {
   if (phase !== 'playing') return;
   myPlace = d.place;
   game.onEliminated();
-  const reason = d.by ? `Eliminiert von ${d.by}` : d.cause === 'zone' ? 'Die Zone hat dich erwischt' : d.cause === 'fall' ? 'Zu tief gefallen' : d.cause === 'bleed' ? 'Ausgeblutet' : 'Du hast die Partie verlassen';
+  const SELF_CAUSE = {
+    zone: 'Die Zone hat dich erwischt', fall: 'Zu tief gefallen', bleed: 'Ausgeblutet',
+    rocket: 'Von der eigenen Rakete erwischt', explosion: 'Von einer Explosion erwischt', crash: 'Bei einem Unfall erwischt',
+  };
+  const reason = d.by ? `Eliminiert von ${d.by}` : SELF_CAUSE[d.cause] || 'Du hast die Partie verlassen';
   if (!d.place) {
     // Duo/Squad: Das Team spielt weiter, man schaut zu
     hud.center('Ausgeschieden – dein Team kämpft weiter', `${reason} · ${d.kills} Eliminierungen · du schaust deinem Team zu`, 6000);

@@ -76,6 +76,13 @@ export class Sfx {
       case 'revolver': this.noise(0.2, 1000, 0.7, 0.75 * volume); this.tone(160, 0.16, 0.16 * volume, 'square', 60); break;
       case 'dmr': this.noise(0.22, 1200, 0.75, 0.7 * volume); this.tone(200, 0.14, 0.12 * volume, 'square', 70); break;
       case 'autoshotgun': this.noise(0.2, 700, 0.65, 0.75 * volume); this.tone(110, 0.12, 0.14 * volume, 'square', 50); break;
+      case 'rocket':
+        // Panzerfaust: dumpfer Abschuss, Fauchen des Treibsatzes, das sich entfernt
+        this.noise(0.3, 180, 0.7, 1.0 * volume, 'lowpass');
+        this.tone(95, 0.28, 0.3 * volume, 'square', 38);
+        this.noise(0.9, 2600, 0.5, 0.35 * volume, 'bandpass', 0.04);
+        this.tone(900, 0.8, 0.05 * volume, 'sawtooth', 300, 0.05);
+        break;
       case 'blade': this.noise(0.15, 3000, 2, 0.25 * volume, 'highpass'); this.tone(700, 0.12, 0.05 * volume, 'sine', 1400); break;
       default: this.noise(0.1, 1600, 1, 0.5 * volume);
     }

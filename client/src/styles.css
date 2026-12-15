@@ -634,6 +634,14 @@ body.paper #menu dialog .keybinds #keybind-reset { color: var(--ink); background
 #scope[data-sight="holo"] .sight i:first-child { width: 34px; height: 34px; left: -17px; top: -17px; border: 2px solid #ff4636; border-radius: 50%; box-shadow: 0 0 5px #ff463688; }
 #scope[data-sight="holo"] .sight i:nth-child(2) { display: none; }
 #scope[data-sight="holo"] .sight b { width: 4px; height: 4px; left: -2px; top: -2px; border-radius: 50%; background: #ff4636; box-shadow: 0 0 4px 1px #ff463699; }
+/* Panzerfaust: Leuchtpunkt plus Entfernungsmarken für 50 und 100 m (Abstand rechnet game.updateScope aus) */
+#scope[data-sight="rocket"] .sight b { width: 6px; height: 6px; left: -3px; top: -3px; border-radius: 50%; background: #ffb300; box-shadow: 0 0 6px 2px #ffb30099; }
+#scope[data-sight="rocket"] .sight i { left: -14px; width: 28px; height: 2px; background: #ffb300; box-shadow: 0 0 4px #ffb30088; }
+#scope[data-sight="rocket"] .sight i:first-child { top: var(--m50, 28px); width: 22px; left: -11px; }
+#scope[data-sight="rocket"] .sight i:nth-child(2) { top: var(--m100, 56px); }
+#scope[data-sight="rocket"] .sight i::after { position: absolute; left: calc(100% + 5px); top: -7px; font: 700 11px/1 system-ui, sans-serif; color: #ffd36b; text-shadow: 0 0 3px #000a; }
+#scope[data-sight="rocket"] .sight i:first-child::after { content: '50'; }
+#scope[data-sight="rocket"] .sight i:nth-child(2)::after { content: '100'; }
 /* Kimme und Korn sind ganz 3D (auf der Waffe), kein Overlay */
 #scope[data-sight="iron"] .sight { display: none; }
 #hud.aiming #crosshair { display: none; }

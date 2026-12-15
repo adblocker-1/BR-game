@@ -2,6 +2,7 @@
 // (Tasten, Blickrichtung, Waffenslot) und durchlaufen damit dieselbe Simulation.
 import { KEY, PICKUP_RANGE, REVIVE_RANGE } from '../../shared/constants.js';
 import { BASE_WEAPONS, weaponStats } from '../../shared/weapons.js';
+import { ROCKET } from '../../shared/rocket.js';
 
 // Wert einer Waffe für Bots: Grundstärke plus Seltenheit
 const worth = (w, r) => BASE_WEAPONS[w].tier + (r || 0) * 0.8;
@@ -9,7 +10,9 @@ import { aimPivot, hasLineOfSight, pointInsideCollider } from '../../shared/worl
 
 const SIGHT_RANGE = 55;
 // Bevorzugte Kampfentfernung je Waffe (passend zu Schadensabfall/Streuung in shared/weapons.js)
-const PREFERRED_RANGE = { blade: 1.5, pistol: 24, smg: 9, shotgun: 4.5, rifle: 26, sniper: 45 };
+const PREFERRED_RANGE = { blade: 1.5, pistol: 24, smg: 9, shotgun: 4.5, rifle: 26, sniper: 45, rocket: 24 };
+// Panzerfaust: darunter nicht schießen (eigene Explosion), sondern Waffe wechseln
+const ROCKET_MIN_DIST = 7;
 const TURN_SPEED = 7; // rad/s
 // Team (Duo/Squad): so weit dürfen sich KI-Mitglieder von der führenden Figur entfernen,
 // so weit laufen sie zu niedergeschlagenen Teammitgliedern
@@ -223,10 +226,21 @@ export class BotBrain {
     const piv = aimPivot(p, this.aimYaw);
     const dx = t.x - piv.x;
     const dz = t.z - piv.z;
-    const dy = t.y + (t.downed ? 0.45 : 1.15) - piv.y;
-    const horiz = Math.hypot(dx, dz);
-    const dist = Math.hypot(horiz, dy);
-    const wantYaw = yawTo(dx, dz) + this.errYaw;
+    let dy = t.y + (t.downed ? 0.45 : 1.15) - piv.y;
+    let horiz = Math.hypot(dx, dz);
+    let dist = Math.hypot(horiz, dy);
+    let ax = dx;
+    let az = dz;
+    if (weapon.rocket) {
+      // Panzerfaust: auf die Füße zielen (Flächenschaden trifft auch knapp daneben), Bewegung vorhalten
+      // und das Absinken der Rakete ausgleichen
+      const tf = dist / ROCKET.speed;
+      ax = dx + (t.vx || 0) * tf;
+      az = dz + (t.vz || 0) * tf;
+      horiz = Math.hypot(ax, az);
+      dy = t.y + 0.3 - piv.y + 0.5 * ROCKET.gravity * tf * tf;
+    }
+    const wantYaw = yawTo(ax, az) + this.errYaw;
     const wantPitch = Math.atan2(dy, horiz) + this.errPitch;
     const dYaw = angleDiff(this.aimYaw, wantYaw);
     const maxTurn = TURN_SPEED * dt;
@@ -263,7 +277,8 @@ export class BotBrain {
     }
 
     const inRange = dist <= (weapon.type === 'melee' ? weapon.range + 0.6 : weapon.range * 0.92);
-    const aligned = Math.abs(dYaw) < (weapon.id === 'sniper' ? 0.05 : 0.16);
+    const aligned = Math.abs(dYaw) < (weapon.id === 'sniper' ? 0.05 : weapon.rocket ? 0.07 : 0.16);
+    if (weapon.rocket && dist < ROCKET_MIN_DIST) return; // zu nah: chooseWeapon wechselt zur nächsten Waffe
     // Auf Distanz zielen wie ein Mensch (weniger Streuung, Präzisionsgewehr erst dann genau)
     if (weapon.type === 'gun' && dist > 12) intent.keys |= KEY.AIM;
     if (!inRange || !aligned || this.seenFor < this.reaction) return;
@@ -543,6 +558,8 @@ export class BotBrain {
       if (s.w === 'pistol' || s.w === 'revolver') score += distance >= 25 && distance <= 90 ? 2 : 0;
       if (s.w === 'dmr') score += distance > 40 ? 3 : distance < 12 ? -2 : 0;
       if (s.w === 'sniper') score += distance > 35 ? 4 : distance < 12 ? -3 : 0;
+      // Panzerfaust: stark auf mittlere Distanz, auf kurze Distanz nie (eigener Schaden)
+      if (s.w === 'rocket') score += distance < ROCKET_MIN_DIST + 1 ? -20 : distance <= 60 ? 3 : distance > 90 ? -4 : 0;
       if (score > bestScore) {
         bestScore = score;
         bestSlot = i;

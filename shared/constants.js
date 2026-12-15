@@ -2,7 +2,7 @@
 // Änderungen hier wirken auf Simulation (Server) und Vorhersage (Client) gleichermaßen.
 
 export const GAME_NAME = 'Kumo Royale';
-export const PROTOCOL_VERSION = 10; // 10: Teams (Solo/Duo/Squad), Niederschlagen und Wiederbeleben
+export const PROTOCOL_VERSION = 11; // 11: Panzerfaust (Raketen-Effekte rl/rx, Waffenindex 10)
 
 // Simulation
 export const TICK_RATE = 30; // Server-Simulationsschritte pro Sekunde

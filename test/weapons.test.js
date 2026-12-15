@@ -6,6 +6,8 @@ import { TICK_DT, KEY } from '../shared/constants.js';
 import { Room } from '../server/game/Room.js';
 
 const silent = { info() {}, warn() {}, error() {} };
+// Sofort-Treffer-Waffen (die Panzerfaust verschießt Raketen mit Flächenschaden, eigene Tests in rocket.test.js)
+const HITSCAN_IDS = GUN_IDS.filter((id) => !WEAPONS[id].rocket);
 
 // Erwarteter Körperschaden pro Sekunde bei perfektem Zielen (Streuung vernachlässigt)
 const dps = (id, d, r = 1) => {
@@ -55,16 +57,18 @@ test('Seltenheit: jede Stufe hat ein eigenes, besseres Schadensmodell', () => {
   assert.equal(clampRarity('blade', 3), 0);
   assert.equal(clampRarity('rifle', 'x'), 0);
   // Legendär darf nicht mit einem Körpertreffer aus voller Gesundheit ausschalten
-  for (const id of GUN_IDS) {
+  // (Ausnahme Panzerfaust: Volltreffer im Kern, nur 3–6 Raketen, Schild fängt ihn ab)
+  for (const id of HITSCAN_IDS) {
     const W = weaponStats(id, 3);
     assert.ok(W.damage * W.pellets < 130 || W.pellets > 1, `${id}: ${W.damage}`);
     if (W.pellets === 1) assert.ok(W.damage < 100, `${id} legendär: ${W.damage} schaltet mit einem Körpertreffer aus`);
   }
-  assert.equal(WEAPON_IDS.length, 10);
+  assert.equal(WEAPON_IDS.length, 11);
+  assert.ok(WEAPON_IDS.length <= 16, 'Waffenindex passt in 4 Bit');
 });
 
 test('Keine Waffe ist auf allen Entfernungen die beste', () => {
-  const best = (d) => GUN_IDS.reduce((a, id) => (ttk(id, d) < ttk(a, d) ? id : a), GUN_IDS[0]);
+  const best = (d) => HITSCAN_IDS.reduce((a, id) => (ttk(id, d) < ttk(a, d) ? id : a), HITSCAN_IDS[0]);
   assert.equal(best(4), 'shotgun', 'Schrotflinte gewinnt im Nahkampf');
   assert.equal(best(14), 'smg', 'MP gewinnt auf kurze bis mittlere Distanz');
   assert.equal(best(40), 'rifle', 'Gewehr gewinnt auf mittlere Distanz');
@@ -160,7 +164,7 @@ test('Zielen: jede Schusswaffe hat ein eigenes Visier und wird beim Zielen präz
     assert.ok(W.aim, `${id} hat kein Visier`);
     assert.ok(W.aim.zoom >= 1.1 && W.aim.zoom <= 4, `${id}: Zoom ${W.aim.zoom}`);
     assert.ok(W.aim.spread < 1 && W.aim.spread >= 0, `${id}: Streuung beim Zielen ${W.aim.spread}`);
-    assert.ok(['iron', 'red', 'holo', 'scope'].includes(W.aim.sight), id);
+    assert.ok(['iron', 'red', 'holo', 'scope', 'rocket'].includes(W.aim.sight), id);
   }
   assert.equal(WEAPONS.blade.aim, undefined, 'Klinge zielt nicht');
   const sniper = WEAPONS.sniper;

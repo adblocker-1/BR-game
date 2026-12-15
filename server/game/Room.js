@@ -7,7 +7,8 @@ import {
 } from '../../shared/constants.js';
 import { sanitizeTeamSize, teamForIndex } from '../../shared/teams.js';
 import { CHARACTER_IDS, BOT_NAMES, characterStats } from '../../shared/characters.js';
-import { WEAPON_IDS, weaponIndex, weaponStats, clampRarity, BASE_WEAPONS, damageAtDistance, addBloom, decayBloom, spreadFactor, aimSpreadFactor } from '../../shared/weapons.js';
+import { WEAPON_IDS, weaponIndex, weaponStats, clampRarity, BASE_WEAPONS, damageAtDistance, addBloom, decayBloom, spreadFactor, aimSpreadFactor, ammoFromBox, capAmmo } from '../../shared/weapons.js';
+import { ROCKET, createRocket, rocketStep, rocketWorldHit, rocketAdvance, impactPoint, splashFactor } from '../../shared/rocket.js';
 import { mulberry32, pick, pickWeighted, randRange } from '../../shared/rng.js';
 import {
   createWorld, stepPlayer, aimPivot, aimDirection, raycastWorld, rayCylinder,
@@ -48,6 +49,9 @@ const r3 = (v) => Math.round(v * 1000) / 1000;
 // Seltenheit der Bodenbeute: Standard, Selten, Episch, Legendär
 const RARITY_WEIGHTS = [[0, 52], [1, 30], [2, 14], [3, 4]];
 const RARITY_WEIGHTS_RICH = [[0, 25], [1, 35], [2, 27], [3, 13]];
+// Panzerfaust als Bodenbeute (Gewicht neben den anderen Waffen, Summe ≈ 100 bzw. 110; Annahme)
+const ROCKET_WEIGHT = 0.8;
+const ROCKET_WEIGHT_RICH = 3;
 
 export class Room {
   /**
@@ -97,6 +101,8 @@ export class Room {
     this.loot = new Map();
     this.nextLootId = 1;
     this.fx = [];
+    this.rockets = []; // fliegende Raketen der Panzerfaust
+    this.nextRocketId = 1;
     this.lootAdded = [];
     this.lootRemoved = [];
     this.diedThisTick = [];
@@ -330,6 +336,8 @@ export class Room {
       if (startWeapon && !p.slots[1]) p.slots[1] = { w: startWeapon, r: 0, ammo: BASE_WEAPONS[startWeapon].ammoPickup };
     }
 
+    this.rockets = [];
+    this.rocketsSpawned = 0;
     this.spawnLoot();
     this.spawnVehicles();
     this.state = 'playing';
@@ -444,12 +452,26 @@ export class Room {
   }
 
   // Waffentyp und Seltenheit getrennt würfeln; besondere Orte (Zentrum, Türme) liefern Besseres.
+  // Die Panzerfaust (nur legendär) ist selten: kleines Gewicht und höchstens rocketLimit() Stück je Partie.
   randomWeapon(rich) {
-    const w = pickWeighted(this.rand, rich
-      ? [['rifle', 18], ['dmr', 12], ['sniper', 10], ['lmg', 10], ['shotgun', 12], ['autoshotgun', 10], ['smg', 12], ['revolver', 10], ['pistol', 6]]
-      : [['pistol', 20], ['revolver', 12], ['smg', 16], ['shotgun', 14], ['autoshotgun', 7], ['rifle', 13], ['lmg', 6], ['dmr', 7], ['sniper', 5]]);
+    const rocketOk = (this.rocketsSpawned || 0) < this.rocketLimit();
+    let w = pickWeighted(this.rand, rich
+      ? [['rifle', 18], ['dmr', 12], ['sniper', 10], ['lmg', 10], ['shotgun', 12], ['autoshotgun', 10], ['smg', 12], ['revolver', 10], ['pistol', 6], ['rocket', ROCKET_WEIGHT_RICH]]
+      : [['pistol', 20], ['revolver', 12], ['smg', 16], ['shotgun', 14], ['autoshotgun', 7], ['rifle', 13], ['lmg', 6], ['dmr', 7], ['sniper', 5], ['rocket', ROCKET_WEIGHT]]);
+    if (w === 'rocket') {
+      if (rocketOk) {
+        this.rocketsSpawned = (this.rocketsSpawned || 0) + 1;
+        return { w, r: 3 };
+      }
+      w = rich ? 'rifle' : 'pistol'; // Grenze erreicht: stattdessen eine gewöhnliche Waffe
+    }
     const r = pickWeighted(this.rand, rich ? RARITY_WEIGHTS_RICH : RARITY_WEIGHTS);
     return { w, r: clampRarity(w, r) };
+  }
+
+  // Höchstzahl Panzerfäuste als Bodenbeute je Partie (Annahme): Kirschhof 2, Bergtal 3, Tokio 6
+  rocketLimit() {
+    return Math.max(1, Math.round(this.players.size / 16));
   }
 
   addLoot(item, announce = true) {
@@ -499,6 +521,8 @@ export class Room {
     if (this.state !== 'playing') return;
 
     if (this.vehicles.size) this.updateVehicles(sdt);
+    if (this.state !== 'playing') return;
+    if (this.rockets.length) this.updateRockets(sdt);
     if (this.state !== 'playing') return;
     if (this.teamSize > 1) this.updateTeams(sdt);
     if (this.state !== 'playing') return;
@@ -1008,6 +1032,14 @@ export class Room {
     // Zielen verringert Grund- und Dauerfeuerstreuung (Faktor je Waffe)
     const s = (W.spread * p.stats.spread * spreadFactor(p) + (p.bloom || 0)) * aimSpreadFactor(W, p);
     p.bloom = addBloom(W, p.bloom || 0);
+    if (W.rocket) {
+      let dx = base.x + (this.rand() - 0.5) * 2 * s;
+      let dy = base.y + (this.rand() - 0.5) * 2 * s;
+      let dz = base.z + (this.rand() - 0.5) * 2 * s;
+      const len = Math.hypot(dx, dy, dz);
+      this.launchRocket(p, W, piv, dx / len, dy / len, dz / len);
+      return;
+    }
     for (let i = 0; i < W.pellets; i++) {
       let dx = base.x + (this.rand() - 0.5) * 2 * s;
       let dy = base.y + (this.rand() - 0.5) * 2 * s;
@@ -1015,6 +1047,84 @@ export class Room {
       const len = Math.hypot(dx, dy, dz);
       dx /= len; dy /= len; dz /= len;
       this.hitscan(p, piv, dx, dy, dz, W);
+    }
+  }
+
+  // ---------- Panzerfaust: Raketen ----------
+
+  launchRocket(p, W, piv, dx, dy, dz) {
+    const r = createRocket(this.nextRocketId++, p, p.team, piv.x, piv.y, piv.z, dx, dy, dz, W.range);
+    r.damage = W.damage;
+    this.rockets.push(r);
+    // Der Client rechnet die Flugbahn aus Start und Richtung selbst nach (shared/rocket.js)
+    this.fx.push({ k: 'rl', s: p.id, i: r.id, x: r2(r.x), y: r2(r.y), z: r2(r.z), d: [r3(dx), r3(dy), r3(dz)] });
+  }
+
+  // Raketen fliegen in Schritten; Aufschlag an Gelände, Hindernis, Figur oder Fahrzeug, sonst Ende der Reichweite
+  updateRockets(dt) {
+    for (const r of this.rockets) {
+      if (r.dead) continue;
+      const seg = rocketStep(r, dt);
+      let best = rocketWorldHit(this.world, r, seg);
+      for (const q of this.players.values()) {
+        // Wie Kugeln: nicht der Schütze, nicht das eigene Team, nicht Gleitende, nicht im Auto (das Auto wird getroffen)
+        if (q === r.owner || !q.alive || q.gliding || q.riding || q.team === r.team) continue;
+        if (q.vehicle && q.vehicle.type === 'car') continue;
+        const t = rayCylinder(r.x, r.y, r.z, seg.dx, seg.dy, seg.dz, q.x, q.z, ROCKET.hitRadius, q.y, q.y + bodyHeight(q));
+        if (t < best) best = t;
+      }
+      for (const v of this.vehicleList) {
+        if (v.dead || v === r.owner.vehicle) continue;
+        const t = rayVehicle(v, r.x, r.y, r.z, seg.dx, seg.dy, seg.dz);
+        if (t < best) best = t;
+      }
+      if (best <= seg.len) {
+        const at = impactPoint(r, seg, best);
+        this.explodeRocket(r, at.x, at.y, at.z);
+      } else {
+        rocketAdvance(r, seg, dt);
+        const lim = this.world.half + 40;
+        if (r.age >= r.life || Math.abs(r.x) > lim || Math.abs(r.z) > lim) this.explodeRocket(r, r.x, r.y, r.z);
+      }
+      if (this.state !== 'playing') break;
+    }
+    this.rockets = this.rockets.filter((r) => !r.dead);
+  }
+
+  // Flächenschaden: voller Schaden im Kern, nach außen weniger; Wände schützen (Sichtlinie zur Explosion).
+  // Kein Eigenbeschuss: das eigene Team bleibt unverletzt (applyDamage), der Schütze selbst bekommt ROCKET.self.
+  explodeRocket(r, x, y, z) {
+    if (r.dead) return;
+    r.dead = true;
+    this.fx.push({ k: 'rx', i: r.id, s: r.owner.id, x: r2(x), y: r2(y), z: r2(z) });
+    const attacker = r.owner;
+    const R = ROCKET.radius;
+    for (const q of [...this.players.values()]) {
+      if (!q.alive || q.gliding || q.riding) continue;
+      if (q !== attacker && q.team === r.team) continue;
+      if (q.vehicle && q.vehicle.type === 'car') continue; // die Karosserie fängt die Explosion ab
+      const h = bodyHeight(q);
+      // Abstand zum nächsten Punkt der Figur (senkrechte Achse von Fuß bis Kopf)
+      const cy = Math.max(q.y, Math.min(q.y + h, y));
+      const d = Math.hypot(q.x - x, cy - y, q.z - z);
+      if (d >= R) continue;
+      const open = hasLineOfSight(this.world, x, y, z, q.x, q.y + h * 0.5, q.z)
+        || hasLineOfSight(this.world, x, y, z, q.x, q.y + h * 0.9, q.z);
+      if (!open) continue;
+      let dmg = r.damage * splashFactor(d);
+      if (q === attacker) dmg *= ROCKET.self;
+      if (dmg >= 1) this.applyDamage(q, dmg, q === attacker ? null : attacker, 'rocket', false);
+      if (this.state !== 'playing') return;
+    }
+    for (const v of [...this.vehicleList]) {
+      if (v.dead) continue;
+      // Fahrzeuge des eigenen Teams bleiben heil (sonst würde die Explosion das Team mittelbar treffen)
+      if (v.driver && v.driver !== attacker && v.driver.team === r.team) continue;
+      const T = vehicleStats(v.type);
+      const d = Math.max(0, Math.hypot(v.x - x, v.y + T.height * 0.5 - y, v.z - z) - Math.min(T.width, T.length) / 2);
+      const k = splashFactor(d);
+      if (k > 0) this.damageVehicle(v, ROCKET.vehicle * k, attacker, 'rocket');
+      if (this.state !== 'playing') return;
     }
   }
 
@@ -1269,13 +1379,15 @@ export class Room {
           const same = p.slots.find((s) => s && s.w === it.w);
           if (same) {
             // Gleiche Waffe: Munition übernehmen, bessere Seltenheit ersetzt die schlechtere
-            same.ammo += it.a;
+            // (bei voller Panzerfaust bleibt die Beute liegen)
+            if (capAmmo(same.w, same.ammo + 1) <= same.ammo && it.r <= same.r) continue;
+            same.ammo = capAmmo(same.w, same.ammo + it.a);
             if (it.r > same.r) same.r = it.r;
             this.removeLoot(it.id);
           } else {
             const empty = p.slots.indexOf(null, 1);
             if (empty > 0) {
-              p.slots[empty] = { w: it.w, r: it.r, ammo: it.a };
+              p.slots[empty] = { w: it.w, r: it.r, ammo: capAmmo(it.w, it.a) };
               if (p.active === 0) p.active = empty;
               this.removeLoot(it.id);
             }
@@ -1283,8 +1395,9 @@ export class Room {
         } else if (it.t === 'ammo') {
           let any = false;
           for (const s of p.slots) {
-            if (s && BASE_WEAPONS[s.w].type === 'gun') {
-              s.ammo += Math.ceil(BASE_WEAPONS[s.w].ammoPickup * 0.5);
+            const n = s ? ammoFromBox(s.w) : 0; // Panzerfaust: keine Raketen aus Munitionskisten
+            if (n > 0) {
+              s.ammo = capAmmo(s.w, s.ammo + n);
               any = true;
             }
           }
@@ -1321,7 +1434,7 @@ export class Room {
     if (!best) return;
     const same = p.slots.findIndex((s) => s && s.w === best.w);
     if (same >= 0) {
-      p.slots[same].ammo += best.a;
+      p.slots[same].ammo = capAmmo(best.w, p.slots[same].ammo + best.a);
       if (best.r > p.slots[same].r) p.slots[same].r = best.r;
       p.active = same;
       this.removeLoot(best.id);
@@ -1330,7 +1443,7 @@ export class Room {
     const free = p.slots.indexOf(null, 1);
     const target = free > 0 ? free : p.active >= 1 ? p.active : 1;
     const old = p.slots[target];
-    p.slots[target] = { w: best.w, r: best.r, ammo: best.a };
+    p.slots[target] = { w: best.w, r: best.r, ammo: capAmmo(best.w, best.a) };
     p.active = target;
     this.removeLoot(best.id);
     if (old) this.addLoot({ t: 'weapon', w: old.w, r: old.r, a: old.ammo, x: p.x + Math.sin(p.yaw) * 0.8, z: p.z + Math.cos(p.yaw) * 0.8 });
@@ -1515,7 +1628,8 @@ export class Room {
       const fx = this.fx.filter((f) => {
         if (f.k === 'h') return f.v === viewer.id || f.a === viewer.id || visible.has(f.v);
         if (f.k === 'vd') return f.a === viewer.id || withinRange(viewer, f, VIS_FAR);
-        if (f.k === 'vc' || f.k === 'vx') return withinRange(viewer, f, VIS_FAR);
+        if (f.k === 'vc' || f.k === 'vx' || f.k === 'rx') return withinRange(viewer, f, VIS_FAR);
+        if (f.k === 'rl') return f.s === viewer.id || visible.has(f.s) || withinRange(viewer, f, VIS_FAR);
         return f.s === viewer.id || visible.has(f.s);
       });
       const common = { t: r3(this.time), a: alive, ta: aliveTeams, z: zone, p: players, r: roster, fx, la: this.lootAdded, lr: this.lootRemoved, v: vehicles };
