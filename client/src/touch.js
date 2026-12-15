@@ -141,6 +141,8 @@ export class TouchControls {
     // Bedeutung beim Drücken festhalten: im Gleitflug „Sinken“ bis zum Loslassen, sonst „Ducken“.
     // Sonst wechselt die Taste bei der vorhergesagten Landung und Client und Server laufen auseinander.
     if (name === 'crouch') this.crouchAsSink = this.context.gliding;
+    // Kurzes Antippen zwischen zwei Eingabepaketen soll trotzdem schießen
+    if (name === 'fire' || name === 'fire2') this.fireLatch = true;
     // Mit der Feuertaste lässt sich gleichzeitig zielen
     if (name === 'fire' && this.fireLookId === null) {
       this.fireLookId = e.pointerId;
@@ -192,6 +194,7 @@ export class TouchControls {
     this.moveId = this.lookId = this.fireLookId = null;
     this.vec.x = this.vec.y = 0;
     this.held.clear();
+    this.fireLatch = false;
     this.last.clear();
     this.joy.classList.remove('on', 'sprint');
     this.knob.style.transform = '';
@@ -218,7 +221,8 @@ export class TouchControls {
   bits() {
     let bits = stickBits(this.vec.x, this.vec.y, this.context.gliding);
     const h = this.held;
-    if (h.has('fire') || h.has('fire2')) bits |= KEY.FIRE;
+    if (h.has('fire') || h.has('fire2') || this.fireLatch) bits |= KEY.FIRE;
+    this.fireLatch = false;
     if (h.has('jump')) bits |= KEY.JUMP;
     // Im Gleitflug wird die Ducken-Taste zu „Sinken“ (wie Shift)
     if (h.has('crouch')) bits |= this.crouchAsSink ? KEY.SPRINT : KEY.CROUCH;
