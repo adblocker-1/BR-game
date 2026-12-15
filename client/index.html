@@ -27,6 +27,10 @@
           Kumo <em>Royale</em>
         </h1>
         <span id="conn-status" class="conn" role="status">Verbinde …</span>
+        <button data-dialog="changelog" aria-label="Neuigkeiten">
+          <svg viewBox="0 0 24 24"><path d="M5 3H15L19 7V21H5ZM15 3V7H19M8 11H16M8 15H16M8 18H13"/></svg>
+          <span>Neuigkeiten</span>
+        </button>
         <button data-dialog="scores" aria-label="Rangliste">
           <svg viewBox="0 0 24 24"><path d="M6 3H18V8C18 18 6 18 6 8ZM6 5H2Q2 12 7 12M18 5H22Q22 12 17 12M12 16V21M7 21H17"/></svg>
           <span>Rangliste</span>
@@ -116,6 +120,11 @@
                 <li class="mob"><b>Touch:</b> linker Daumen läuft (ganz nach vorn = sprinten) · rechter Daumen dreht die Kamera · Feuertaste halten und ziehen = schießen und zielen · ⤒ springen/abspringen · ⤓ ducken, im Sprint sliden, im Gleitflug sinken · Waffenfelder antippen = wechseln</li>
               </ul>
             </details>
+      </dialog>
+      <dialog id="changelog" aria-labelledby="changelog-title">
+        <form method="dialog"><button aria-label="Schließen">×</button></form>
+        <h2 id="changelog-title">Neuigkeiten</h2>
+        <div class="cl-body"></div>
       </dialog>
       <dialog id="scores" aria-labelledby="scores-title">
         <form method="dialog"><button aria-label="Schließen">×</button></form>

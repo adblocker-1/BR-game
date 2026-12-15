@@ -2,6 +2,7 @@
 import './styles.css';
 import './showcase.css';
 import './paper.css';
+import './changelog.css';
 import { Net } from './net.js';
 import { Input } from './input.js';
 import { Sfx } from './audio.js';
@@ -9,6 +10,7 @@ import { Game } from './game.js';
 import { Minimap } from './minimap.js';
 import { Hud, Menu, LobbyView, showScreen, renderResults, $ } from './ui.js';
 import { preloadTextures } from './assets.js';
+import { setupChangelog } from './changelog.js';
 
 const net = new Net();
 const canvas = $('game');
@@ -31,6 +33,7 @@ const menu = new Menu({
   onQuality: (name) => game.setQuality(name),
   quality: game.qualityName,
 });
+setupChangelog(document.querySelector('[data-dialog="changelog"]'), $('changelog'));
 const lobby = new LobbyView({
   onStartNow: () => net.startNow(),
   onLeave: () => backToMenu(),

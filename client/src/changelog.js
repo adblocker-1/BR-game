@@ -1,0 +1,86 @@
+// Changelog fürs Menü („Neuigkeiten“).
+//
+// So pflegst du es: Für jede neue Version oben einen Eintrag einfügen, der
+// neueste steht immer zuerst. `version` muss zur Version in package.json passen
+// (ein Test prüft das). `type` ist 'neu', 'besser' oder 'fix'.
+
+export const CHANGELOG = [
+  {
+    version: '1.1.0',
+    date: '2026-12-15',
+    title: 'Papier-Look für alle, Handy-HUD und genauere Treffer',
+    changes: [
+      { type: 'besser', text: 'Der Papier-Look ist jetzt das Standard-Design, der alte Anime-Stil fällt weg.' },
+      { type: 'besser', text: 'Handy: HUD und Waffenfelder neu angeordnet, damit nichts mehr verdeckt wird.' },
+      { type: 'besser', text: 'Neue, flüssigere Laufanimation für alle Figuren.' },
+      { type: 'besser', text: 'PC: Tastenbelegung überarbeitet.' },
+      { type: 'fix', text: 'Treffer werden genauer erkannt.' },
+      { type: 'neu', text: 'Neuigkeiten im Menü zeigen, was sich in der neuesten Version geändert hat.' },
+    ],
+  },
+  {
+    version: '1.0.0',
+    date: '2026-12-15',
+    title: 'Größere Karte, Touch-Steuerung und Waffen-Seltenheiten',
+    changes: [
+      { type: 'neu', text: 'Waffen mit Seltenheit, Klettern, Hotspots und schnellere Zonen.' },
+      { type: 'neu', text: 'Erster Entwurf des Papier-Looks für Welt und Figuren.' },
+      { type: 'neu', text: 'Touch-Steuerung für Handy und Tablet, Hinweis fürs Querformat und Installation als Web-App.' },
+      { type: 'neu', text: 'Ducken, Sliden und Drachenflug zum Partiestart.' },
+      { type: 'besser', text: 'Größere Karte (900 m) mit neuen Wahrzeichen und 24 bis 32 Spielern.' },
+    ],
+  },
+];
+
+export const LATEST_VERSION = CHANGELOG[0].version;
+
+const LABELS = { neu: 'Neu', besser: 'Besser', fix: 'Behoben' };
+const SEEN_KEY = 'kumo.changelogSeen';
+
+function formatDate(iso) {
+  const [y, m, d] = iso.split('-');
+  return `${d}.${m}.${y}`;
+}
+
+function renderEntry(entry) {
+  const section = document.createElement('section');
+  section.className = 'cl-entry';
+  const head = document.createElement('h3');
+  head.innerHTML = '<span class="cl-version"></span> <time></time>';
+  head.querySelector('.cl-version').textContent = `Version ${entry.version}`;
+  head.querySelector('time').textContent = formatDate(entry.date);
+  head.querySelector('time').dateTime = entry.date;
+  const title = document.createElement('p');
+  title.className = 'cl-title';
+  title.textContent = entry.title;
+  const list = document.createElement('ul');
+  for (const change of entry.changes) {
+    const li = document.createElement('li');
+    const tag = document.createElement('b');
+    tag.className = `cl-tag cl-${change.type}`;
+    tag.textContent = LABELS[change.type] || change.type;
+    li.append(tag, ' ', change.text);
+    list.append(li);
+  }
+  section.append(head, title, list);
+  return section;
+}
+
+// Füllt den Dialog und zeigt am Knopf einen Punkt, bis die neueste Version gelesen wurde.
+export function setupChangelog(button, dialog, storage = localStorage) {
+  const body = dialog.querySelector('.cl-body');
+  body.replaceChildren(renderEntry(CHANGELOG[0]));
+  if (CHANGELOG.length > 1) {
+    const older = document.createElement('details');
+    older.className = 'cl-older';
+    older.innerHTML = '<summary>Frühere Versionen</summary>';
+    for (const entry of CHANGELOG.slice(1)) older.append(renderEntry(entry));
+    body.append(older);
+  }
+  const unseen = storage.getItem(SEEN_KEY) !== LATEST_VERSION;
+  button.classList.toggle('has-news', unseen);
+  button.addEventListener('click', () => {
+    storage.setItem(SEEN_KEY, LATEST_VERSION);
+    button.classList.remove('has-news');
+  });
+}
