@@ -9,7 +9,7 @@ export class Minimap {
   }
 
   setWorld(world) {
-    const size = 360;
+    const size = 512;
     const bg = document.createElement('canvas');
     bg.width = size;
     bg.height = size;
@@ -22,7 +22,7 @@ export class Minimap {
     for (let y = 0; y < size; y += 6) {
       for (let x = 0; x < size; x += 6) {
         const h = world.heightAt(x / s - ARENA_HALF, y / s - ARENA_HALF);
-        ctx.fillStyle = h > 0 ? `rgba(255,255,220,${Math.min(0.25, h * 0.05)})` : `rgba(20,60,40,${Math.min(0.25, -h * 0.05)})`;
+        ctx.fillStyle = h > 0 ? `rgba(255,255,220,${Math.min(0.3, h * 0.035)})` : `rgba(20,60,40,${Math.min(0.25, -h * 0.05)})`;
         ctx.fillRect(x, y, 6, 6);
       }
     }
@@ -45,6 +45,22 @@ export class Minimap {
         ctx.beginPath();
         ctx.arc(tx(d.x), tx(d.z), 1.8 * s, 0, Math.PI * 2);
         ctx.fill();
+      } else if (d.type === 'well' || d.type === 'shrine' || d.type === 'cart') {
+        ctx.fillStyle = d.type === 'shrine' ? '#e05a4a' : d.type === 'well' ? '#8fd0e0' : '#d9b860';
+        ctx.fillRect(tx(d.x) - 1.5, tx(d.z) - 1.5, 3, 3);
+      } else if (d.type === 'tower') {
+        // Wachturm: kleines Dreieck als Orientierungspunkt
+        const x = tx(d.x), y = tx(d.z);
+        ctx.fillStyle = '#ffe6a6';
+        ctx.strokeStyle = '#192334';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(x, y - 6);
+        ctx.lineTo(x + 5, y + 4);
+        ctx.lineTo(x - 5, y + 4);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
       } else if (d.type === 'rock') {
         ctx.fillStyle = '#9ea3bd';
         ctx.beginPath();
@@ -60,7 +76,7 @@ export class Minimap {
       ctx.fillStyle='#ffc176';
       ctx.fillRect(x-10,y-7,20,14);
       ctx.textAlign='center';
-      ctx.font='bold 19px sans-serif';
+      ctx.font='bold 21px sans-serif';
       ctx.lineWidth=5;
       ctx.strokeStyle='#192334';
       ctx.strokeText(site.label,x,y-11);
@@ -70,7 +86,12 @@ export class Minimap {
     this.bg = bg;
   }
 
-  draw(me, yaw, zone, markers = []) {
+  // Route des Drachen (Linie über die Karte), solange er fliegt
+  setDragon(route) {
+    this.dragonRoute = route;
+  }
+
+  draw(me, yaw, zone, markers = [], dragon = null) {
     const { ctx, canvas } = this;
     const W = canvas.width;
     const s = W / (ARENA_HALF * 2);
@@ -100,6 +121,37 @@ export class Minimap {
         ctx.stroke();
         ctx.setLineDash([]);
       }
+    }
+    const route = this.dragonRoute;
+    if (route && dragon) {
+      // Gestrichelte Flugroute und Drachensymbol
+      const ax = route.x0 + route.dx * (route.sStart - 50), az = route.z0 + route.dz * (route.sStart - 50);
+      const bx = route.x0 + route.dx * (route.sStart + 2000), bz = route.z0 + route.dz * (route.sStart + 2000);
+      ctx.save();
+      ctx.setLineDash([7, 5]);
+      ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(tx(ax), tx(az));
+      ctx.lineTo(tx(bx), tx(bz));
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.translate(tx(dragon.x), tx(dragon.z));
+      ctx.rotate(Math.atan2(route.dx, -route.dz));
+      ctx.fillStyle = '#9fd0ff';
+      ctx.strokeStyle = '#1d1530';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(0, -9);
+      ctx.lineTo(8, 2);
+      ctx.lineTo(2, 1);
+      ctx.lineTo(0, 7);
+      ctx.lineTo(-2, 1);
+      ctx.lineTo(-8, 2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
     }
     for (const m of markers) {
       ctx.fillStyle = m.color;

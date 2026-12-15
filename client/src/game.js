@@ -1,12 +1,15 @@
 // Spielansicht: Three.js-Szene, Client-Vorhersage mit Server-Abgleich, Interpolation, Kamera, Effekte.
 import * as THREE from 'three';
-import { createWorld, groundHeight, reachableLoot, stepPlayer, aimPivot, aimDirection, raycastWorld } from '../../shared/world.js';
+import { createWorld, groundHeight, reachableLoot, aimPivot, aimDirection, raycastWorld } from '../../shared/world.js';
 import { TICK_DT, FLAG, WATER_LEVEL, PICKUP_RANGE, KEY, MAX_PITCH } from '../../shared/constants.js';
-import { WEAPONS, WEAPON_IDS } from '../../shared/weapons.js';
+import { WEAPONS, WEAPON_IDS, addBloom, decayBloom, spreadFactor } from '../../shared/weapons.js';
+import { dragonAt, dragonYaw } from '../../shared/dragon.js';
+import { DragonModel } from './scene/dragon.js';
 import { buildWorldMesh, buildSky } from './scene/worldMesh.js';
 import { CharacterModel } from './scene/characters.js';
 import { Effects, createZoneMesh, createLootMesh, disposeObject } from './scene/effects.js';
 import { createRenderPipeline, setupLights, QUALITY } from './scene/pipeline.js';
+import { Predictor } from './prediction.js';
 
 const sunOffset = new THREE.Vector3(-60,48,-50);
 const lightRight = new THREE.Vector3(0,1,0).cross(sunOffset).normalize();
@@ -24,6 +27,11 @@ function lerpAngle(a, b, t) {
 }
 
 export class Game {
+  // Vorhergesagter Zustand der eigenen Figur (null vor dem ersten Snapshot)
+  get local() {
+    return this.prediction?.state ?? null;
+  }
+
   constructor({ canvas, input, net, hud, sfx, minimap }) {
     this.canvas = canvas;
     this.input = input;
@@ -177,10 +185,11 @@ export class Game {
 
   animateWorld(group) {
     this.sky.position.copy(this.camera.position);
+    const rangeScale = this.quality.viewRange ?? 1;
     for (const mesh of group.children) {
       if (mesh.userData.range) {
         const {center,radius} = mesh.boundingSphere;
-        mesh.visible = center.distanceToSquared(this.camera.position) < (mesh.userData.range+radius)**2;
+        mesh.visible = center.distanceToSquared(this.camera.position) < (mesh.userData.range*rangeScale+radius)**2;
       }
     }
     for (const mat of group.userData.animated) mat.uniforms.uTime.value = this.time;
@@ -219,9 +228,7 @@ export class Game {
 
     this.snapshots = [];
     this.timeOffset = null;
-    this.local = null;
-    this.smooth = new THREE.Vector3();
-    this.pending = [];
+    this.prediction = new Predictor(this.world);
     this.seq = 0;
     this.inputAcc = 0;
     this.me = null;
@@ -230,6 +237,8 @@ export class Game {
     this.spectateId = null;
     this.killerId = 0;
     this.localCd = 0;
+    this.localBloom = 0;
+    this.crossGap = -1;
     this.predictedAmmo = 0;
     this.activeSlot = 0;
     this.lastHp = 100;
@@ -238,7 +247,17 @@ export class Game {
     this.fovNow = 70;
     this.followDistance = 7.5;
     this.camDist = 7.5;
+    // Drachenflug zum Start (Route aus dem Server, Position aus der Partiezeit)
+    this.dragonRoute = data.dragon || null;
+    this.dragon = this.dragonRoute ? new DragonModel() : null;
+    if (this.dragon) {
+      this.dragon.root.visible = false;
+      this.scene.add(this.dragon.root);
+    }
+    this.dragonRoared = false;
+    this.wasSliding = false;
     this.minimap.setWorld(this.world);
+    this.minimap.setDragon(this.dragonRoute);
     this.active = true;
     this.input.enabled = true;
   }
@@ -255,6 +274,8 @@ export class Game {
     if (this.loot) for (const l of this.loot.values()) disposeObject(l.mesh);
     if (this.worldGroup) this.disposeWorldGroup(this.worldGroup);
     if (this.zoneMesh) this.zoneMesh.wall.removeFromParent();
+    if (this.dragon) this.dragon.dispose();
+    this.dragon = null;
     this.effects.clear();
     this.players = null;
     this.loot = null;
@@ -299,17 +320,24 @@ export class Game {
     this.zone = common.z;
     this.aliveCount = common.a;
 
+    // Der Server überträgt nur sichtbare Gegner; Status und Eliminierungen aller stehen in der Liste "r".
+    for (const p of this.players.values()) p.inView = map.has(p.id);
     for (const arr of common.p) {
       const p = this.players.get(arr[0]);
       if (!p) continue;
-      const wasAlive = p.alive;
-      p.alive = (arr[8] & FLAG.ALIVE) !== 0;
       p.hp = arr[6];
       p.armor = arr[7];
-      p.kills = arr[10];
+    }
+    const roster = common.r || common.p.map((arr) => [arr[0], (arr[8] & FLAG.ALIVE) ? 1 : 0, arr[10]]);
+    for (const [id, aliveFlag, kills] of roster) {
+      const p = this.players.get(id);
+      if (!p) continue;
+      const wasAlive = p.alive;
+      p.alive = aliveFlag === 1;
+      p.kills = kills;
       if (wasAlive && !p.alive) {
         p.deadAt = this.time;
-        if (p.seen) this.effects.burst(this.tmpV.copy(p.pos).setY(p.pos.y + 1.1));
+        if (p.seen && p.inView) this.effects.burst(this.tmpV.copy(p.pos).setY(p.pos.y + 1.1));
       }
     }
 
@@ -328,30 +356,11 @@ export class Game {
       const countAmmo = (m) => m.sl.reduce((a, s) => a + (s ? s[1] : 0), 0);
       if (me.hp > prevMe.hp || me.ar > prevMe.ar || countAmmo(me) > countAmmo(prevMe) || me.sl.filter(Boolean).length > prevMe.sl.filter(Boolean).length) this.sfx.pickup();
     }
-    if (!this.local) {
-      this.local = { x: me.x, y: me.y, z: me.z, vx: me.vx, vz: me.vz, vy: me.vy, onGround: !!me.g, gliding: !!me.gl };
-      this.input.yaw = Math.atan2(me.x, me.z);
-      this.input.pitch = -0.25;
-      return;
+    if (this.prediction.reconcile(me, this.myAlive)) {
+      // Erster Zustand: auf dem Drachen in Flugrichtung schauen, sonst zur Kartenmitte
+      this.input.yaw = me.rd && this.dragonRoute ? dragonYaw(this.dragonRoute) : Math.atan2(me.x, me.z);
+      this.input.pitch = me.rd ? -0.12 : -0.25;
     }
-    const L = this.local;
-    const bx = L.x;
-    const by = L.y;
-    const bz = L.z;
-    L.x = me.x;
-    L.y = me.y;
-    L.z = me.z;
-    L.vx = me.vx;
-    L.vz = me.vz;
-    L.vy = me.vy;
-    L.onGround = !!me.g;
-    L.gliding = !!me.gl;
-    this.pending = this.pending.filter((p) => p.s > me.s);
-    if (this.myAlive) for (const p of this.pending) stepPlayer(this.world, L, p.k, p.y, TICK_DT);
-    this.smooth.x += bx - L.x;
-    this.smooth.y += by - L.y;
-    this.smooth.z += bz - L.z;
-    if (this.smooth.length() > 5) this.smooth.set(0, 0, 0);
   }
 
   handleFx(f) {
@@ -362,7 +371,7 @@ export class Game {
         this.effects.impact(to, '#fff2b0', 3);
         this.effects.star(to, '#fff6c8', 0.5);
       }
-      if (f.s === this.myId || !p) return; // eigene Schüsse wurden bereits lokal dargestellt
+      if (f.s === this.myId || !p || !p.inView) return; // eigene Schüsse lokal dargestellt; unsichtbare Schützen ohne Leuchtspur
       const from = p.model.muzzleWorldPosition(new THREE.Vector3());
       const id = WEAPON_IDS[f.w];
       this.effects.tracer(from, to, id === 'sniper' ? '#c9a2ff' : '#fff1a8');
@@ -370,6 +379,14 @@ export class Game {
       p.model.recoil();
       const d = from.distanceTo(this.camera.position);
       this.sfx.shot(id, Math.max(0, 1 - d / 90) * 0.8);
+    } else if (f.k === 'j') {
+      // Absprung vom Drachen: Wolkenstoß und Geräusch für die eigene Figur
+      const p = this.players.get(f.s);
+      if (f.s === this.myId) {
+        this.sfx.whoosh();
+        this.trauma = Math.min(1, this.trauma + 0.25);
+      }
+      if (this.dragon && p) this.effects.impact(this.dragon.seatPosition(this.tmpV), '#ffffff', f.s === this.myId ? 10 : 3);
     } else if (f.k === 'm') {
       const p = this.players.get(f.s);
       if (p && f.s !== this.myId) {
@@ -379,7 +396,7 @@ export class Game {
       }
     } else if (f.k === 'h') {
       const v = this.players.get(f.v);
-      if (v) {
+      if (v && (v.inView || f.v === this.myId)) {
         v.model.flashHit();
         const hitPos = this.tmpV.copy(v.pos).add(new THREE.Vector3(0, f.hs ? 1.7 : 1.2, 0));
         this.effects.star(hitPos, f.hs ? '#ffe27a' : '#ffffff', f.hs ? 1.6 : 1.15);
@@ -446,15 +463,15 @@ export class Game {
     const inp = { s: ++this.seq, k: keys, y: yaw, p: Math.max(-MAX_PITCH, Math.min(MAX_PITCH, this.input.pitch)), w };
     this.net.sendInput(inp);
     if (this.local && this.myAlive && !this.ended) {
-      stepPlayer(this.world, this.local, keys, yaw, TICK_DT);
-      this.pending.push({ s: inp.s, k: keys, y: yaw });
-      if (this.pending.length > 120) this.pending.shift();
+      this.prediction.predict(inp.s, keys, yaw);
       this.predictFire(keys);
     }
   }
 
   predictFire(keys) {
     this.localCd = Math.max(0, this.localCd - TICK_DT);
+    const held = this.me?.sl[this.activeSlot];
+    if (this.localBloom) this.localBloom = held ? decayBloom(WEAPONS[WEAPON_IDS[held[0]]], this.localBloom, TICK_DT) : 0;
     if (!(keys & KEY.FIRE) || this.local.gliding || this.localCd > 0 || !this.me) return;
     const slot = this.me.sl[this.activeSlot];
     if (!slot) return;
@@ -474,6 +491,7 @@ export class Game {
     }
     this.predictedAmmo--;
     this.localCd = W.cooldown;
+    this.localBloom = addBloom(W, this.localBloom || 0);
     const piv = aimPivot(this.local, this.input.yaw);
     const dir = aimDirection(this.input.yaw, this.input.pitch);
     let t = raycastWorld(this.world, piv.x, piv.y, piv.z, dir.x, dir.y, dir.z, W.range);
@@ -507,13 +525,49 @@ export class Game {
       this.inputAcc -= TICK_DT;
       this.tickInput();
     }
-    this.smooth.multiplyScalar(Math.exp(-12 * dt));
+    this.prediction.decay(dt);
 
+    this.updateDragon(dt);
     this.updatePlayers(dt);
     this.updateCamera(dt);
     this.updateWorldFx(dt);
     this.updateHud();
     this.pipeline.render();
+  }
+
+  // Geschätzte aktuelle Partiezeit des Servers
+  serverNow() {
+    return performance.now() / 1000 + (this.timeOffset ?? 0);
+  }
+
+  get riding() {
+    return !!(this.myAlive && this.local && this.local.riding && this.dragon);
+  }
+
+  updateDragon(dt) {
+    const d = this.dragon;
+    if (!d) return;
+    if (this.timeOffset === null) return;
+    const route = this.dragonRoute;
+    const t = this.serverNow();
+    if (t > route.end) {
+      d.dispose();
+      this.dragon = null;
+      return;
+    }
+    const at = dragonAt(route, Math.max(0, t), this.tmpV);
+    d.root.visible = true;
+    d.root.position.set(at.x, at.y, at.z);
+    d.root.rotation.y = dragonYaw(route);
+    const downstroke = d.update(dt);
+    const dist = this.camera.position.distanceTo(d.root.position);
+    const volume = Math.max(0, 1 - dist / 260);
+    if (downstroke) this.sfx.flap(volume * 0.7);
+    if (!this.dragonRoared && t > 0.6) {
+      this.dragonRoared = true;
+      d.roar();
+      this.sfx.roar(volume);
+    }
   }
 
   interpolated(id, renderT) {
@@ -554,13 +608,23 @@ export class Game {
       let gliding;
       let grounded;
       let sprint;
+      let crouch = false;
+      let slide = false;
+      let riding = false;
       if (p.id === this.myId && this.local && this.myAlive) {
-        p.pos.set(this.local.x + this.smooth.x, this.local.y + this.smooth.y, this.local.z + this.smooth.z);
-        p.yaw = this.input.yaw;
+        riding = this.riding;
+        if (riding) {
+          // Auf dem Sattel sitzen (der Drache fliegt nach der geschätzten Serverzeit)
+          this.dragon.seatPosition(p.pos);
+          p.prev.copy(p.pos);
+        } else this.prediction.displayPosition(p.pos);
+        p.yaw = riding ? dragonYaw(this.dragonRoute) : this.input.yaw;
         p.pitch = this.input.pitch;
-        gliding = this.local.gliding;
+        gliding = this.local.gliding && !riding;
         grounded = this.local.onGround;
         sprint = !!this.local.sprinting;
+        crouch = !!this.local.crouching;
+        slide = !!this.local.sliding;
         const slot = this.me?.sl[this.activeSlot];
         p.weapon = slot ? slot[0] : 0;
         p.seen = true;
@@ -574,6 +638,12 @@ export class Game {
           p.prev.set(s.x, s.y, s.z);
           p.seen = true;
         }
+        if (s.flags & FLAG.RIDING) {
+          // Noch auf dem Drachen: Figur nicht zeigen (sie sitzt im Sattel)
+          m.root.visible = false;
+          p.seen = false;
+          continue;
+        }
         p.pos.set(s.x, s.y, s.z);
         p.yaw = s.yaw;
         p.pitch = s.pitch;
@@ -581,6 +651,8 @@ export class Game {
         gliding = (s.flags & FLAG.GLIDING) !== 0;
         grounded = (s.flags & FLAG.GROUND) !== 0;
         sprint = (s.flags & FLAG.SPRINT) !== 0;
+        crouch = (s.flags & FLAG.CROUCH) !== 0;
+        slide = (s.flags & FLAG.SLIDE) !== 0;
       }
       // Geschwindigkeit und Bewegungsrichtung relativ zur Blickrichtung (für Lauf-, Rückwärts- und Seitwärtsschritte)
       const inv = 1 / Math.max(dt, 1e-3);
@@ -618,6 +690,19 @@ export class Game {
             this.sfx.land();
           }
         }
+        // Slide: Staubfahne hinter der Figur, Geräusch beim Start
+        if (slide && grounded) {
+          if (!p.wasSliding && p.id === this.myId) {
+            this.sfx.slide();
+            this.trauma = Math.min(1, this.trauma + 0.12);
+          }
+          p.slideDust = (p.slideDust ?? 0) - dt;
+          if (p.slideDust <= 0 && !wet && this.camera.position.distanceToSquared(p.pos) < 60 ** 2) {
+            p.slideDust = 0.06;
+            this.effects.dust(p.pos, 2, '#efe3c8', 0.7);
+          }
+        }
+        p.wasSliding = slide;
         if (grounded && !wet && sprint && p.speed > 7) {
           p.dustT -= dt;
           if (p.dustT <= 0) {
@@ -634,14 +719,17 @@ export class Game {
       if (grounded && Math.hypot(p.pos.x,p.pos.z)<13.5) m.root.position.y+=0.05;
       m.root.rotation.y = p.yaw;
       const gap = p.pos.y - groundHeight(this.world, p.pos.x, p.pos.z, p.pos.y);
-      m.shadow.visible = p.alive && gap < 4 && gap > -0.15;
+      m.shadow.visible = p.alive && !riding && gap < 4 && gap > -0.15;
       m.shadow.position.y = 0.028 - gap;
       m.shadow.material.opacity = 0.54 * (1 - THREE.MathUtils.clamp(gap / 4, 0, 1));
       m.setWeapon(p.weapon);
       // Eigene Figur bei sehr naher Kamera ausblenden (z. B. an Wänden)
       if (p.id === this.myId) m.root.visible = m.root.visible && this.camDist > 1.0;
-      const distant = p.id !== this.myId && p.pos.distanceToSquared(this.camera.position) > 55 ** 2;
-      m.update(dt, { distant, heightAt:this.world.heightAt, speed: p.speed, moveF: p.moveF, moveR: p.moveR, vy: p.vy, grounded, gliding, alive: p.alive, pitch: p.pitch, sprint });
+      const camD2 = p.pos.distanceToSquared(this.camera.position);
+      const distant = p.id !== this.myId && camD2 > 55 ** 2;
+      const [lodNear, lodFar] = this.quality.lod || [22, 60];
+      m.setLod(camD2 > lodFar ** 2 ? 2 : camD2 > lodNear ** 2 ? 1 : 0);
+      m.update(dt, { distant, heightAt:this.world.heightAt, speed: riding ? 0 : p.speed, moveF: p.moveF, moveR: p.moveR, vy: riding ? 0 : p.vy, grounded: grounded || riding, gliding, alive: p.alive, pitch: p.pitch, sprint, crouch, slide, riding });
       if (m.nameTag) {
         const d = p.pos.distanceTo(this.camera.position);
         m.nameTag.visible = p.alive && d < 45;
@@ -652,12 +740,14 @@ export class Game {
   updateCamera(dt) {
     let target = null;
     let gliding = false;
+    let riding = false;
     if (this.myAlive) {
       const me = this.players.get(this.myId);
       if (me && this.local) {
         target = me.pos;
         gliding = this.local.gliding;
       }
+      riding = this.riding;
     } else {
       const s = this.players.get(this.spectateId);
       if (s && s.alive) target = s.pos;
@@ -674,10 +764,10 @@ export class Game {
     }
     const yaw = this.input.yaw;
     const pitch = this.input.pitch;
-    const piv = aimPivot(target, yaw);
+    const piv = aimPivot(riding ? { x: target.x, y: target.y + 0.6, z: target.z } : this.myAlive && this.local ? { ...this.local, x: target.x, y: target.y, z: target.z } : target, yaw);
     const dir = aimDirection(yaw, pitch);
-    // Sanft vom Gleitflug zur Schulter wechseln. Kollisionen sofort berücksichtigen.
-    const desired = gliding ? 7.5 : this.myAlive ? CAM_DIST : 6;
+    // Sanft vom Drachen zum Gleitflug und zur Schulter wechseln. Kollisionen sofort berücksichtigen.
+    const desired = riding ? 17 : gliding ? 7.5 : this.myAlive ? CAM_DIST : 6;
     this.followDistance = THREE.MathUtils.damp(this.followDistance, desired, 6, dt);
     let dist = this.followDistance;
     const t = raycastWorld(this.world, piv.x, piv.y, piv.z, -dir.x, -dir.y, -dir.z, dist + 0.3);
@@ -697,7 +787,8 @@ export class Game {
       this.trauma = Math.max(0, this.trauma - dt * 2.2);
     }
     const speed = this.myAlive && this.local ? Math.hypot(this.local.vx,this.local.vz) : 0;
-    const fovTarget = 70 + (gliding ? 9 : 6*THREE.MathUtils.smoothstep(speed,6,9.5));
+    const sliding = this.myAlive && !!this.local?.sliding;
+    const fovTarget = 70 + (riding ? 6 : gliding ? 9 : sliding ? 10 : 6*THREE.MathUtils.smoothstep(speed,6,9.5));
     this.fovNow += (fovTarget - this.fovNow) * Math.min(1, dt * 5);
     if (Math.abs(this.camera.fov - this.fovNow) > 0.05) {
       this.camera.fov = this.fovNow;
@@ -727,13 +818,23 @@ export class Game {
     }
     for (const l of this.loot.values()) {
       const distance = l.mesh.position.distanceToSquared(this.camera.position);
-      l.mesh.visible = distance < 145 ** 2;
+      const [lootFar, lootNear] = this.quality.lootRange || [145, 55];
+      l.mesh.visible = distance < lootFar ** 2;
       if (!l.mesh.visible) continue;
       const u = l.mesh.userData;
-      u.holder.visible = distance < 55 ** 2;
+      u.holder.visible = distance < lootNear ** 2;
       u.holder.rotation.y += dt * 1.6;
       u.holder.position.y = 0.7 + Math.sin(this.time * 2.2 + u.phase) * 0.12;
     }
+  }
+
+  // Hinweis unten in der Mitte: auf dem Drachen Absprung-Countdown, sonst Gleitsteuerung
+  glideTip() {
+    if (!this.riding) return '<kbd>WASD</kbd> Gleiten · <kbd>Shift</kbd> Schneller sinken';
+    const t = this.serverNow();
+    const r = this.dragonRoute;
+    if (t < r.open) return `Der Wolkendrache fliegt über das Tal · Absprung in ${Math.ceil(r.open - t)} s`;
+    return `<kbd>Leertaste</kbd> Abspringen · <kbd>Maus</kbd> Umsehen · automatisch in ${Math.max(0, Math.ceil(r.forced - t))} s`;
   }
 
   updateHud() {
@@ -747,7 +848,16 @@ export class Game {
       this.lastHp = me.hp;
       hud.setNavigation(this.zone, this.myAlive ? this.local : null, this.input.yaw, !!me.out);
     }
-    hud.setSpeedLines(this.myAlive && !!this.local && (this.local.sprinting || this.local.gliding));
+    // Fadenkreuz zeigt die aktuelle Streuung (Grundstreuung + Dauerfeuer)
+    const held = me?.sl[this.activeSlot];
+    const W = held ? WEAPONS[WEAPON_IDS[held[0]]] : null;
+    const spread = W && W.type === 'gun' ? W.spread * (this.local ? spreadFactor(this.local) : 1) + (this.localBloom || 0) : 0;
+    const gap = Math.round(7 + spread * 260);
+    if (gap !== this.crossGap) {
+      this.crossGap = gap;
+      document.getElementById('crosshair')?.style.setProperty('--gap', `${gap}px`);
+    }
+    hud.setSpeedLines(this.myAlive && !!this.local && (this.local.sprinting || this.local.gliding || this.local.sliding));
     hud.setZone(this.zone);
     hud.setAlive(this.aliveCount, this.total, selfP ? selfP.kills : 0);
 
@@ -776,6 +886,7 @@ export class Game {
       }
     }
     hud.setGliding(!!(this.myAlive && this.local?.gliding));
+    hud.setGlideTip(this.glideTip());
     hud.setPrompt(prompt);
 
     if (!this.myAlive && !this.ended) {
@@ -789,6 +900,7 @@ export class Game {
       hud.renderScoreboard([...this.players.values()].map((p) => ({ id: p.id, name: p.name, bot: p.bot, alive: p.alive, kills: p.kills })), this.myId);
     }
 
-    this.minimap.draw(selfP && this.myAlive ? { x: selfP.pos.x, z: selfP.pos.z } : null, this.input.yaw, this.zone);
+    const dragonPos = this.dragon && this.dragon.root.visible ? this.dragon.root.position : null;
+    this.minimap.draw(selfP && this.myAlive ? { x: selfP.pos.x, z: selfP.pos.z } : null, this.input.yaw, this.zone, [], dragonPos);
   }
 }

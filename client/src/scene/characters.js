@@ -2,7 +2,7 @@
 // Haare aus einzelnen, spitz zulaufenden Strähnen, Kleidung mit Kragen/Mantel/Kapuze und Accessoires.
 // Alle Figuren sind Erwachsene in alltagstauglicher, nicht sexualisierter Kleidung.
 import { drape } from './silk.js';
-import { followSlope } from './stance.js';
+import { followSlope, footPose } from './stance.js';
 import { uniform, sleeves, cargo, headwear, makeHand } from './wardrobe.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -1012,6 +1012,38 @@ export class CharacterModel {
    * @param {{speed:number, moveF?:number, moveR?:number, vy?:number, grounded:boolean, gliding:boolean,
    *          alive:boolean, pitch:number, sprint:boolean, lobby?:boolean, heightAt?:Function}} s
    */
+  // Detailstufen nach Entfernung: kleine Teile und feine Umrisse, die auf dem Bildschirm
+  // kleiner als ein paar Pixel wären, wandern auf Ebene 1 (wird von Kamera und Schatten nicht
+  // gezeichnet). Das spart auf Distanz rund die Hälfte der Draw-Calls je Figur.
+  // Ebene statt visible, damit die Animation Sichtbarkeiten weiter frei setzen kann.
+  buildLod() {
+    this.lodParts = [];
+    const s = new THREE.Vector3();
+    this.root.updateMatrixWorld(true);
+    const rootScale = Math.max(this.root.scale.x, 1e-6);
+    this.root.traverse((o) => {
+      if (!o.isMesh || o === this.shadow || o.userData.isOutline || !o.geometry) return;
+      if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere();
+      o.getWorldScale(s);
+      const r = (o.geometry.boundingSphere.radius * Math.max(s.x, s.y, s.z)) / rootScale;
+      const outline = o.children.find((c) => c.userData.isOutline) || null;
+      this.lodParts.push({ o, outline, r });
+    });
+  }
+
+  // level 0 = alles, 1 = mittlere Entfernung, 2 = weit entfernt
+  setLod(level) {
+    if (level === this.lod) return;
+    if (!this.lodParts) this.buildLod();
+    this.lod = level;
+    for (const { o, outline, r } of this.lodParts) {
+      const hide = level === 2 ? r < 0.12 : level === 1 ? r < 0.05 : false;
+      const hideLine = hide || level === 2 || (level === 1 && r < 0.15);
+      o.layers.set(hide ? 1 : 0);
+      if (outline) outline.layers.set(hideLine ? 1 : 0);
+    }
+  }
+
   update(dt, s) {
     const L = this.legs;
     // Die Bodenanpassung ist nur für das aktuelle Bild bestimmt und
@@ -1071,6 +1103,13 @@ export class CharacterModel {
     const vy = s.vy || 0;
     const pitch = s.pitch || 0;
     const grounded = s.grounded && !s.gliding;
+    // Haltungen: geduckt, Slide (Rutschen) und Sitzen auf dem Drachen, weich überblendet
+    const riding = !!s.riding;
+    const sliding = !!s.slide && grounded && !riding;
+    const crouching = !!s.crouch && !sliding && !riding;
+    this.crouchK = THREE.MathUtils.damp(this.crouchK ?? 0, crouching ? 1 : 0, 12, dt);
+    this.slideK = THREE.MathUtils.damp(this.slideK ?? 0, sliding ? 1 : 0, 16, dt);
+    this.rideK = riding ? 1 : 0;
     this.gait = THREE.MathUtils.damp(this.gait, grounded ? Math.min(1, speed/5) : 0, 14, dt);
     const amp = grounded ? this.gait : 0;
     const fast = grounded ? clamp01((speed - 6.4) / 2.6) : 0;
@@ -1155,6 +1194,40 @@ export class CharacterModel {
       hipLz -= (1 - amp) * 0.075;
       hipRz += (1 - amp) * 0.045;
     }
+    // Geduckt: Hüfte tiefer, Füße bleiben am Boden (Beinkette neu lösen), kürzere Schritte
+    const crouchDrop = 0.36 * this.crouchK;
+    if (this.crouchK > 0.01) {
+      const solve = (h, k) => {
+        const fwd = 0.47 * Math.sin(h) + 0.415 * Math.sin(h + k);
+        const down = 0.47 * Math.cos(h) + 0.415 * Math.cos(h + k);
+        return footPose(fwd * 0.75 + 0.08, down - crouchDrop);
+      };
+      const l = solve(hipLx, kneeL);
+      const r = solve(hipRx, kneeR);
+      hipLx = lerp(hipLx, l.hip, this.crouchK);
+      kneeL = lerp(kneeL, l.knee, this.crouchK);
+      hipRx = lerp(hipRx, r.hip, this.crouchK);
+      kneeR = lerp(kneeR, r.knee, this.crouchK);
+    }
+    // Slide: vorderes Bein gestreckt, hinteres untergeschlagen
+    const slideDrop = 0.6 * this.slideK;
+    if (this.slideK > 0.01) {
+      const front = footPose(0.74, 0.97 - 0.6 - 0.06);
+      const back = footPose(-0.06, 0.97 - 0.6 - 0.2);
+      hipLx = lerp(hipLx, front.hip, this.slideK);
+      kneeL = lerp(kneeL, front.knee, this.slideK);
+      hipRx = lerp(hipRx, back.hip, this.slideK);
+      kneeR = lerp(kneeR, back.knee, this.slideK);
+      hipLz = lerp(hipLz, -0.08, this.slideK);
+      hipRz = lerp(hipRz, 0.32, this.slideK);
+    }
+    // Im Sattel: Beine seitlich um den Drachenrücken
+    if (this.rideK) {
+      hipLx = hipRx = 1.25;
+      kneeL = kneeR = -1.35;
+      hipLz = -0.5;
+      hipRz = 0.5;
+    }
     if (land > 0) {
       hipLx += 0.5 * land;
       hipRx += 0.42 * land;
@@ -1189,12 +1262,13 @@ export class CharacterModel {
     const bob = grounded ? -(0.048 + Math.cos(this.phase * 2)*0.033)*amp : 0;
     // Seitliche Gewichtsverlagerung auf das Standbein und ruhiger Leerlauf.
     this.body.position.x = cs*0.032*amp + Math.sin(this.idleT*1.35)*0.009*(1-amp);
-    this.body.position.y = bob - 0.15 * land + (flinch > 0 ? Math.sin(this.hitT * 70) * 0.012 : 0);
+    this.body.position.y = bob * (1 - this.crouchK * 0.5) * (1 - this.slideK) - 0.15 * land - crouchDrop - slideDrop - 0.82 * this.rideK
+      + (flinch > 0 ? Math.sin(this.hitT * 70) * 0.012 : 0);
     const roll = grounded ? this.turn * amp * 0.19 - mr * 0.14 * amp + sn * 0.03 * amp : s.gliding ? this.glider.rotation.z * 0.45 : 0;
     this.body.rotation.z = lerp(this.body.rotation.z, roll, dt * 8);
     this.body.rotation.x = lerp(this.body.rotation.x, s.gliding ? -0.16 - Math.min(0.2, speed * 0.015) : 0, dt * 5);
 
-    if (grounded && s.heightAt) followSlope(this,s.heightAt,cs,amp,land);
+    if (grounded && s.heightAt && !riding && this.slideK < 0.5) followSlope(this,s.heightAt,cs,amp,land);
 
     let recoil = 0;
     if (this.recoilT > 0) {
@@ -1216,7 +1290,9 @@ export class CharacterModel {
     const lean = grounded ? (0.09 * amp + (ninja ? 0.36 : 0.22 * fast)) * (mf >= -0.2 ? 1 : -0.5) : !s.gliding && vy < -2 ? 0.1 : 0;
     const swingEase = swing >= 0 ? swing * swing * (3 - 2 * swing) : 0;
     const twist = swing >= 0 ? this.swingDir * (0.55 - swingEase * 1.1) : sn * 0.15 * amp * (mf >= 0 ? 1 : -1);
-    this.torso.rotation.x = lerp(this.torso.rotation.x, -lean - 0.19 * impulse - 0.28 * land + 0.2 * flinch + 0.045 * recoil - (swing >= 0 ? 0.18 : 0), dt * 10);
+    // geduckt leicht nach vorn, im Slide zurückgelehnt
+    const posture = -0.24 * this.crouchK + 0.42 * this.slideK + 0.05 * this.rideK;
+    this.torso.rotation.x = lerp(this.torso.rotation.x, -lean * (1 - this.slideK) - 0.19 * impulse - 0.28 * land + 0.2 * flinch + 0.045 * recoil - (swing >= 0 ? 0.18 : 0) + posture, dt * 10);
     this.torso.rotation.y = lerp(this.torso.rotation.y, twist + this.flinchDir * 0.22 * flinch, dt * 14);
     this.torso.rotation.z = lerp(this.torso.rotation.z, grounded ? -mr * 0.07 * amp : 0, dt * 8);
     this.torso.position.y = 0.99 + Math.sin(this.idleT * 1.9) * 0.005 * (1 - amp);
@@ -1272,6 +1348,18 @@ export class CharacterModel {
       shR = { x: Math.PI - 0.15, z: 0.35 };
       elL = 0.1;
       elR = 0.1;
+    } else if (riding) {
+      // Zügel halten, Hände vor dem Körper
+      shL = { x: 0.85 + Math.sin(this.idleT * 1.7) * 0.04, z: 0.25 };
+      shR = { x: 0.85 + Math.sin(this.idleT * 1.7 + 0.5) * 0.04, z: -0.25 };
+      elL = 1.0;
+      elR = 1.0;
+    } else if (sliding && !armed) {
+      // Slide ohne Waffe: eine Hand stützt sich hinten am Boden ab, die andere balanciert
+      shL = { x: -0.75, z: -0.55 };
+      shR = { x: 0.9, z: 0.5 };
+      elL = 0.15;
+      elR = 0.6;
     } else if (swing >= 0) {
       // Nahkampf: weit ausholen, quer durchziehen (wechselt die Richtung)
       const d = this.swingDir;
@@ -1342,7 +1430,7 @@ export class CharacterModel {
     A[1].shoulder.rotation.z = lerp(A[1].shoulder.rotation.z, shR.z, dt * 20);
     A[0].elbow.rotation.x = lerp(A[0].elbow.rotation.x, elL, dt * 14);
     A[1].elbow.rotation.x = lerp(A[1].elbow.rotation.x, elR, dt * 16);
-    this.weaponMount.visible = !s.gliding;
+    this.weaponMount.visible = !s.gliding && !riding;
     if (s.gliding) this.glider.userData.attach(A);
   }
 

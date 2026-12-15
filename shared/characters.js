@@ -67,4 +67,6 @@ export function getCharacter(id) {
 export const BOT_NAMES = [
   'Haruto', 'Mei', 'Sora', 'Riku', 'Nana', 'Kenji', 'Yui', 'Toma', 'Rin', 'Asahi',
   'Hana', 'Kaede', 'Shin', 'Mio', 'Daichi', 'Emi', 'Jun', 'Saki', 'Ryo', 'Kana',
+  'Itsuki', 'Aoi', 'Hinata', 'Sena', 'Takumi', 'Noa', 'Sota', 'Yuzu', 'Kohaku', 'Akira',
+  'Tsubasa', 'Mana',
 ];

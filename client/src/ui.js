@@ -120,6 +120,12 @@ export class Hud {
     this.root.classList.toggle('gliding', active);
   }
 
+  setGlideTip(html) {
+    if (this.cache.glideTip === html) return;
+    this.cache.glideTip = html;
+    $('glide-tip').innerHTML = html;
+  }
+
   setPrompt(text) {
     const el = $('prompt');
     el.classList.toggle('hidden', !text);
@@ -194,9 +200,14 @@ export class Hud {
 
   renderScoreboard(rows, myId) {
     rows.sort((a, b) => (b.alive - a.alive) || b.kills - a.kills);
-    const html = `<h2>Teilnehmer</h2><table><thead><tr><th>Name</th><th>Status</th><th>Elim.</th></tr></thead><tbody>${rows
-      .map((r) => `<tr class="${r.alive ? '' : 'dead'} ${r.id === myId ? 'me' : ''}"><td>${escapeHtml(r.name)}${r.bot ? ' <span class="muted">(KI)</span>' : ''}</td><td>${r.alive ? 'im Spiel' : 'ausgeschieden'}</td><td>${r.kills}</td></tr>`)
+    // Ab 15 Teilnehmenden zwei Spalten nebeneinander, damit bis zu 32 Zeilen ohne Scrollen passen
+    const columns = rows.length > 14 ? [rows.slice(0, Math.ceil(rows.length / 2)), rows.slice(Math.ceil(rows.length / 2))] : [rows];
+    const table = (list) => `<table><thead><tr><th>Name</th><th>Status</th><th>Elim.</th></tr></thead><tbody>${list
+      .map((r) => `<tr class="${r.alive ? '' : 'dead'} ${r.id === myId ? 'me' : ''}"><td>${escapeHtml(r.name)}${r.bot ? ' <span class="muted">(KI)</span>' : ''}</td><td>${r.alive ? 'im Spiel' : 'raus'}</td><td>${r.kills}</td></tr>`)
       .join('')}</tbody></table>`;
+    const alive = rows.filter((r) => r.alive).length;
+    const html = `<h2>Teilnehmer <span class="muted">${alive} von ${rows.length} im Spiel</span></h2><div class="score-cols">${columns.map(table).join('')}</div>`;
+    $('scoreboard').classList.toggle('wide', columns.length > 1);
     this.set('scoreboard', html);
   }
 

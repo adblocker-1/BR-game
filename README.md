@@ -1,7 +1,7 @@
 # Kumo Royale – Anime-Battle-Royale für den Browser
 
 Ein originales, anime-inspiriertes 3D-Battle-Royale (Third Person) für Desktop-Browser mit Einzel- und Mehrspieler-Modus.
-Bis zu 12 Teilnehmer pro Partie. Fehlende menschliche Spieler werden durch KI-Gegner ersetzt.
+Standardmäßig 24 Teilnehmer pro Partie (einstellbar bis 32). Fehlende menschliche Spieler werden durch KI-Gegner ersetzt.
 Modelle, Animationen, Effekte und Sounds entstehen prozedural im Code. Die gemalten Texturen (Himmel, Berge, Boden, Gebäude, Laub, Gesichter) wurden einmalig mit ElevenLabs erzeugt und liegen als feste Dateien im Projekt. Zur Laufzeit braucht das Spiel keinen externen Dienst, keine Zugangsdaten und keine Downloads.
 
 - **Backend:** Node.js 22 LTS, Express 5, Socket.IO 4, SQLite (`better-sqlite3`)
@@ -29,14 +29,14 @@ Interpolation anderer Spieler               • Matchmaking/Lobbys (RoomManager)
 
 - **Server-Autorität:** Der Client sendet nur Tastenzustände, Blickrichtung und gewünschten Waffenslot. Positionen, Treffer, Schaden, Munition, Beute, Zone, Ausscheiden und Sieg berechnet ausschließlich der Server. Behauptungen des Clients über Treffer oder Siege gibt es im Protokoll gar nicht.
 - **Gemeinsamer Code (`shared/`):** Arena-Generator (deterministisch per Seed), Bewegung, Kollision und Strahltests werden von Server *und* Client verwendet. Der Client sagt so seine eigene Bewegung exakt vorher und gleicht sie mit dem Server ab (Client-Side Prediction + Reconciliation).
-- **Einzelspieler** ist ein privater Raum auf demselben Server: 1 Mensch + 11 KI. Er funktioniert ohne andere Browser.
+- **Einzelspieler** ist ein privater Raum auf demselben Server: 1 Mensch + 23 KI. Er funktioniert ohne andere Browser.
 - **Mehrspieler:** automatisches öffentliches Matchmaking oder private Räume über einen frei wählbaren **Raumcode**. Nach Ablauf der Lobby-Wartezeit (Standard 30 s) oder per „Jetzt starten“ (nur Host) füllen KI-Gegner die freien Plätze auf.
 
 ### Funktionen
 
 - **Anime-Grafik:** Cel-Shading mit abgestuften Schatten, warmem Sonnenlicht, blauer Luftperspektive und weichen Kontaktschatten, Randlicht, Tuschekonturen und Kantenglättung (SMAA auf Hoch); Modellierte Gesichtsprofile mit gemalten Augen, animierten Lidern und geschwungenen Haarsträhnen; gemaltes Himmels- und Bergpanorama; gemalte Texturen für Wiese, Pflaster, Hauswände, Ziegeldächer, Kisten und Felsen; Gras im Wind, Teiche, Bloom, Treffersterne und Geschwindigkeitslinien; 3D-Charakterstudio und kontrastreiches HUD
-- **Karte und Gebäude.** Die Arena misst 600 × 600 Meter. Die Minikarte markiert die Wolkenakademie im Norden, das Talarchiv im Südwesten und das Sonnenatelier im Südosten. Alle drei haben vier Räume, einen Kreuzgang, vier Zugänge, Mobiliar und Beute. Die Glasflächen sind undurchsichtig. Die normalen Dorfhäuser bleiben geschlossen.
-- **Rundenlänge.** Sieben Zonenphasen dauern zusammen 8 Minuten 45 Sekunden. Sobald nur noch eine Figur lebt, endet die Runde. Die eigene Spielzeit kann also deutlich kürzer ausfallen. Mit `node scripts/round-times.js` lassen sich zwölf Partien mit identischen Startwerten (Seeds 1 bis 12), einem passiven Spieler und elf Bots vergleichen.
+- **Karte und Gebäude.** Die Arena misst 900 × 900 Meter. Die Minikarte markiert sieben große Gebäude: Wolkenakademie, Talarchiv und Sonnenatelier in der Mitte, dazu Kranichspeicher, Teehaus der Winde, Mondbibliothek und Halle der Wächter in den vier Ecken. Alle haben vier Räume, einen Kreuzgang, vier Zugänge, Mobiliar und Beute. Rund 34 Dörfer mit Brunnen liegen auf vier quadratischen Ringen bis in die Kartenecken. Im hügeligen Außenbereich stehen 12 Wachtürme, deren Plattform man im Gleitflug ansteuern kann, außerdem 28 Wegschreine und 48 Heukarren als Deckung. Die Glasflächen sind undurchsichtig. Die normalen Dorfhäuser bleiben geschlossen.
+- **Rundenlänge.** Sieben Zonenphasen dauern zusammen 9 Minuten 47 Sekunden. Sobald nur noch eine Figur lebt, endet die Runde. Die eigene Spielzeit kann also deutlich kürzer ausfallen. Mit `node scripts/round-times.js` lassen sich zwölf Partien mit identischen Startwerten (Seeds 1 bis 12), einem passiven Spieler und 23 Bots vergleichen.
 - **Bergtal:** Ein Wegenetz verbindet die Häuser mit dem zentralen Tor. Der Boden nutzt dieselbe Karte für Wegkanten, Schatten und Grasbewuchs. Baumkronen und Wildblumen entstehen aus prozeduralen Blattgruppen. Die beiden Pagoden außerhalb des Spielfelds dienen der Orientierung. Kirschhaine, bewegte Stoffbanner, Schilf und Seerosen gliedern die Landschaft.
 - **Licht und Wasser.** Auf „Hoch“ berechnet das Spiel Kontaktschatten aus dem Tiefenbild. In Ufernähe rendert eine zweite Kamera die Spiegelung mit 512 × 288 Pixeln. Das erhöht die GPU-Last. In der Ferne, im Gleitflug und auf „Mittel“ oder „Niedrig“ wird eine Himmelsreflexion berechnet. Auf „Niedrig“ entfallen zusätzlich Wildblumen, Grashalme, Schilf, dynamische Schlagschatten und Bloom.
 - **Bewegung.** Die Figuren beschleunigen und bremsen, behalten beim Sprung Schwung und können in der Luft begrenzt lenken. Die Knie federn je nach Fallgeschwindigkeit ab. Auf dem Gelände passen sich die Füße der Hangneigung an. Im seichten Wasser hinterlassen Schritte Wellenringe.
@@ -46,9 +46,20 @@ Interpolation anderer Spieler               • Matchmaking/Lobbys (RoomManager)
 - **Startmenü.** Ein leerer Name ergibt automatisch einen Namen wie `Spieler1234`. Für private Mehrspielerpartien zuerst den Raumcode eintragen. Unter „Einstellungen“ findest du die Mausgeschwindigkeit, die Grafikstufe und die Steuerung. Die Rangliste öffnet sich über das Pokalsymbol.
 - Lobby mit Spielerliste, Countdown und Hinweis, wenn keine anderen Menschen verbunden sind (auch im HUD während der Partie)
 - **Orientierung:** Der gelbe Pfeil dreht sich relativ zur Kamera. Er zeigt zum nächsten weißen Ring und gibt die Entfernung bis zum Rand in Metern an. Außerhalb des aktuellen Rings hat der Rückweg in die sichere Zone Vorrang. Nach dem Schließen des letzten Rings gibt es keinen sicheren Ort mehr.
-- **Absprung:** Alle starten gleitend über der Arena (WASD steuern, Shift = schneller sinken). Gleitende sind geschützt.
+- **Drachenflug und Absprung:** Alle starten auf dem Rücken eines Wolkendrachen, der auf einer zufälligen Route in 92 m Höhe über die Karte fliegt (gestrichelte Linie auf der Minikarte). Sobald er das Spielfeld erreicht (nach gut 3 Sekunden), lässt sich mit der Leertaste abspringen; wer bis 25 m vor dem gegenüberliegenden Kartenrand sitzen bleibt, wird automatisch abgeworfen. Das HUD zeigt den Countdown. Danach gleitet man (WASD steuern, Shift = schneller sinken). Gleitende sind geschützt.
+- **Ducken und Sliden:** `C` hält die Figur geduckt (langsamer, kleinere Trefferfläche, ruhigeres Zielen). Ducken im Sprint löst einen Slide aus: kurzer Schub, Hangabtrieb, begrenztes Lenken; Springen aus dem Slide behält den Schwung. Unter niedrigen Decken bleibt die Figur automatisch geduckt.
 - Third-Person-Kamera mit Pointer Lock, gut sichtbarer Aktivierungshinweis, Kamerakollision mit Wänden
 - Waffen: Energieklinge (Nahkampf, immer dabei), Pistole, MP, Schrotflinte, Sturmgewehr, Präzisionsgewehr (Seltenheitsfarben, Kopftreffer-Bonus); Munition, Medikits, Schilde
+- Waffenrollen (jede Waffe ist in ihrem Bereich die beste; Schaden fällt mit der Entfernung ab, Dauerfeuer vergrößert die Streuung, das Fadenkreuz zeigt sie an):
+
+  | Waffe | Stärkster Bereich | Besonderheit |
+  |---|---|---|
+  | Energieklinge | Nahkampf | Die Hälfte des Schadens geht am Schild vorbei |
+  | Kirschpistole | 25–90 m | Sehr präzise, hoher Kopftreffer-Bonus (×1,75) |
+  | Wirbel-MP | 0–18 m | Höchste Feuerrate, Schaden fällt ab 12 m deutlich ab |
+  | Taifun-Schrotflinte | 0–8 m | 8 Schrotkugeln: aus nächster Nähe fast ein Treffer zum Ausschalten |
+  | Himmelsgewehr | 15–70 m | Streuung wächst bei Dauerfeuer – in Feuerstößen schießen |
+  | Mondlicht-Präzisionsgewehr | ab 60 m | Keine Streuung, Kopftreffer ×2 |
 - Schrumpfende Zone in 7 Phasen mit steigendem Schaden außerhalb; danach verschwindet sie ganz
 - HUD: Lebenspunkte/Schild, Waffenslots/Munition, verbleibende Teilnehmer, Eliminierungen, Zonenstatus und Timer, Minikarte mit aktueller und nächster Zone, Killfeed, Treffermarker, Schadenszahlen, Meldungen für Treffer/Ausscheiden/Sieg, Tab-Übersicht
 - Zuschauermodus nach dem Ausscheiden, Ergebnisbildschirm mit Platzierungen
@@ -63,7 +74,7 @@ Interpolation anderer Spieler               • Matchmaking/Lobbys (RoomManager)
 - **Keine Konten:** Statistiken werden dem *Namen* zugeordnet. Jeder kann jeden Namen benutzen.
 - Die flachen Teiche bremsen am Boden leicht. Schwimmen und eine vollständige Flüssigkeitssimulation sind nicht vorgesehen. Die Fenster der öffentlichen Gebäude zeigen eine gezeichnete Spiegelung.
 - Hitscan-Waffen ohne Nachladen (Munition ist ein Vorrat). Spieler kollidieren nicht miteinander. Hindernisse sind achsenparallele Quader oder Zylinder. Die KI verwendet lokale Ausweichbewegungen und kann an verwinkelten Innenwänden hängen bleiben.
-- Ein Serverprozess hält alle Räume im Speicher (keine horizontale Skalierung). Für die Prototyp-Größenordnung von höchstens 12 Teilnehmern und einigen Dutzend Räumen reicht das.
+- Ein Serverprozess hält alle Räume im Speicher (keine horizontale Skalierung). Für die Prototyp-Größenordnung von höchstens 32 Teilnehmern und einigen Dutzend Räumen reicht das.
 - Steuerung ist für Tastatur und Maus optimiert. Touch-Steuerung gibt es nicht; Menüs und HUD skalieren aber auf kleine Bildschirme.
 - Benötigt WebGL (jeder aktuelle Desktop-Browser).
 - Die Figuren tragen individuell geschnittene Uniformen mit beweglichen Mantelschößen oder Haarsträhnen. Die Animationen sind prozedural. Die Stoffsimulation arbeitet mit verknüpften Punkten und einer vereinfachten Körperhülle. Bei großen Bewegungen können einzelne Stoffteile ineinandergreifen. Ab 55 Metern Kameradistanz entfallen die beweglichen Bänder und Umhänge anderer Figuren. Die Finger sind modelliert und bleiben in einer festen Pose.
@@ -90,7 +101,8 @@ Interpolation anderer Spieler               • Matchmaking/Lobbys (RoomManager)
 │   └── src/
 │       ├── main.js               Ablaufsteuerung (Menü ↔ Lobby ↔ Partie ↔ Ergebnis)
 │       ├── net.js                Socket.IO-Client (gleicher Ursprung, keine feste Adresse)
-│       ├── game.js               Szene, Vorhersage/Abgleich, Interpolation, Kamera, 3D-Menühintergrund
+│       ├── game.js               Szene, Interpolation, Kamera, Effekte, 3D-Menühintergrund
+│       ├── prediction.js         Bewegungsvorhersage und Server-Abgleich der eigenen Figur
 │       ├── input.js              Tastatur, Maus, Pointer Lock
 │       ├── ui.js                 HUD, Menü, Lobby, Ergebnis
 │       ├── minimap.js            Minikarte
@@ -114,12 +126,13 @@ Interpolation anderer Spieler               • Matchmaking/Lobbys (RoomManager)
 │   ├── constants.js              Spielkonstanten, Tastenbits, Zonenphasen
 │   ├── districts.js              Gebäudepositionen, Grundrisse, Mobiliar und Dächer
 │   ├── world.js                  Arena-Generator, Bewegung, Kollision, Strahltests
-│   ├── weapons.js                Waffenwerte
+│   ├── weapons.js                Waffenwerte, Schadensabfall, Streuungszuwachs
 │   ├── characters.js             Figurendefinitionen, KI-Namen
 │   └── rng.js                    Deterministischer Zufall
 ├── server/
 │   ├── index.js                  Express + Socket.IO, Validierung, Flutschutz, Shutdown
 │   ├── config.js                 Umgebungsvariablen und Standardwerte
+│   ├── security.js               Client-IP hinter Proxys, Ursprungsprüfung, Sicherheits-Header, Rate-Limit, Geräteschlüssel
 │   ├── db.js                     SQLite (better-sqlite3) mit Fallback bei Ausfall
 │   └── game/
 │       ├── RoomManager.js        Matchmaking, Räume, feste Tick-Schleife
@@ -136,6 +149,9 @@ Interpolation anderer Spieler               • Matchmaking/Lobbys (RoomManager)
 │   ├── movement.test.js          Beschleunigung, Sprung, Wasser, Fußstellung und Modelle
 │   ├── silk.test.js              Anker, Dehnung und Bewegung aller Stoffvarianten
 │   ├── wardrobe.test.js          Geometrie und Farbwerte aller sechs Uniformen
+│   ├── prediction.test.js        Vorhersage, Abgleich, Glättung der eigenen Bewegung
+│   ├── security.test.js          Proxy-IP, Ursprung, Raumlimit, Namensschutz, Sichtbarkeitsfilter
+│   ├── weapons.test.js           Waffenrollen, Schadensabfall, Streuung, Schilddurchschlag
 │   └── simulation.test.js        Unit-Tests + komplette KI-Partie ohne Netzwerk
 └── deploy/
     ├── kumo-royale.service       systemd-Dienst
@@ -151,11 +167,24 @@ Laufzeitdaten (nicht im Repository): `dist/` (Build-Ergebnis), `data/kumo-royale
 | `PORT` | `3000` | HTTP- und WebSocket-Port (beides auf einem Port) |
 | `HOST` | `0.0.0.0` | Netzwerkschnittstelle. `0.0.0.0` = von anderen Geräten erreichbar. Hinter Nginx auf demselben Host: `127.0.0.1` |
 | `DB_PATH` | `data/kumo-royale.db` | Pfad der SQLite-Datei (relativ zum Projektordner oder absolut) |
-| `MAX_PLAYERS` | `12` | Teilnehmer pro Partie (2–12), Rest wird mit KI aufgefüllt |
+| `MAX_PLAYERS` | `24` | Teilnehmer pro Partie (2–32), Rest wird mit KI aufgefüllt |
 | `LOBBY_WAIT_SECONDS` | `30` | Wartezeit öffentlicher/privater Lobbys bis zum automatischen Start |
 | `MAX_ROOMS` | `40` | Maximale gleichzeitige Räume |
 | `MAX_CONNECTIONS_PER_IP` | `8` | Schutz gegen Verbindungsfluten |
-| `TRUST_PROXY` | `0` | Auf `1` setzen hinter Nginx (echte Client-IP aus `X-Forwarded-For`) |
+| `MAX_ROOMS_PER_IP` | `3` | Höchstens so viele gleichzeitige Partien darf eine IP-Adresse eröffnen (Schutz davor, dass ein Skript alle Räume belegt) |
+| `TRUST_PROXY` | `0` | Auf `1` setzen hinter Nginx. `X-Forwarded-For` wird **nur** ausgewertet, wenn die Verbindung von `127.0.0.1`/`::1` oder einer Adresse aus `TRUSTED_PROXIES` kommt; verwendet wird der letzte (vom Proxy selbst angehängte) Eintrag. Gefälschte Header direkter Clients werden ignoriert. |
+| `TRUSTED_PROXIES` | leer | Kommagetrennte IP-Adressen weiterer vertrauenswürdiger Proxys (z. B. Nginx auf einem anderen Rechner: `10.0.0.5`) |
+| `ALLOWED_ORIGINS` | leer | Zusätzlich erlaubte Browser-Ursprünge für die Spielverbindung, kommagetrennt (z. B. `https://spiel.example.de`). Standard: nur dieselbe Adresse, über die die Seite geladen wurde. |
+
+### Eingebaute Schutzmaßnahmen
+
+- **Server ist maßgeblich:** Treffer, Schaden, Beute, Zone und Bewegung berechnet nur der Server; Eingaben werden geprüft und begrenzt.
+- **Sichtbarkeitsfilter (gegen Wallhacks):** Jeder Spieler erhält nur Positionen von Gegnern, die er tatsächlich sehen kann (Sichtlinie, Entfernung bis 260 m, Nahbereich 22 m immer). Lebend-Status und K.-o.-Zahlen aller Spieler kommen als schlanke Liste ohne Positionen.
+- **Verbindungs- und Raumlimits pro IP** (`MAX_CONNECTIONS_PER_IP`, `MAX_ROOMS_PER_IP`), dazu ein Anfrage-Limit für `/api/` (40 Anfragen je 10 s, danach HTTP 429).
+- **Ursprungsprüfung:** Socket.IO-Verbindungen von fremden Webseiten werden mit HTTP 403 abgelehnt.
+- **Sicherheits-Header:** Content-Security-Policy, `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy` u. a.
+- **Namensschutz für die Bestenliste:** Der Browser erzeugt einmalig einen zufälligen Geräteschlüssel (lokal gespeichert). Der Server speichert davon nur einen SHA-256-Hash. Wer einen Namen als Erstes in einer gewerteten Partie benutzt, besitzt ihn; andere Geräte bekommen die Meldung, einen anderen Namen zu wählen. Wird der Browserspeicher gelöscht, ist der Name für dieses Gerät verloren (Tabelle `name_owners`, siehe Abschnitt 5).
+- **Absturzverhalten:** Bei einem unerwarteten Fehler protokolliert der Server ihn, schließt die Datenbank sauber und beendet sich mit Fehlercode; systemd (`Restart=on-failure`) startet ihn nach 3 s neu.
 
 ---
 
@@ -252,7 +281,7 @@ In der Produktion wird **kein** Vite-Server benötigt. Das gebaute Frontend verb
 - **Kein separater SQL-Server nötig:** SQLite ist eine eingebettete Datenbank in einer Datei. Die Bibliothek `better-sqlite3` bringt SQLite selbst mit.
 - **Systempakete:** Für Linux x64/arm64 (glibc) und Node 22 lädt `npm ci` fertig kompilierte Binärdateien herunter, dafür werden keine weiteren Pakete benötigt. Nur wenn kein passendes Binary verfügbar ist (exotische Architektur, ältere glibc, kein Internetzugang zu GitHub beim Installieren), wird aus dem Quelltext kompiliert. Dafür braucht man `build-essential` (gcc/g++/make) und `python3`:
   `sudo apt-get install -y build-essential python3 && npm rebuild better-sqlite3`
-- **Tabellen:** `matches` (jede abgeschlossene Partie), `match_players` (Platzierung, Eliminierungen, Schaden je Teilnehmer inkl. KI), `player_stats` (Summen je menschlichem Spielernamen).
+- **Tabellen:** `matches` (jede abgeschlossene Partie), `match_players` (Platzierung, Eliminierungen, Schaden je Teilnehmer inkl. KI), `player_stats` (Summen je menschlichem Spielernamen), `name_owners` (welcher Geräteschlüssel-Hash einen Namen besitzt; Spiele fremder Geräte unter diesem Namen zählen nicht für die Bestenliste).
 - **Ausfall:** Kann die Bibliothek nicht geladen oder die Datei nicht geöffnet werden, startet der Server trotzdem. Er protokolliert `[DB] … Statistiken werden NICHT gespeichert`, `/api/health` meldet `"db": false`, und das Menü zeigt „Datenbank nicht verfügbar“. Spielen bleibt uneingeschränkt möglich.
 - Optional ansehen: `sudo apt-get install -y sqlite3 && sqlite3 data/kumo-royale.db 'SELECT * FROM player_stats;'`
 - Sicherung: Dienst kurz stoppen und die `.db`-Datei kopieren, oder im laufenden Betrieb `sqlite3 data/kumo-royale.db ".backup backup.db"`.
@@ -370,8 +399,12 @@ Environment=HOST=0.0.0.0
 Environment=PORT=3000
 Environment=TRUST_PROXY=0
 Environment=DB_PATH=/opt/kumo-royale/data/kumo-royale.db
-Environment=MAX_PLAYERS=12
+Environment=MAX_PLAYERS=24
 Environment=LOBBY_WAIT_SECONDS=30
+Environment=MAX_ROOMS_PER_IP=3
+# Weitere Proxys (andere Rechner) bzw. zusätzliche Domains, kommagetrennt:
+# Environment=TRUSTED_PROXIES=10.0.0.5
+# Environment=ALLOWED_ORIGINS=https://spiel.example.de
 ExecStart=/usr/bin/node server/index.js
 Restart=on-failure
 RestartSec=3
@@ -415,7 +448,7 @@ sudo systemctl stop kumo-royale                 # Stoppen
 ```bash
 node -v                       # ≥ v22.12.0
 npm ci && npm run build       # Build ohne Fehler → dist/index.html existiert
-npm test                      # 7 Tests grün, u. a. komplette KI-Partie mit genau einem Sieger
+npm test                      # 50 Tests grün, u. a. komplette KI-Partie mit genau einem Sieger
 npm start                     # Log: "Kumo Royale läuft auf http://0.0.0.0:3000" und "[DB] SQLite-Datenbank geöffnet"
 curl -s localhost:3000/api/health
 npm run smoke                 # im zweiten Terminal: alle Punkte mit ✔
@@ -443,8 +476,11 @@ Im Browser:
 | Nginx: `502 Bad Gateway` | Node-Dienst läuft nicht oder auf anderem Port: `systemctl status kumo-royale`, Port in `upstream` prüfen. |
 | Nginx: `[emerg] … [::]:80 failed (97: Address family not supported)` | Server ohne IPv6: Zeile `listen [::]:80;` weglassen (ist in der mitgelieferten Datei bereits auskommentiert). |
 | Maus steuert die Kamera nicht | Ins Spielbild klicken (Pointer Lock). Nach `Esc` verlangen Browser ca. 1 s Pause, bevor erneut gesperrt werden kann. |
-| Niedrige Bildrate, träge Darstellung | Im Hauptmenü unter „Einstellungen“ → „Grafik“ auf **Mittel** oder **Niedrig** stellen (weniger Gras, kein Bloom bzw. keine Schatten). Hardwarebeschleunigung im Browser aktivieren. |
+| Niedrige Bildrate, träge Darstellung | Im Hauptmenü unter „Einstellungen“ → „Grafik“ auf **Mittel** oder **Niedrig** stellen. **Niedrig** spart am meisten: kein Gras, kein Bloom, keine Schatten, gröberes Gelände, kürzere Sichtweite für Vegetation und Beute und frühere Detailstufen bei Figuren (im Gleitflug etwa halb so viele Draw-Calls und Dreiecke wie zuvor). Hardwarebeschleunigung im Browser aktivieren. |
 | Ruckeln/Zurücksetzen der eigenen Figur | Hohe Latenz oder Paketverlust. Der Server ist maßgeblich und korrigiert die Vorhersage; eine kabelgebundene Verbindung bzw. ein näher gelegener Server hilft. |
+| `Von deiner Adresse laufen schon zu viele Partien` | Mehr als `MAX_ROOMS_PER_IP` eigene Partien gleichzeitig (z. B. viele Einzelspieler-Tabs). Eine beenden oder den Wert erhöhen. Hinter Nginx `TRUST_PROXY=1` nicht vergessen. |
+| `Der Name „…“ gehört bereits jemand anderem` | Der Name wurde auf einem anderen Gerät/Browser zuerst gewertet. Anderen Namen wählen. Admin-Freigabe: `sqlite3 data/kumo-royale.db "DELETE FROM name_owners WHERE name='Name';"` |
+| Spiel verbindet nicht, Server-Log/Browser zeigt `403` bei `socket.io` | Die Seite wird über eine andere Adresse geladen als die, die beim Server ankommt (z. B. eigener Proxy ohne `proxy_set_header Host $host;`). Header setzen oder die Adresse in `ALLOWED_ORIGINS` eintragen. |
 | `Zu viele Verbindungen von deiner Adresse` | Viele Tabs/Geräte hinter einer IP (z. B. LAN-Party hinter NAT): `MAX_CONNECTIONS_PER_IP` erhöhen. Hinter Nginx `TRUST_PROXY=1` setzen, sonst teilen sich alle die Proxy-IP. |
 | systemd: Dienst startet nicht, `status=226/NAMESPACE` | Ordner aus `ReadWritePaths` fehlt: `sudo mkdir -p /opt/kumo-royale/data && sudo chown kumo:kumo /opt/kumo-royale/data`. |
 
@@ -457,7 +493,8 @@ Im Browser:
 | `W` `A` `S` `D` | Bewegen (beim Absprung: gleiten) |
 | Maus | Kamera/Zielen (nach Klick ins Bild, Pointer Lock) |
 | `Shift` | Sprinten (beim Absprung: schneller sinken) |
-| `Leertaste` | Springen (Kisten und Mauern sind überspringbar) |
+| `Leertaste` | Springen (Kisten und Mauern sind überspringbar); auf dem Drachen: abspringen |
+| `C` | Ducken (gedrückt halten); im Sprint: Slide |
 | Linksklick | Angreifen/Schießen (gedrückt halten = Dauerfeuer im Takt der Waffe) |
 | `1` `2` `3` / Mausrad | Waffe wählen (1 = Energieklinge) |
 | `E` | Waffe aufnehmen bzw. gegen die aktuelle tauschen (in freie Slots automatisch) |

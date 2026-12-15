@@ -10,6 +10,7 @@ import { plantValley, wildflowers, foothills, landscapeMap, shrineFlags } from '
 import { toon, canvasTexture } from './toon.js';
 import { ARENA_HALF, WATER_LEVEL } from '../../../shared/constants.js';
 import { mulberry32 } from '../../../shared/rng.js';
+import { HILL_START, HILL_FULL, HILL_BASE, HILL_VAR } from '../../../shared/world.js';
 
 // GLSL-Portierung von shared/world.js -> terrainHeight (für Gras und Wasser)
 const TERRAIN_GLSL = `
@@ -20,36 +21,58 @@ const TERRAIN_GLSL = `
     float h = sin(X * 0.031) * 1.7 + cos(Z * 0.027) * 1.5 + sin((X + Z) * 0.017) * 2.0 + cos((X - Z) * 0.047) * 0.6;
     float t = clamp((length(p) - 10.0) / 24.0, 0.0, 1.0);
     float v = h * (0.2 + 0.8 * t * t * (3.0 - 2.0 * t));
+    float hills = smoothstep(${HILL_START.toFixed(1)}, ${HILL_FULL.toFixed(1)}, length(p))
+      * (${HILL_BASE.toFixed(2)} + ${HILL_VAR.toFixed(2)} * sin(X * 0.0105 + 1.3) * cos(Z * 0.0093 - 0.7));
+    float edge;
     ${DISTRICTS.map(d => `
-      v *= smoothstep(0.,22.,max(abs(p.x - ${d.x.toFixed(1)} )-19.,abs(p.y - ${d.z.toFixed(1)} )-14.));
+      edge = max(abs(p.x - ${d.x.toFixed(1)} )-19.,abs(p.y - ${d.z.toFixed(1)} )-14.);
+      v *= smoothstep(0.,22.,edge);
+      hills *= smoothstep(0.,80.,edge);
     `).join('\n')}
+    v += hills;
     float f = ${(WATER_LEVEL - 0.05).toFixed(3)};
     if (v < f) v = f - 0.45 * (1.0 - exp((v - f) * 1.5));
     return v;
   }
 `;
 
+// Fasst Geometrie je Material zusammen. Mit `tile` zusätzlich nach Kartenkacheln getrennt (Kantenlänge
+// in Metern), damit Three.js Kacheln außerhalb des Sichtfelds auslässt; `range` blendet Kacheln jenseits
+// dieser Entfernung aus (skaliert mit der Qualitätsstufe, siehe game.js -> animateWorld).
 class Batcher {
-  constructor() {
+  constructor({ tile = 0, range = 0 } = {}) {
+    this.tile = tile;
+    this.range = range;
     this.byMaterial = new Map();
   }
 
   add(geometry, matrix, material) {
     const mat = typeof material === 'string' ? toon(material) : material;
     const g = (geometry.index ? geometry.toNonIndexed() : geometry.clone()).applyMatrix4(matrix);
-    if (!this.byMaterial.has(mat)) this.byMaterial.set(mat, []);
-    this.byMaterial.get(mat).push(g);
+    const e = matrix.elements;
+    const key = this.tile ? Math.floor((e[12] + ARENA_HALF) / this.tile) * 64 + Math.floor((e[14] + ARENA_HALF) / this.tile) : 0;
+    if (!this.byMaterial.has(mat)) this.byMaterial.set(mat, new Map());
+    const tiles = this.byMaterial.get(mat);
+    if (!tiles.has(key)) tiles.set(key, []);
+    tiles.get(key).push(g);
   }
 
   build(group, { castShadow = true, receiveShadow = true } = {}) {
-    for (const [mat, list] of this.byMaterial) {
-      const merged = mergeGeometries(list, false);
-      list.forEach((g) => g.dispose());
-      if (!merged) continue;
-      const m = new THREE.Mesh(merged, mat);
-      m.castShadow = castShadow;
-      m.receiveShadow = receiveShadow;
-      group.add(m);
+    for (const [mat, tiles] of this.byMaterial) {
+      for (const list of tiles.values()) {
+        const merged = mergeGeometries(list, false);
+        list.forEach((g) => g.dispose());
+        if (!merged) continue;
+        const m = new THREE.Mesh(merged, mat);
+        m.castShadow = castShadow;
+        m.receiveShadow = receiveShadow;
+        if (this.range) {
+          merged.computeBoundingSphere();
+          m.boundingSphere = merged.boundingSphere;
+          m.userData.range = this.range;
+        }
+        group.add(m);
+      }
     }
   }
 }
@@ -128,11 +151,12 @@ function roofMaterial(color) {
 
 // ---------- Hauptaufbau ----------
 
-export function buildWorldMesh(world, { grass = 60000, reflections = false } = {}) {
+export function buildWorldMesh(world, { grass = 60000, reflections = false, terrainStep = 1.5 } = {}) {
   const group = new THREE.Group();
   const rand = mulberry32(world.seed ^ 0xabcdef);
-  const b = new Batcher();
-  const fine = new Batcher(); // kleine Details ohne Schattenwurf
+  // Gebäude und Hindernisse in 300-m-Kacheln, kleine Details ohne Schattenwurf in 150-m-Kacheln bis 160 m
+  const b = new Batcher({ tile: 300 });
+  const fine = new Batcher({ tile: 150, range: 160 });
   const shojiMat = toon('#ffdfaa', { map: getShojiTexture(), emissive: '#59341e' });
   const crateMat = toon('#ffffff', { map: loadTexture('crate.jpg') });
   const stoneMat = painted('stonewall.jpg');
@@ -140,7 +164,7 @@ export function buildWorldMesh(world, { grass = 60000, reflections = false } = {
 
   const land = landscapeMap(world);
   group.userData.land = land;
-  group.add(buildTerrain(world, land));
+  group.add(buildTerrain(world, land, terrainStep));
   shrineFlags(group, animated, world);
   plantValley(group, world, animated, grass === 0, tile('bark.jpg'));
   if (grass > 0) wildflowers(world,group,land);
@@ -149,7 +173,7 @@ export function buildWorldMesh(world, { grass = 60000, reflections = false } = {
   group.add(water);
   animated.push(water.material);
   group.add(buildOuterLand(world));
-  const boundary = buildBoundary();
+  const boundary = buildBoundary(world);
   group.add(boundary);
   animated.push(boundary.userData.material);
   if (grass > 0) {
@@ -217,6 +241,18 @@ export function buildWorldMesh(world, { grass = 60000, reflections = false } = {
       }
       case 'gate':
         addGate(b, d);
+        break;
+      case 'well':
+        addWell(b, fine, d, stoneMat);
+        break;
+      case 'tower':
+        addTower(b, fine, d);
+        break;
+      case 'shrine':
+        addShrine(b, fine, d);
+        break;
+      case 'cart':
+        addCart(b, fine, d);
         break;
       default:
         break;
@@ -430,6 +466,127 @@ function addGate(b, d) {
   b.add(new THREE.BoxGeometry(0.6, 0.95, 0.3), mat(d.x, d.y0 + 6.1, d.z), black);
 }
 
+// ---------- Wahrzeichen der großen Karte ----------
+
+const WOOD = '#8a5a3c';
+const DARK_WOOD = '#5a3a2c';
+const SHRINE_RED = '#d9473a';
+
+// Dorfbrunnen: Steinring (Hindernis r = 1 m, 1 m hoch), Wasserspiegel, Holzgestell mit Dach, Eimer
+function addWell(b, fine, d, stoneMat) {
+  const y = d.y0;
+  const ring = new THREE.CylinderGeometry(1.0, 1.08, 1.0, 18, 1, true);
+  scaleUv(ring, 3, 0.45);
+  b.add(ring, mat(d.x, y + 0.5, d.z), stoneMat);
+  b.add(new THREE.TorusGeometry(0.98, 0.12, 6, 24), mat(d.x, y + 1.0, d.z, Math.PI / 2), '#8f8794');
+  fine.add(new THREE.CircleGeometry(0.9, 18), mat(d.x, y + 0.72, d.z, -Math.PI / 2), '#2d5f6e');
+  const c = Math.cos(d.rot), sn = Math.sin(d.rot);
+  for (const side of [-1, 1]) {
+    b.add(new THREE.BoxGeometry(0.14, 2.2, 0.14), mat(d.x + c * side * 0.95, y + 1.1, d.z - sn * side * 0.95, 0, d.rot, 0), WOOD);
+  }
+  b.add(new THREE.CylinderGeometry(0.07, 0.07, 2.1, 6), mat(d.x, y + 1.85, d.z, 0, d.rot, Math.PI / 2), DARK_WOOD);
+  // Satteldach: zwei Bretter parallel zum Querbalken, nach außen abfallend (erst kippen, dann drehen)
+  for (const side of [-1, 1]) {
+    const board = new THREE.BoxGeometry(2.5, 0.08, 0.95).rotateX(side * 0.5);
+    b.add(board, mat(d.x + sn * side * 0.42, y + 2.42, d.z + c * side * 0.42, 0, d.rot, 0), '#3f5c86');
+  }
+  b.add(new THREE.BoxGeometry(2.6, 0.1, 0.12), mat(d.x, y + 2.64, d.z, 0, d.rot, 0), DARK_WOOD);
+  fine.add(new THREE.CylinderGeometry(0.008, 0.008, 0.6, 4), mat(d.x, y + 1.52, d.z), '#d9cbb0');
+  fine.add(new THREE.CylinderGeometry(0.17, 0.13, 0.26, 8), mat(d.x, y + 1.12, d.z), WOOD);
+}
+
+// Wachturm: vier Pfosten, Plattform (zum Landen), Geländer, Spitzdach, Leiter und Laterne
+function addTower(b, fine, d) {
+  const y = d.y0;
+  const top = d.deck + 2.6;
+  for (const [px, pz] of [[-1.8, -1.8], [1.8, -1.8], [-1.8, 1.8], [1.8, 1.8]]) {
+    b.add(new THREE.CylinderGeometry(0.2, 0.25, top, 7), mat(d.x + px, y + top / 2, d.z + pz), WOOD);
+  }
+  // Kreuzstreben auf zwei Höhen
+  for (const h of [1.6, 4.2]) {
+    for (const [ax, az, rot] of [[0, -1.8, 0], [0, 1.8, 0], [-1.8, 0, Math.PI / 2], [1.8, 0, Math.PI / 2]]) {
+      b.add(new THREE.BoxGeometry(3.6, 0.14, 0.14), mat(d.x + ax, y + h, d.z + az, 0, rot, 0), DARK_WOOD);
+      fine.add(new THREE.BoxGeometry(4.1, 0.09, 0.09), mat(d.x + ax, y + h + 1.2, d.z + az, 0, rot, 0.6), DARK_WOOD);
+    }
+  }
+  // Plattform: Oberkante = Kollisionskante (y0 + deck + 0,3)
+  const deck = new THREE.BoxGeometry(4.6, 0.3, 4.6);
+  scaleUv(deck, 2, 2);
+  b.add(deck, mat(d.x, y + d.deck + 0.15, d.z), painted('bark.jpg', '#c7925f'));
+  for (const [ax, az, rot] of [[0, -2.25, 0], [0, 2.25, 0], [-2.25, 0, Math.PI / 2], [2.25, 0, Math.PI / 2]]) {
+    b.add(new THREE.BoxGeometry(4.6, 0.1, 0.1), mat(d.x + ax, y + d.deck + 1.25, d.z + az, 0, rot, 0), WOOD);
+    for (const t of [-1.5, -0.5, 0.5, 1.5]) {
+      const ox = rot ? 0 : t, oz = rot ? t : 0;
+      fine.add(new THREE.BoxGeometry(0.07, 0.95, 0.07), mat(d.x + ax + ox, y + d.deck + 0.78, d.z + az + oz), WOOD);
+    }
+  }
+  // Spitzdach mit überstehender Traufe
+  b.add(new THREE.ConeGeometry(3.6, 1.9, 4, 1), mat(d.x, y + top + 0.9, d.z, 0, Math.PI / 4 + d.rot, 0), roofMaterial('#3f5c86'));
+  b.add(new THREE.BoxGeometry(4.9, 0.12, 4.9), mat(d.x, y + top, d.z, 0, d.rot, 0), DARK_WOOD);
+  fine.add(new THREE.SphereGeometry(0.2, 8, 6), mat(d.x, y + top + 1.95, d.z), '#e3b04b');
+  // Leiter an der Seite
+  const lx = Math.cos(d.rot) * 2.35, lz = Math.sin(d.rot) * 2.35;
+  for (const side of [-0.35, 0.35]) {
+    b.add(new THREE.BoxGeometry(0.08, d.deck + 1, 0.08), mat(d.x + lx - Math.sin(d.rot) * side, y + (d.deck + 1) / 2, d.z + lz + Math.cos(d.rot) * side), WOOD);
+  }
+  for (let h = 0.4; h < d.deck; h += 0.45) {
+    fine.add(new THREE.BoxGeometry(0.06, 0.06, 0.74), mat(d.x + lx, y + h, d.z + lz, 0, d.rot, 0), WOOD);
+  }
+  // Laterne unter dem Dach als Orientierungspunkt
+  fine.add(new THREE.BoxGeometry(0.34, 0.42, 0.34), mat(d.x, y + top - 0.45, d.z), GLOW);
+  fine.add(new THREE.CylinderGeometry(0.01, 0.01, 0.4, 4), mat(d.x, y + top - 0.12, d.z), DARK_WOOD);
+}
+
+// Wegschrein: Steinsockel, kleines Holzhaus mit rotem Rahmen, Dach, Glocke und Opferkasten
+function addShrine(b, fine, d) {
+  const y = d.y0;
+  const alongX = d.facing === 1;
+  const rot = alongX ? 0 : -Math.PI / 2; // Front zeigt nach +Z bzw. +X (dort liegt die Beute)
+  const fx = alongX ? 0 : 1, fz = alongX ? 1 : 0;
+  const w = 1.6, dep = 1.2;
+  b.add(new THREE.BoxGeometry(w + 0.2, 0.45, dep + 0.2), mat(d.x, y + 0.22, d.z, 0, rot, 0), '#9b95a1');
+  b.add(new THREE.BoxGeometry(w - 0.3, 0.8, dep - 0.35), mat(d.x, y + 0.85, d.z, 0, rot, 0), DARK_WOOD);
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      const lx = sx * (w / 2 - 0.12), lz = sz * (dep / 2 - 0.12);
+      const px = alongX ? lx : lz, pz = alongX ? lz : -lx;
+      b.add(new THREE.BoxGeometry(0.1, 0.95, 0.1), mat(d.x + px, y + 0.92, d.z + pz), SHRINE_RED);
+    }
+  }
+  for (const side of [-1, 1]) {
+    const ox = alongX ? 0 : side * 0.36, oz = alongX ? side * 0.36 : 0;
+    b.add(new THREE.BoxGeometry(alongX ? 2.1 : 0.85, 0.08, alongX ? 0.85 : 2.1), mat(d.x + ox, y + 1.58, d.z + oz, alongX ? side * 0.55 : 0, 0, alongX ? 0 : -side * 0.55), roofMaterial('#2d3c5c'));
+  }
+  b.add(new THREE.BoxGeometry(alongX ? 2.2 : 0.12, 0.1, alongX ? 0.12 : 2.2), mat(d.x, y + 1.78, d.z), DARK_WOOD);
+  // Front: weißes Papier, Strohseil, Glocke, Opferkasten
+  fine.add(new THREE.PlaneGeometry(0.9, 0.55), mat(d.x + fx * 0.44, y + 0.9, d.z + fz * 0.44, 0, alongX ? 0 : Math.PI / 2, 0), '#f4ead4');
+  fine.add(new THREE.CylinderGeometry(0.05, 0.05, 1.3, 6), mat(d.x + fx * 0.58, y + 1.36, d.z + fz * 0.58, alongX ? 0 : Math.PI / 2, 0, alongX ? Math.PI / 2 : 0), '#e2c27a');
+  fine.add(new THREE.SphereGeometry(0.09, 8, 6), mat(d.x + fx * 0.62, y + 1.18, d.z + fz * 0.62), '#e3b04b');
+  fine.add(new THREE.BoxGeometry(alongX ? 0.7 : 0.4, 0.32, alongX ? 0.4 : 0.7), mat(d.x + fx * 0.98, y + 0.16, d.z + fz * 0.98), WOOD);
+}
+
+// Heukarren: Ladefläche, zwei Räder, Heuhaufen und Deichsel
+function addCart(b, fine, d) {
+  const y = d.y0;
+  const alongX = d.hx > d.hz;
+  const rot = alongX ? 0 : Math.PI / 2;
+  const L = 2.2, W = 1.3;
+  b.add(new THREE.BoxGeometry(L, 0.16, W), mat(d.x, y + 0.62, d.z, 0, rot, 0), WOOD);
+  for (const side of [-1, 1]) {
+    const ox = alongX ? 0 : side * (W / 2), oz = alongX ? side * (W / 2) : 0;
+    b.add(new THREE.BoxGeometry(alongX ? L : 0.08, 0.38, alongX ? 0.08 : L), mat(d.x + ox, y + 0.88, d.z + oz), DARK_WOOD);
+    // Räder
+    const wx = alongX ? 0 : side * (W / 2 + 0.1), wz = alongX ? side * (W / 2 + 0.1) : 0;
+    b.add(new THREE.CylinderGeometry(0.55, 0.55, 0.1, 12), mat(d.x + wx, y + 0.55, d.z + wz, alongX ? Math.PI / 2 : 0, 0, alongX ? 0 : Math.PI / 2), DARK_WOOD);
+    fine.add(new THREE.CylinderGeometry(0.12, 0.12, 0.16, 8), mat(d.x + wx * 1.06, y + 0.55, d.z + wz * 1.06, alongX ? Math.PI / 2 : 0, 0, alongX ? 0 : Math.PI / 2), '#3a2a24');
+    // Deichsel
+    const sx = alongX ? 1.75 : side * 0.4, sz = alongX ? side * 0.4 : 1.75;
+    fine.add(new THREE.BoxGeometry(alongX ? 1.4 : 0.07, 0.07, alongX ? 0.07 : 1.4), mat(d.x + sx, y + 0.38, d.z + sz, alongX ? 0 : 0.28, 0, alongX ? -0.28 : 0), WOOD);
+  }
+  b.add(new THREE.SphereGeometry(1, 10, 7), mat(d.x, y + 1.0, d.z, 0, rot, 0, 1.0, 0.42, 0.58), toon('#e0bb5c'));
+  fine.add(new THREE.SphereGeometry(1, 8, 6), mat(d.x + (alongX ? 0.35 : 0), y + 1.28, d.z + (alongX ? 0 : 0.35), 0, rot, 0, 0.55, 0.22, 0.38), '#efcf72');
+}
+
 // ---------- Gelände ----------
 
 const GRASS_TILE = 9; // Kantenlänge einer Texturkachel in Metern
@@ -466,47 +623,68 @@ function getTerrainMaterial(land) {
   return terrainMaterial;
 }
 
-function buildTerrain(world, land) {
+// step: Abstand der Geländepunkte in Metern (Qualitätsstufe). Das Gelände besteht aus 6 x 6 Kacheln,
+// damit Three.js Kacheln außerhalb des Sichtfelds (Kamera und Schatten) auslässt. Die Normalen werden
+// aus der Höhenfunktion berechnet, so passen die Kanten benachbarter Kacheln nahtlos zusammen.
+const TERRAIN_TILES = 6;
+function buildTerrain(world, land, step = 1.5) {
   const size = ARENA_HALF * 2 + 24;
-  const seg = Math.ceil(size/1.5);
-  const geo = new THREE.PlaneGeometry(size, size, seg, seg);
-  geo.rotateX(-Math.PI / 2);
-  const pos = geo.attributes.position;
-  const uv = geo.attributes.uv;
-  const colors = new Float32Array(pos.count * 3);
-  const sandAmount = new Float32Array(pos.count);
-  const c = new THREE.Color();
+  const tileSize = size / TERRAIN_TILES;
+  const seg = Math.max(8, Math.ceil(tileSize / step));
+  const material = getTerrainMaterial(land);
+  const group = new THREE.Group();
   // Farbstiche über der Textur: große, gemalte Flecken (heller/gelblicher bzw. dunkler/kühler)
   const tints = [new THREE.Color(1, 1, 1), new THREE.Color(1.1, 1.08, 0.9), new THREE.Color(0.84, 0.92, 0.9), new THREE.Color(1.14, 1.12, 0.84)];
   const sand = new THREE.Color('#b99b78');
   const wet = new THREE.Color('#716d5a');
-  for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i);
-    const z = pos.getZ(i);
-    const y = world.heightAt(x, z);
-    pos.setY(i, y);
-    uv.setXY(i, x / GRASS_TILE, z / GRASS_TILE);
-    const n1 = Math.sin(x * 0.045 + world.ox) * Math.cos(z * 0.052 + world.oz);
-    const n2 = Math.sin((x + z) * 0.11 + world.oz * 0.7) * Math.cos((x - z) * 0.09);
-    c.copy(tints[n1 > 0.35 ? 1 : n1 < -0.4 ? 2 : 0]);
-    if (n2 > 0.6) c.lerp(tints[3], 0.6);
-    if (Math.abs(x) > ARENA_HALF || Math.abs(z) > ARENA_HALF) c.multiplyScalar(0.86);
-    const s = Math.min(1, Math.max(0, (WATER_LEVEL + 0.45 - y) / 0.35));
-    if (s > 0) {
-      c.lerp(sand, s);
-      if (y < WATER_LEVEL - 0.05) c.lerp(wet, 0.7);
+  const c = new THREE.Color();
+  const n = new THREE.Vector3();
+  const e = Math.min(0.5, step * 0.5);
+  for (let tx = 0; tx < TERRAIN_TILES; tx++) {
+    for (let tz = 0; tz < TERRAIN_TILES; tz++) {
+      const cx = -size / 2 + (tx + 0.5) * tileSize;
+      const cz = -size / 2 + (tz + 0.5) * tileSize;
+      const geo = new THREE.PlaneGeometry(tileSize, tileSize, seg, seg);
+      geo.rotateX(-Math.PI / 2);
+      geo.translate(cx, 0, cz);
+      const pos = geo.attributes.position;
+      const uv = geo.attributes.uv;
+      const normal = geo.attributes.normal;
+      const colors = new Float32Array(pos.count * 3);
+      const sandAmount = new Float32Array(pos.count);
+      for (let i = 0; i < pos.count; i++) {
+        const x = pos.getX(i);
+        const z = pos.getZ(i);
+        const y = world.heightAt(x, z);
+        pos.setY(i, y);
+        uv.setXY(i, x / GRASS_TILE, z / GRASS_TILE);
+        n.set(world.heightAt(x - e, z) - world.heightAt(x + e, z), 2 * e, world.heightAt(x, z - e) - world.heightAt(x, z + e)).normalize();
+        normal.setXYZ(i, n.x, n.y, n.z);
+        const n1 = Math.sin(x * 0.045 + world.ox) * Math.cos(z * 0.052 + world.oz);
+        const n2 = Math.sin((x + z) * 0.11 + world.oz * 0.7) * Math.cos((x - z) * 0.09);
+        c.copy(tints[n1 > 0.35 ? 1 : n1 < -0.4 ? 2 : 0]);
+        if (n2 > 0.6) c.lerp(tints[3], 0.6);
+        if (Math.abs(x) > ARENA_HALF || Math.abs(z) > ARENA_HALF) c.multiplyScalar(0.86);
+        const s = Math.min(1, Math.max(0, (WATER_LEVEL + 0.45 - y) / 0.35));
+        if (s > 0) {
+          c.lerp(sand, s);
+          if (y < WATER_LEVEL - 0.05) c.lerp(wet, 0.7);
+        }
+        sandAmount[i] = s;
+        colors[i * 3] = c.r;
+        colors[i * 3 + 1] = c.g;
+        colors[i * 3 + 2] = c.b;
+      }
+      geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+      geo.setAttribute('aSand', new THREE.BufferAttribute(sandAmount, 1));
+      geo.computeBoundingSphere();
+      geo.computeBoundingBox();
+      const m = new THREE.Mesh(geo, material);
+      m.receiveShadow = true;
+      group.add(m);
     }
-    sandAmount[i] = s;
-    colors[i * 3] = c.r;
-    colors[i * 3 + 1] = c.g;
-    colors[i * 3 + 2] = c.b;
   }
-  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-  geo.setAttribute('aSand', new THREE.BufferAttribute(sandAmount, 1));
-  geo.computeVertexNormals();
-  const m = new THREE.Mesh(geo, getTerrainMaterial(land));
-  m.receiveShadow = true;
-  return m;
+  return group;
 }
 
 function buildWater(world, reflections) {
@@ -650,7 +828,7 @@ function buildGrass(world, count, land) {
   geo.instanceCount = count;
 
   // Maske: kein Gras in Gebäuden, auf dem Platz und außerhalb der Arena
-  const N = 768;
+  const N = 1024;
   const size = ARENA_HALF * 2;
   const mask = canvasTexture(N, N, (ctx) => {
     ctx.fillStyle = '#000';
@@ -666,7 +844,7 @@ function buildGrass(world, count, land) {
     for (const d of DISTRICTS) ctx.fillRect(tx(d.x-17),tx(d.z-12),34*s,24*s);
     for (const c of world.colliders) {
       if (c.t === 'b') {
-        if (c.hx < 1 && c.hz < 1) continue;
+        if (c.hx < 0.6 && c.hz < 0.6) continue;
         ctx.fillRect(tx(c.x - c.hx - 0.2), tx(c.z - c.hz - 0.2), (c.hx * 2 + 0.4) * s, (c.hz * 2 + 0.4) * s);
       } else if (c.r > 0.9) {
         ctx.beginPath();
@@ -846,7 +1024,7 @@ export const HEX_GLSL = `
   }
 `;
 
-function buildBoundary() {
+function buildBoundary(world) {
   const g = new THREE.Group();
   const material = new THREE.ShaderMaterial({
     transparent: true,
@@ -865,20 +1043,30 @@ function buildBoundary() {
   });
   const len = ARENA_HALF * 2;
   const h = 18;
-  const geo = new THREE.PlaneGeometry(len, h);
+  // Die Wand folgt dem Gelände am Kartenrand (dort liegen die Hügel des Außenbereichs)
   for (const [x, z, ry] of [[0, -ARENA_HALF, 0], [0, ARENA_HALF, Math.PI], [-ARENA_HALF, 0, Math.PI / 2], [ARENA_HALF, 0, -Math.PI / 2]]) {
+    const geo = new THREE.PlaneGeometry(len, h, 96, 1);
     const m = new THREE.Mesh(geo, material);
-    m.position.set(x, h / 2 - 4, z);
+    m.position.set(x, 0, z);
     m.rotation.y = ry;
+    m.updateMatrixWorld();
+    const pos = geo.attributes.position;
+    const v = new THREE.Vector3();
+    for (let i = 0; i < pos.count; i++) {
+      v.set(pos.getX(i), 0, 0).applyMatrix4(m.matrixWorld);
+      pos.setY(i, world.heightAt(v.x, v.z) - 4 + (pos.getY(i) > 0 ? h : 0));
+    }
+    geo.computeBoundingSphere();
     m.renderOrder = 3;
     g.add(m);
   }
   const posts = new Batcher();
-  for (let i = 0; i <= 8; i++) {
-    const t = -ARENA_HALF + (i / 8) * len;
+  for (let i = 0; i <= 12; i++) {
+    const t = -ARENA_HALF + (i / 12) * len;
     for (const [x, z] of [[t, -ARENA_HALF], [t, ARENA_HALF], [-ARENA_HALF, t], [ARENA_HALF, t]]) {
-      posts.add(new THREE.CylinderGeometry(0.3, 0.42, 9, 8), mat(x, 0.5, z), '#e9e4f5');
-      posts.add(new THREE.OctahedronGeometry(0.62), mat(x, 5.9, z), MARKER);
+      const y = world.heightAt(x, z);
+      posts.add(new THREE.CylinderGeometry(0.3, 0.42, 9, 8), mat(x, y + 0.5, z), '#e9e4f5');
+      posts.add(new THREE.OctahedronGeometry(0.62), mat(x, y + 5.9, z), MARKER);
     }
   }
   posts.build(g, { castShadow: false, receiveShadow: false });

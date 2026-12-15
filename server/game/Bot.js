@@ -5,7 +5,8 @@ import { WEAPONS } from '../../shared/weapons.js';
 import { aimPivot, hasLineOfSight, pointInsideCollider } from '../../shared/world.js';
 
 const SIGHT_RANGE = 55;
-const PREFERRED_RANGE = { blade: 1.5, pistol: 16, smg: 11, shotgun: 6, rifle: 22, sniper: 38 };
+// Bevorzugte Kampfentfernung je Waffe (passend zu Schadensabfall/Streuung in shared/weapons.js)
+const PREFERRED_RANGE = { blade: 1.5, pistol: 24, smg: 9, shotgun: 4.5, rifle: 26, sniper: 45 };
 const TURN_SPEED = 7; // rad/s
 
 function angleDiff(a, b) {
@@ -58,120 +59,149 @@ export class BotBrain {
     }
   }
 
+  // Ein Simulationsschritt der KI: liefert dieselbe Eingabe wie ein menschlicher Client.
+  // Die Teilschritte arbeiten auf einer gemeinsamen Absicht (Bewegungsrichtung, Tasten, Feuer).
   think(dt) {
-    const p = this.p;
+    if (this.p.riding) return this.ride();
     this.thinkTimer -= dt;
     if (this.thinkTimer <= 0) {
       this.thinkTimer = 0.22 + this.rand() * 0.12;
       this.evaluate();
     }
+    const intent = { keys: 0, x: 0, z: 0, sprint: false, combat: false, fire: false };
+    this.fight(dt, intent);
+    if (!intent.combat && this.goal) this.walkToGoal(intent);
+    this.avoidZone(intent);
+    this.handleStuck(dt, intent);
+    return this.toInput(dt, intent);
+  }
 
-    let keys = 0;
-    let moveX = 0;
-    let moveZ = 0;
-    let sprint = false;
-    let combat = false;
-    let fire = false;
-    const weapon = WEAPONS[(p.slots[p.active] || p.slots[0]).w];
+  // Auf dem Drachen: zu einem zufälligen Zeitpunkt der Route abspringen (verteilt die Landungen)
+  ride() {
+    const d = this.room.dragon;
+    if (this.jumpAt === undefined) {
+      const u = this.rand();
+      this.jumpAt = d.open + (d.forced - d.open) * (0.04 + 0.92 * u);
+      // seitliches Landeziel links oder rechts der Route (Gleitreichweite ~150 m)
+      this.dropSide = (this.rand() * 2 - 1) * 140;
+    }
+    return { k: this.room.time >= this.jumpAt ? KEY.JUMP : 0, y: this.p.yaw, p: 0, w: -1 };
+  }
 
-    // --- Ziel verfolgen und zielen ---
+  onDismount() {
+    const d = this.room.dragon;
+    const side = this.dropSide ?? 0;
+    this.dropAt = { x: this.p.x - d.dz * side + d.dx * 40, z: this.p.z + d.dx * side + d.dz * 40 };
+    this.goal = null;
+    this.goalItem = null;
+  }
+
+  // Ziel verfolgen, zielen, Abstand halten und in Salven schießen
+  fight(dt, intent) {
+    const p = this.p;
     const t = this.target;
-    if (t && t.alive && !t.gliding && !p.gliding) {
-      const piv = aimPivot(p, this.aimYaw);
-      const dx = t.x - piv.x;
-      const dz = t.z - piv.z;
-      const dy = t.y + 1.15 - piv.y;
-      const horiz = Math.hypot(dx, dz);
-      const dist = Math.hypot(horiz, dy);
-      const wantYaw = yawTo(dx, dz) + this.errYaw;
-      const wantPitch = Math.atan2(dy, horiz) + this.errPitch;
-      const dYaw = angleDiff(this.aimYaw, wantYaw);
-      const maxTurn = TURN_SPEED * dt;
-      this.aimYaw += Math.max(-maxTurn, Math.min(maxTurn, dYaw));
-      this.aimPitch += Math.max(-maxTurn, Math.min(maxTurn, wantPitch - this.aimPitch));
-      this.seenFor += dt;
-      combat = true;
-
-      const pref = PREFERRED_RANGE[weapon.id] ?? 15;
-      const hx = t.x - p.x;
-      const hz = t.z - p.z;
-      const hd = Math.hypot(hx, hz) || 1;
-      if (weapon.type === 'melee') {
-        moveX = hx / hd;
-        moveZ = hz / hd;
-        sprint = hd > 4;
-      } else {
-        let radial = 0;
-        if (hd > pref + 6) radial = 1;
-        else if (hd < pref - 4) radial = -1;
-        this.strafeTimer -= dt;
-        if (this.strafeTimer <= 0) {
-          this.strafeTimer = 0.8 + this.rand() * 1.6;
-          this.strafeDir *= -1;
-        }
-        moveX = (hx / hd) * radial + (-hz / hd) * this.strafeDir * 0.8;
-        moveZ = (hz / hd) * radial + (hx / hd) * this.strafeDir * 0.8;
-      }
-
-      const inRange = dist <= (weapon.type === 'melee' ? weapon.range + 0.6 : weapon.range * 0.92);
-      const aligned = Math.abs(dYaw) < (weapon.id === 'sniper' ? 0.05 : 0.16);
-      if (inRange && aligned && this.seenFor >= this.reaction) {
-        // In Salven schießen, dazwischen kurze Pausen (wirkt menschlicher, weniger tödlich)
-        if (this.pause > 0) {
-          this.pause -= dt;
-        } else {
-          fire = true;
-          this.burst -= dt;
-          if (this.burst <= 0) {
-            this.burst = 0.4 + this.rand() * 0.8;
-            this.pause = 0.35 + this.rand() * 0.7;
-          }
-        }
-      }
-    } else {
+    if (!t || !t.alive || t.gliding || p.gliding) {
       this.seenFor = 0;
+      return;
+    }
+    const weapon = WEAPONS[(p.slots[p.active] || p.slots[0]).w];
+    const piv = aimPivot(p, this.aimYaw);
+    const dx = t.x - piv.x;
+    const dz = t.z - piv.z;
+    const dy = t.y + 1.15 - piv.y;
+    const horiz = Math.hypot(dx, dz);
+    const dist = Math.hypot(horiz, dy);
+    const wantYaw = yawTo(dx, dz) + this.errYaw;
+    const wantPitch = Math.atan2(dy, horiz) + this.errPitch;
+    const dYaw = angleDiff(this.aimYaw, wantYaw);
+    const maxTurn = TURN_SPEED * dt;
+    this.aimYaw += Math.max(-maxTurn, Math.min(maxTurn, dYaw));
+    this.aimPitch += Math.max(-maxTurn, Math.min(maxTurn, wantPitch - this.aimPitch));
+    this.seenFor += dt;
+    intent.combat = true;
+
+    const pref = PREFERRED_RANGE[weapon.id] ?? 15;
+    const hx = t.x - p.x;
+    const hz = t.z - p.z;
+    const hd = Math.hypot(hx, hz) || 1;
+    if (weapon.type === 'melee') {
+      intent.x = hx / hd;
+      intent.z = hz / hd;
+      intent.sprint = hd > 4;
+    } else {
+      let radial = 0;
+      if (hd > pref + 6) radial = 1;
+      else if (hd < pref - 4) radial = -1;
+      this.strafeTimer -= dt;
+      if (this.strafeTimer <= 0) {
+        this.strafeTimer = 0.8 + this.rand() * 1.6;
+        this.strafeDir *= -1;
+      }
+      intent.x = (hx / hd) * radial + (-hz / hd) * this.strafeDir * 0.8;
+      intent.z = (hz / hd) * radial + (hx / hd) * this.strafeDir * 0.8;
     }
 
-    // --- Ohne Kampf: zum Ziel (Beute, Zone, Erkundung) laufen ---
-    if (!combat && this.goal) {
-      const gx = this.goal.x - p.x;
-      const gz = this.goal.z - p.z;
-      const gd = Math.hypot(gx, gz);
-      if (gd < 1.0) {
-        this.goal = null;
-      } else {
-        moveX = gx / gd;
-        moveZ = gz / gd;
-        sprint = gd > 8;
-      }
-      // Nahe einer Waffe zum Tauschen: E (USE) als Flanke drücken
-      if (this.goalItem && this.goalItem.t === 'weapon' && gd < PICKUP_RANGE * 0.9) {
-        this.useToggle = !this.useToggle;
-        if (this.useToggle) keys |= KEY.USE;
-      }
+    const inRange = dist <= (weapon.type === 'melee' ? weapon.range + 0.6 : weapon.range * 0.92);
+    const aligned = Math.abs(dYaw) < (weapon.id === 'sniper' ? 0.05 : 0.16);
+    if (!inRange || !aligned || this.seenFor < this.reaction) return;
+    // In Salven schießen, dazwischen kurze Pausen (wirkt menschlicher, weniger tödlich)
+    if (this.pause > 0) {
+      this.pause -= dt;
+      return;
     }
+    intent.fire = true;
+    this.burst -= dt;
+    if (this.burst <= 0) {
+      this.burst = 0.4 + this.rand() * 0.8;
+      this.pause = 0.35 + this.rand() * 0.7;
+    }
+  }
 
-    // Zone hat Vorrang, wenn man außerhalb steht
+  // Ohne Kampf: zum Ziel (Beute, Zone, Erkundung) laufen, Waffen per E tauschen
+  walkToGoal(intent) {
+    const p = this.p;
+    const gx = this.goal.x - p.x;
+    const gz = this.goal.z - p.z;
+    const gd = Math.hypot(gx, gz);
+    if (gd < 1.0) {
+      this.goal = null;
+    } else {
+      intent.x = gx / gd;
+      intent.z = gz / gd;
+      intent.sprint = gd > 8;
+    }
+    // Nahe einer Waffe zum Tauschen: E (USE) als Flanke drücken
+    if (this.goalItem && this.goalItem.t === 'weapon' && gd < PICKUP_RANGE * 0.9) {
+      this.useToggle = !this.useToggle;
+      if (this.useToggle) intent.keys |= KEY.USE;
+    }
+  }
+
+  // Zone hat Vorrang, wenn man außerhalb steht
+  avoidZone(intent) {
+    const p = this.p;
     const zone = this.room.zone;
-    if (zone && !p.gliding && zone.isOutside(p.x, p.z)) {
-      const zx = zone.cx - p.x;
-      const zz = zone.cz - p.z;
-      const zd = Math.hypot(zx, zz) || 1;
-      const w = combat ? 0.7 : 1;
-      moveX = moveX * (1 - w) + (zx / zd) * w;
-      moveZ = moveZ * (1 - w) + (zz / zd) * w;
-      sprint = true;
-    }
+    if (!zone || p.gliding || !zone.isOutside(p.x, p.z)) return;
+    const zx = zone.cx - p.x;
+    const zz = zone.cz - p.z;
+    const zd = Math.hypot(zx, zz) || 1;
+    const w = intent.combat ? 0.7 : 1;
+    intent.x = intent.x * (1 - w) + (zx / zd) * w;
+    intent.z = intent.z * (1 - w) + (zz / zd) * w;
+    intent.sprint = true;
+  }
 
-    // --- Festhängen erkennen ---
-    this.wantMove = Math.hypot(moveX, moveZ) > 0.1;
+  // Festhängen erkennen und mit Seitwärtssprung befreien
+  handleStuck(dt, intent) {
+    const p = this.p;
+    this.wantMove = Math.hypot(intent.x, intent.z) > 0.1;
     this.stuck.t += dt;
     if (this.stuck.t > 1.2) {
       const moved = Math.hypot(p.x - this.stuck.x, p.z - this.stuck.z);
       if (this.wantMove && moved < 1.0 && !p.gliding) {
         this.stuck.count++;
         this.unstickTimer = 0.7;
-        this.unstickYaw = Math.atan2(moveX, moveZ) + (this.rand() < 0.5 ? 1 : -1) * (Math.PI / 2 + this.rand() * 0.6);
+        this.unstickYaw = Math.atan2(intent.x, intent.z) + (this.rand() < 0.5 ? 1 : -1) * (Math.PI / 2 + this.rand() * 0.6);
         if (this.stuck.count >= 3) {
           this.goal = null;
           this.goalItem = null;
@@ -184,12 +214,17 @@ export class BotBrain {
     }
     if (this.unstickTimer > 0) {
       this.unstickTimer -= dt;
-      moveX = Math.sin(this.unstickYaw);
-      moveZ = Math.cos(this.unstickYaw);
-      keys |= KEY.JUMP;
+      intent.x = Math.sin(this.unstickYaw);
+      intent.z = Math.cos(this.unstickYaw);
+      intent.keys |= KEY.JUMP;
     }
+  }
 
-    // --- Bewegungsrichtung in Tasten relativ zur Blickrichtung umrechnen ---
+  // Bewegungsrichtung in Tasten relativ zur Blickrichtung umrechnen
+  toInput(dt, intent) {
+    const p = this.p;
+    let keys = intent.keys;
+    const { x: moveX, z: moveZ, sprint, combat } = intent;
     let yaw = p.yaw;
     let pitch = 0;
     const ml = Math.hypot(moveX, moveZ);
@@ -217,7 +252,7 @@ export class BotBrain {
       if (r < -0.35) keys |= KEY.LEFT;
       if (sprint && f > 0.35 && !combat) keys |= KEY.SPRINT;
     }
-    if (fire) keys |= KEY.FIRE;
+    if (intent.fire) keys |= KEY.FIRE;
 
     const w = this.wantSlot;
     this.wantSlot = -1;
@@ -225,20 +260,35 @@ export class BotBrain {
     return { k: keys, y: yaw, p: pitch, w };
   }
 
+  // Lagebeurteilung (ca. 4× pro Sekunde): Ziel wählen, Waffe wählen, sonst ein Ziel ohne Kampf
   evaluate() {
-    const p = this.p;
-    const room = this.room;
-    const world = room.world;
-    const zone = room.zone;
+    const best = this.pickTarget();
+    this.chooseWeapon(best ? Math.hypot(best.x - this.p.x, best.z - this.p.z) : 25);
+    if (best) return;
+    if (this.p.gliding) {
+      this.planLanding();
+      return;
+    }
+    if (this.planZoneEscape()) return;
+    if (this.goalItem && !this.room.loot.has(this.goalItem.id)) {
+      this.goalItem = null;
+      this.goal = null;
+    }
+    if (this.goal) return;
+    if (this.planLoot()) return;
+    this.planExplore();
+  }
 
-    // 1) Sichtbares Ziel suchen (das bisherige Ziel wird bevorzugt)
+  // Sichtbares Ziel suchen (das bisherige Ziel wird bevorzugt) und Zielfehler neu würfeln
+  pickTarget() {
+    const p = this.p;
     let best = null;
     let bestScore = Infinity;
-    for (const q of room.players.values()) {
+    for (const q of this.room.players.values()) {
       if (q === p || !q.alive || q.gliding) continue;
       const d = Math.hypot(q.x - p.x, q.y - p.y, q.z - p.z);
       if (d > SIGHT_RANGE) continue;
-      if (!hasLineOfSight(world, p.x, p.y + 1.5, p.z, q.x, q.y + 1.2, q.z)) continue;
+      if (!hasLineOfSight(this.room.world, p.x, p.y + 1.5, p.z, q.x, q.y + 1.2, q.z)) continue;
       let score = d;
       if (q === this.target) score *= 0.6;
       if (score < bestScore) {
@@ -251,51 +301,47 @@ export class BotBrain {
     if (best !== this.target) this.seenFor = 0;
     if (best) this.lastSeen = { x: best.x, z: best.z };
     this.target = best;
-
-    // Zielfehler neu würfeln (abhängig von Entfernung und Können)
+    // Zielfehler abhängig von Entfernung und Können
     if (best) {
       const d = Math.hypot(best.x - p.x, best.z - p.z);
       const err = (0.03 + d * 0.0022) * this.aimSkill;
       this.errYaw = (this.rand() - 0.5) * 2 * err;
       this.errPitch = (this.rand() - 0.5) * 2 * err * 0.6;
     }
+    return best;
+  }
 
-    // 2) Waffenwahl
-    this.chooseWeapon(best ? Math.hypot(best.x - p.x, best.z - p.z) : 25);
-
-    if (best) return;
-
-    // 3) Ziele ohne Kampf
-    if (p.gliding) {
-      if (!this.goal) {
-        const item = this.nearestLoot((it) => it.t === 'weapon', 60);
-        this.goal = item ? { x: item.x, z: item.z } : { x: p.x * 0.6, z: p.z * 0.6 };
-        this.goalItem = item;
-      }
-      return;
-    }
-
-    if (zone) {
-      const tx = zone.to.cx;
-      const tz = zone.to.cz;
-      const tr = zone.to.r;
-      const dTarget = Math.hypot(p.x - tx, p.z - tz);
-      const urgent = zone.isOutside(p.x, p.z)
-        || (dTarget > tr * 0.9 && (zone.stage === 'shrink' || (zone.stage === 'wait' && zone.timer < 18)));
-      if (urgent) {
-        const k = tr > 2 ? (tr * 0.45) / Math.max(dTarget, 1) : 0;
-        this.goal = { x: tx + (p.x - tx) * k, z: tz + (p.z - tz) * k };
-        this.goalItem = null;
-        return;
-      }
-    }
-
-    if (this.goalItem && !room.loot.has(this.goalItem.id)) {
-      this.goalItem = null;
-      this.goal = null;
-    }
+  // Im Gleitflug eine Waffe als Landeplatz anpeilen (sonst Richtung Mitte)
+  planLanding() {
     if (this.goal) return;
+    const p = this.p;
+    const at = this.dropAt || p;
+    const item = this.nearestLoot((it) => it.t === 'weapon', 60, at);
+    this.goal = item ? { x: item.x, z: item.z } : this.dropAt ? { x: at.x, z: at.z } : { x: p.x * 0.6, z: p.z * 0.6 };
+    this.goalItem = item;
+  }
 
+  // Rechtzeitig in die nächste Zone laufen. true, wenn das Vorrang hat.
+  planZoneEscape() {
+    const p = this.p;
+    const zone = this.room.zone;
+    if (!zone) return false;
+    const tx = zone.to.cx;
+    const tz = zone.to.cz;
+    const tr = zone.to.r;
+    const dTarget = Math.hypot(p.x - tx, p.z - tz);
+    const urgent = zone.isOutside(p.x, p.z)
+      || (dTarget > tr * 0.9 && (zone.stage === 'shrink' || (zone.stage === 'wait' && zone.timer < 18)));
+    if (!urgent) return false;
+    const k = tr > 2 ? (tr * 0.45) / Math.max(dTarget, 1) : 0;
+    this.goal = { x: tx + (p.x - tx) * k, z: tz + (p.z - tz) * k };
+    this.goalItem = null;
+    return true;
+  }
+
+  // Passende Beute suchen: Waffe, Munition, Heilung, Schild, bessere Waffe
+  planLoot() {
+    const p = this.p;
     const guns = p.slots.filter((s) => s && WEAPONS[s.w].type === 'gun');
     const totalAmmo = guns.reduce((a, s) => a + s.ammo, 0);
     let item = null;
@@ -308,13 +354,16 @@ export class BotBrain {
       const worst = Math.min(...guns.map((g) => WEAPONS[g.w].rarity));
       item = this.nearestLoot((it) => it.t === 'weapon' && WEAPONS[it.w].rarity > worst && !guns.some((g) => g.w === it.w), 35);
     }
-    if (item) {
-      this.goal = { x: item.x, z: item.z };
-      this.goalItem = item;
-      return;
-    }
+    if (!item) return false;
+    this.goal = { x: item.x, z: item.z };
+    this.goalItem = item;
+    return true;
+  }
 
-    // Erkunden: zufälliger Punkt innerhalb der (zukünftigen) Zone
+  // Erkunden: letzte Feindsichtung oder zufälliger freier Punkt innerhalb der (zukünftigen) Zone
+  planExplore() {
+    const p = this.p;
+    const zone = this.room.zone;
     if (this.lastSeen && this.rand() < 0.5) {
       this.goal = this.lastSeen;
       this.lastSeen = null;
@@ -330,7 +379,7 @@ export class BotBrain {
       const d = Math.sqrt(this.rand()) * r;
       const x = Math.max(-ARENA_HALF + 5, Math.min(ARENA_HALF - 5, (local ? p.x : cx) + Math.cos(a) * d));
       const z = Math.max(-ARENA_HALF + 5, Math.min(ARENA_HALF - 5, (local ? p.z : cz) + Math.sin(a) * d));
-      if (!pointInsideCollider(world, x, z, 1)) {
+      if (!pointInsideCollider(this.room.world, x, z, 1)) {
         this.goal = { x, z };
         this.goalItem = null;
         return;
@@ -346,10 +395,13 @@ export class BotBrain {
       const s = p.slots[i];
       if (!s || s.ammo <= 0) continue;
       const W = WEAPONS[s.w];
+      // Seltenheit zählt, die passende Entfernung aber mehr: jede Waffe hat ihren Bereich
       let score = W.rarity + 1;
-      if (s.w === 'shotgun') score += distance < 10 ? 4 : distance > 22 ? -2 : 0;
+      if (s.w === 'shotgun') score += distance < 8 ? 5 : distance < 14 ? 1 : -4;
+      if (s.w === 'smg') score += distance < 18 ? 3 : distance > 30 ? -3 : 0;
+      if (s.w === 'rifle') score += distance >= 15 && distance <= 70 ? 2 : 0;
+      if (s.w === 'pistol') score += distance >= 25 && distance <= 90 ? 2 : 0;
       if (s.w === 'sniper') score += distance > 35 ? 4 : distance < 12 ? -3 : 0;
-      if (s.w === 'smg') score += distance < 18 ? 2 : 0;
       if (score > bestScore) {
         bestScore = score;
         bestSlot = i;
@@ -358,8 +410,8 @@ export class BotBrain {
     if (bestSlot !== p.active) this.wantSlot = bestSlot;
   }
 
-  nearestLoot(filter, maxDist) {
-    const p = this.p;
+  nearestLoot(filter, maxDist, from = this.p) {
+    const p = from;
     const zone = this.room.zone;
     let best = null;
     let bestD = maxDist * maxDist;

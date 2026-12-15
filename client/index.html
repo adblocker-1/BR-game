@@ -58,7 +58,7 @@
               <input id="name-input" type="text" maxlength="16" placeholder="Zufälliger Name" autocomplete="off" />
             </label>
             <button id="btn-single"><span>Einzelspieler<small>Gegen KI</small></span><i></i></button>
-            <button id="btn-multi"><span>Mehrspieler<small>Online mit bis zu 12 Spielern</small></span><i></i></button>
+            <button id="btn-multi"><span>Mehrspieler<small>Online mit bis zu 24 Spielern</small></span><i></i></button>
             <label class="room">Raumcode
               <input id="code-input" type="text" maxlength="8" placeholder="Optional" autocomplete="off" />
             </label>
@@ -86,6 +86,7 @@
               <summary>Steuerung</summary>
               <ul>
                 <li><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> bewegen · <kbd>Shift</kbd> sprinten · <kbd>Leertaste</kbd> springen</li>
+                <li><kbd>C</kbd> ducken · im Sprint <kbd>C</kbd> = Slide · <kbd>Leertaste</kbd> vom Drachen abspringen</li>
                 <li><kbd>Maus</kbd> umsehen · <kbd>Linksklick</kbd> angreifen/schießen</li>
                 <li><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> / Mausrad Waffe wechseln · <kbd>E</kbd> Waffe aufnehmen/tauschen</li>
                 <li><kbd>Tab</kbd> Teilnehmerübersicht · <kbd>M</kbd> Ton an/aus · <kbd>Esc</kbd> Maus freigeben</li>
@@ -160,7 +161,7 @@
       <div class="panel lock-panel">
         <h2>Klicke hier, um die Steuerung zu aktivieren</h2>
         <p>Die Partie läuft weiter. Mit der Maus drehst du die Kamera. Mit <kbd>Esc</kbd> gibst du sie wieder frei.</p>
-        <p class="small muted">WASD bewegen · Shift sprinten · Leertaste springen · Linksklick angreifen · E aufnehmen · 1/2/3 Waffen</p>
+        <p class="small muted">WASD bewegen · Shift sprinten · Leertaste springen · C ducken/sliden · Linksklick angreifen · E aufnehmen · 1/2/3 Waffen</p>
         <button id="btn-leave-match" class="small-btn">Partie verlassen</button>
       </div>
     </section>
@@ -170,10 +171,12 @@
       <div class="panel results-panel">
         <h2 id="results-title">Ergebnis</h2>
         <p id="results-sub"></p>
-        <table class="standings">
-          <thead><tr><th>Platz</th><th>Name</th><th>Eliminierungen</th><th>Schaden</th></tr></thead>
-          <tbody id="results-body"></tbody>
-        </table>
+        <div class="standings-scroll">
+          <table class="standings">
+            <thead><tr><th>Platz</th><th>Name</th><th>Eliminierungen</th><th>Schaden</th></tr></thead>
+            <tbody id="results-body"></tbody>
+          </table>
+        </div>
         <div class="row">
           <button id="btn-again" class="big-btn primary">Nochmal spielen</button>
           <button id="btn-results-menu" class="big-btn">Hauptmenü</button>

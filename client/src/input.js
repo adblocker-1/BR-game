@@ -120,6 +120,7 @@ export class Input {
     if (k.has('KeyD') || k.has('ArrowRight')) bits |= KEY.RIGHT;
     if (k.has('Space')) bits |= KEY.JUMP;
     if (k.has('ShiftLeft') || k.has('ShiftRight')) bits |= KEY.SPRINT;
+    if (k.has('KeyC')) bits |= KEY.CROUCH; // Ducken (im Sprint: Slide); Strg wäre mit W = Tab schließen
     if (this.mouseDown) bits |= KEY.FIRE;
     if (this.useLatch) {
       bits |= KEY.USE;

@@ -4,10 +4,10 @@ import { DISTRICTS } from '../shared/districts.js';
 import { createWorld, stepPlayer, reachableLoot, raycastWorld } from '../shared/world.js';
 import { KEY, TICK_DT, ZONE_PHASES, ARENA_HALF, ZONE_START_RADIUS } from '../shared/constants.js';
 
-test('Der Startring deckt die ganze Karte ab und die Zone schließt nach gut acht Minuten', () => {
+test('Der Startring deckt die ganze Karte ab und die Zone schließt nach knapp zehn Minuten', () => {
   assert.ok(ZONE_START_RADIUS >= Math.SQRT2 * ARENA_HALF);
   const duration = ZONE_PHASES.reduce((n, p) => n+p.wait+p.shrink,0);
-  assert.ok(duration > 480 && duration < 540);
+  assert.ok(duration > 560 && duration < 620, `Zonendauer ${duration} s`);
 });
 
 for (const site of DISTRICTS) {

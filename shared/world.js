@@ -7,12 +7,13 @@ import { mulberry32, randRange, randInt, pick } from './rng.js';
 import {
   ARENA_HALF, PLAYER_RADIUS, PLAYER_HEIGHT, STEP_HEIGHT, KEY, WATER_LEVEL,
   WALK_SPEED, SPRINT_SPEED, AIR_ACCELERATION, JUMP_SPEED, GRAVITY, GLIDE_FALL_SPEED, GLIDE_SPEED,
-  EYE_HEIGHT, SHOULDER_OFFSET,
+  EYE_HEIGHT, SHOULDER_OFFSET, CROUCH_HEIGHT, CROUCH_EYE_HEIGHT, CROUCH_SPEED, SLIDE_MIN_SPEED,
+  SLIDE_BOOST_SPEED, SLIDE_FRICTION, SLIDE_SLOPE_GRAVITY, SLIDE_END_SPEED, SLIDE_MAX_TIME, SLIDE_COOLDOWN, SLIDE_STEER,
 } from './constants.js';
 
 const CELL = 16;
 const GRID_OFFSET = 256;
-const MAX_TERRAIN = 7;
+const MAX_TERRAIN = 15; // höchster Geländepunkt (Wellen + Hügel) für Strahltests
 
 const WALL_COLORS = ['#fff4e0', '#f6e7d8', '#e8f1f2', '#fdebd3'];
 const ROOF_COLORS = ['#d94f5c', '#3a7ca5', '#5c946e', '#8a5cc2', '#e07a3f'];
@@ -26,21 +27,26 @@ function clamp(v, a, b) {
   return v < a ? a : v > b ? b : v;
 }
 
-export function createWorld(seed) {
-  const rand = mulberry32(seed >>> 0);
-  const world = {
-    seed: seed >>> 0,
-    ox: rand() * 1000,
-    oz: rand() * 1000,
-    colliders: [],
-    decor: [],
-    lootSpots: [],
-    grid: new Map(),
-    _stamp: 0,
-    _query: [],
-  };
-  world.heightAt = (x, z) => terrainHeight(world, x, z);
+// Mengen je Objektart (für 900 × 900 m; Dichte wie zuvor auf 600 × 600 m)
+// Dorfringe als Anteil des Wegs bis zum Kartenrand in der jeweiligen Richtung: die Ringe sind
+// quadratisch, damit auch die Ecken der Karte bebaut sind (auf den Achsen ~80/170/260/350 m)
+const VILLAGE_RINGS = [0.2, 0.42, 0.64, 0.86];
+// Dörfer je Ring (34 insgesamt): außen mehr, damit der Abstand zwischen Dörfern ähnlich bleibt
+const VILLAGE_RING_COUNTS = [4, 7, 10, 13];
+const VILLAGE_EDGE = ARENA_HALF - 45;
+const CRATE_COUNT = 190;
+const WALL_COUNT = 155;
+const ROCK_COUNT = 280;
+const TREE_COUNT = 940;
+const OPEN_LOOT_COUNT = 280;
+const FLOWER_COUNT = 1600;
+const TOWER_COUNT = 12;
+const TOWER_DECK = 6.2; // Höhe der Turmplattform über dem Boden
+const SHRINE_COUNT = 28;
+const CART_COUNT = 48;
 
+// Hilfsfunktionen zum Platzieren: Belegung (Kreise), trockener Boden, Kollider + Dekoration
+function createPlacer(world) {
   const occupied = [];
   const isFree = (x, z, r) => {
     if (Math.abs(x) > ARENA_HALF - r - 3 || Math.abs(z) > ARENA_HALF - r - 3) return false;
@@ -58,13 +64,11 @@ export function createWorld(seed) {
     world.heightAt(x, z), world.heightAt(x - r, z - r), world.heightAt(x + r, z - r),
     world.heightAt(x - r, z + r), world.heightAt(x + r, z + r),
   ) > WATER_LEVEL + 0.25;
-
   const minHeightAround = (x, z, hx, hz) => Math.min(
     world.heightAt(x, z),
     world.heightAt(x - hx, z - hz), world.heightAt(x + hx, z - hz),
     world.heightAt(x - hx, z + hz), world.heightAt(x + hx, z + hz),
   );
-
   const addBox = (x, z, hx, hz, h, extra) => {
     const y0 = minHeightAround(x, z, hx, hz) - 0.35;
     const c = { t: 'b', x, z, hx, hz, h: h + 0.35, y0 };
@@ -79,141 +83,183 @@ export function createWorld(seed) {
     if (extra) world.decor.push({ ...extra, x, z, r, h: c.h, y0 });
     return c;
   };
+  return { world, isFree, occupy, isDry, addBox, addCyl };
+}
 
-  // 1) Zentraler Platz mit Tor (Torii-ähnlicher Bogen, frei gestaltet)
-  {
-    const y0 = world.heightAt(0, 0);
-    world.decor.push({ type: 'gate', x: 0, z: 0, y0: y0 - 0.3 });
-    addCyl(-3.4, 0, 0.45, 6.5);
-    addCyl(3.4, 0, 0.45, 6.5);
-    occupy(0, 0, 7);
-    for (let i = 0; i < 4; i++) {
-      const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
-      const lx = Math.cos(a) * 11;
-      const lz = Math.sin(a) * 11;
-      addCyl(lx, lz, 0.4, 1.6, { type: 'lantern' });
-      occupy(lx, lz, 1.2);
-    }
-    world.lootSpots.push({ x: 0, z: 5, kind: 'center' }, { x: 0, z: -5, kind: 'center' }, { x: 7, z: 7, kind: 'center' });
+// count Objekte mit je bis zu attempts Versuchen platzieren; place() liefert true bei Erfolg
+function scatter(count, attempts, place) {
+  for (let i = 0; i < count; i++) {
+    for (let attempt = 0; attempt < attempts; attempt++) if (place()) break;
   }
+}
 
-  for (const site of DISTRICTS) {
-    occupy(site.x, site.z, 22);
-    addDistrict(world, site);
+// Zentraler Platz mit Tor (Torii-ähnlicher Bogen, frei gestaltet) und Laternen
+function placePlaza({ world, occupy, addCyl }) {
+  const y0 = world.heightAt(0, 0);
+  world.decor.push({ type: 'gate', x: 0, z: 0, y0: y0 - 0.3 });
+  addCyl(-3.4, 0, 0.45, 6.5);
+  addCyl(3.4, 0, 0.45, 6.5);
+  occupy(0, 0, 7);
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
+    const lx = Math.cos(a) * 11;
+    const lz = Math.sin(a) * 11;
+    addCyl(lx, lz, 0.4, 1.6, { type: 'lantern' });
+    occupy(lx, lz, 1.2);
   }
+  world.lootSpots.push({ x: 0, z: 5, kind: 'center' }, { x: 0, z: -5, kind: 'center' }, { x: 7, z: 7, kind: 'center' });
+}
 
-  // 2) Dörfer mit Häusern
-  const villageCount = 19;
+// Dörfer mit 3–5 Häusern auf vier Ringen um die Mitte, jeweils mit Brunnen
+function placeVillages({ world, isFree, occupy, isDry, addBox, addCyl }, rand) {
   const baseAngle = rand() * Math.PI * 2;
-  for (let v = 0; v < villageCount; v++) {
-    const ang = baseAngle + (v / villageCount) * Math.PI * 2 + randRange(rand, -0.3, 0.3);
-    const dist = [68, 148, 240][v % 3] + randRange(rand, -17, 17);
+  const sites = [];
+  VILLAGE_RING_COUNTS.forEach((n, ring) => {
+    const offset = baseAngle + ring * 0.9;
+    for (let i = 0; i < n; i++) sites.push({ ring, ang: offset + (i / n) * Math.PI * 2 + randRange(rand, -0.6, 0.6) / n * Math.PI });
+  });
+  for (const { ring, ang } of sites) {
+    const toEdge = VILLAGE_EDGE / Math.max(Math.abs(Math.cos(ang)), Math.abs(Math.sin(ang)));
+    const dist = VILLAGE_RINGS[ring] * toEdge + randRange(rand, -17, 17);
     const vx = Math.cos(ang) * dist;
     const vz = Math.sin(ang) * dist;
-    const houses = randInt(rand, 3, 5);
-    for (let h = 0; h < houses; h++) {
-      for (let attempt = 0; attempt < 25; attempt++) {
-        const hx = randRange(rand, 3, 5);
-        const hz = randRange(rand, 3, 4.5);
-        const x = vx + randRange(rand, -18, 18);
-        const z = vz + randRange(rand, -18, 18);
-        const r = Math.hypot(hx, hz) + 2.5;
-        if (!isFree(x, z, r) || !isDry(x, z, Math.max(hx, hz) + 1)) continue;
-        occupy(x, z, r);
-        const height = randRange(rand, 4.5, 6.5);
-        addBox(x, z, hx, hz, height, {
-          type: 'house',
-          wall: pick(rand, WALL_COLORS),
-          roof: pick(rand, ROOF_COLORS),
-          door: randInt(rand, 0, 3),
-        });
-        world.lootSpots.push({ x: x + hx + 1.6, z, kind: 'house' });
-        world.lootSpots.push({ x: x - hx - 1.6, z: z + randRange(rand, -hz, hz) * 0.6, kind: 'house' });
-        if (rand() < 0.6) world.lootSpots.push({ x, z: z + hz + 1.6, kind: 'house' });
-        break;
-      }
+    // Brunnen auf dem Dorfplatz (zuerst, die Häuser gruppieren sich darum)
+    if (isFree(vx, vz, 2.6) && isDry(vx, vz, 1.4)) {
+      occupy(vx, vz, 4.5);
+      addCyl(vx, vz, 1.0, 1.0, { type: 'well', rot: rand() * Math.PI });
+      world.lootSpots.push({ x: vx + 1.9, z: vz, kind: 'well' });
     }
-  }
-
-  // 3) Kistenstapel (überspringbar, Deckung)
-  for (let i = 0; i < 85; i++) {
-    for (let attempt = 0; attempt < 20; attempt++) {
-      const x = randRange(rand, -ARENA_HALF + 10, ARENA_HALF - 10);
-      const z = randRange(rand, -ARENA_HALF + 10, ARENA_HALF - 10);
-      if (!isFree(x, z, 3.5) || !isDry(x, z, 2)) continue;
-      occupy(x, z, 3.5);
-      const count = randInt(rand, 1, 4);
-      for (let k = 0; k < count; k++) {
-        const cx = x + (k % 2) * 1.45 - 0.7;
-        const cz = z + Math.floor(k / 2) * 1.45 - 0.7;
-        addBox(cx, cz, 0.65, 0.65, 1.3, { type: 'crate' });
-      }
-      world.lootSpots.push({ x: x + 2.4, z: z + 0.5, kind: 'crate' });
-      break;
-    }
-  }
-
-  // 4) Niedrige Steinmauern
-  for (let i = 0; i < 69; i++) {
-    for (let attempt = 0; attempt < 20; attempt++) {
-      const x = randRange(rand, -ARENA_HALF + 12, ARENA_HALF - 12);
-      const z = randRange(rand, -ARENA_HALF + 12, ARENA_HALF - 12);
-      const len = randRange(rand, 3, 6);
-      if (!isFree(x, z, len + 1) || !isDry(x, z, len)) continue;
-      occupy(x, z, len + 1);
-      const alongX = rand() < 0.5;
-      addBox(x, z, alongX ? len : 0.45, alongX ? 0.45 : len, 1.15, { type: 'wall' });
-      break;
-    }
-  }
-
-  // 5) Felsen
-  for (let i = 0; i < 124; i++) {
-    for (let attempt = 0; attempt < 20; attempt++) {
-      const x = randRange(rand, -ARENA_HALF + 6, ARENA_HALF - 6);
-      const z = randRange(rand, -ARENA_HALF + 6, ARENA_HALF - 6);
-      const r = randRange(rand, 1.0, 2.6);
-      if (!isFree(x, z, r + 1)) continue;
-      occupy(x, z, r + 1);
-      addCyl(x, z, r, randRange(rand, 1.6, 3.4), { type: 'rock', rot: rand() * Math.PI });
-      break;
-    }
-  }
-
-  // 6) Bäume (Kirschblüte und Kiefer)
-  for (let i = 0; i < 416; i++) {
-    for (let attempt = 0; attempt < 15; attempt++) {
-      const x = randRange(rand, -ARENA_HALF + 4, ARENA_HALF - 4);
-      const z = randRange(rand, -ARENA_HALF + 4, ARENA_HALF - 4);
-      if (!isFree(x, z, 2.2) || !isDry(x, z, 0.5)) continue;
-      occupy(x, z, 2.2);
-      addCyl(x, z, 0.45, 7, {
-        type: 'tree',
-        kind: rand() < 0.55 ? 'cherry' : 'pine',
-        scale: randRange(rand, 0.85, 1.25),
-        rot: rand() * Math.PI * 2,
+    scatter(randInt(rand, 3, 5), 25, () => {
+      const hx = randRange(rand, 3, 5);
+      const hz = randRange(rand, 3, 4.5);
+      const x = vx + randRange(rand, -18, 18);
+      const z = vz + randRange(rand, -18, 18);
+      const r = Math.hypot(hx, hz) + 2.5;
+      if (!isFree(x, z, r) || !isDry(x, z, Math.max(hx, hz) + 1)) return false;
+      occupy(x, z, r);
+      const height = randRange(rand, 4.5, 6.5);
+      addBox(x, z, hx, hz, height, {
+        type: 'house',
+        wall: pick(rand, WALL_COLORS),
+        roof: pick(rand, ROOF_COLORS),
+        door: randInt(rand, 0, 3),
       });
-      break;
-    }
+      world.lootSpots.push({ x: x + hx + 1.6, z, kind: 'house' });
+      world.lootSpots.push({ x: x - hx - 1.6, z: z + randRange(rand, -hz, hz) * 0.6, kind: 'house' });
+      if (rand() < 0.6) world.lootSpots.push({ x, z: z + hz + 1.6, kind: 'house' });
+      return true;
+    });
   }
+}
 
-  // 7) Zusätzliche Beutepunkte im offenen Gelände
-  for (let i = 0; i < 125; i++) {
+// Wahrzeichen: Wachtürme (Plattform zum Landen), Schreine und Heukarren
+function placeLandmarks({ world, isFree, occupy, isDry, addBox, addCyl }, rand) {
+  scatter(TOWER_COUNT, 30, () => {
+    const x = randRange(rand, -ARENA_HALF + 30, ARENA_HALF - 30);
+    const z = randRange(rand, -ARENA_HALF + 30, ARENA_HALF - 30);
+    if (Math.hypot(x, z) < 60 || !isFree(x, z, 5) || !isDry(x, z, 3)) return false;
+    occupy(x, z, 5);
+    const base = Math.min(world.heightAt(x - 2, z - 2), world.heightAt(x + 2, z - 2), world.heightAt(x - 2, z + 2), world.heightAt(x + 2, z + 2));
+    for (const [px, pz] of [[-1.8, -1.8], [1.8, -1.8], [-1.8, 1.8], [1.8, 1.8]]) addCyl(x + px, z + pz, 0.22, TOWER_DECK + 2.6);
+    // Plattform: man kann im Gleitflug darauf landen (Aussichtspunkt), darunter liegt Beute
+    world.colliders.push({ t: 'b', x, z, hx: 2.3, hz: 2.3, h: 0.3, y0: base + TOWER_DECK, type: 'roof' });
+    world.decor.push({ type: 'tower', x, z, y0: base, deck: TOWER_DECK, rot: rand() < 0.5 ? 0 : Math.PI / 2 });
+    world.lootSpots.push({ x, z, kind: 'tower' });
+    return true;
+  });
+  scatter(SHRINE_COUNT, 25, () => {
+    const x = randRange(rand, -ARENA_HALF + 15, ARENA_HALF - 15);
+    const z = randRange(rand, -ARENA_HALF + 15, ARENA_HALF - 15);
+    if (!isFree(x, z, 3.2) || !isDry(x, z, 1.5)) return false;
+    occupy(x, z, 3.2);
+    const alongX = rand() < 0.5;
+    addBox(x, z, alongX ? 0.9 : 0.7, alongX ? 0.7 : 0.9, 1.7, { type: 'shrine', facing: alongX ? 1 : 0 });
+    world.lootSpots.push(alongX ? { x, z: z + 1.9, kind: 'shrine' } : { x: x + 1.9, z, kind: 'shrine' });
+    return true;
+  });
+  scatter(CART_COUNT, 20, () => {
+    const x = randRange(rand, -ARENA_HALF + 10, ARENA_HALF - 10);
+    const z = randRange(rand, -ARENA_HALF + 10, ARENA_HALF - 10);
+    if (!isFree(x, z, 3) || !isDry(x, z, 1.5)) return false;
+    occupy(x, z, 3);
+    const alongX = rand() < 0.5;
+    addBox(x, z, alongX ? 1.3 : 0.8, alongX ? 0.8 : 1.3, 1.25, { type: 'cart', alongX });
+    return true;
+  });
+}
+
+// Deckung und Natur: Kistenstapel, Steinmauern, Felsen, Bäume
+function placeCoverAndNature({ world, isFree, occupy, isDry, addBox, addCyl }, rand) {
+  // Kistenstapel (überspringbar, Deckung)
+  scatter(CRATE_COUNT, 20, () => {
+    const x = randRange(rand, -ARENA_HALF + 10, ARENA_HALF - 10);
+    const z = randRange(rand, -ARENA_HALF + 10, ARENA_HALF - 10);
+    if (!isFree(x, z, 3.5) || !isDry(x, z, 2)) return false;
+    occupy(x, z, 3.5);
+    const count = randInt(rand, 1, 4);
+    for (let k = 0; k < count; k++) {
+      const cx = x + (k % 2) * 1.45 - 0.7;
+      const cz = z + Math.floor(k / 2) * 1.45 - 0.7;
+      addBox(cx, cz, 0.65, 0.65, 1.3, { type: 'crate' });
+    }
+    world.lootSpots.push({ x: x + 2.4, z: z + 0.5, kind: 'crate' });
+    return true;
+  });
+  // Niedrige Steinmauern
+  scatter(WALL_COUNT, 20, () => {
+    const x = randRange(rand, -ARENA_HALF + 12, ARENA_HALF - 12);
+    const z = randRange(rand, -ARENA_HALF + 12, ARENA_HALF - 12);
+    const len = randRange(rand, 3, 6);
+    if (!isFree(x, z, len + 1) || !isDry(x, z, len)) return false;
+    occupy(x, z, len + 1);
+    const alongX = rand() < 0.5;
+    addBox(x, z, alongX ? len : 0.45, alongX ? 0.45 : len, 1.15, { type: 'wall' });
+    return true;
+  });
+  // Felsen
+  scatter(ROCK_COUNT, 20, () => {
+    const x = randRange(rand, -ARENA_HALF + 6, ARENA_HALF - 6);
+    const z = randRange(rand, -ARENA_HALF + 6, ARENA_HALF - 6);
+    const r = randRange(rand, 1.0, 2.6);
+    if (!isFree(x, z, r + 1)) return false;
+    occupy(x, z, r + 1);
+    addCyl(x, z, r, randRange(rand, 1.6, 3.4), { type: 'rock', rot: rand() * Math.PI });
+    return true;
+  });
+  // Bäume (Kirschblüte und Kiefer)
+  scatter(TREE_COUNT, 15, () => {
+    const x = randRange(rand, -ARENA_HALF + 4, ARENA_HALF - 4);
+    const z = randRange(rand, -ARENA_HALF + 4, ARENA_HALF - 4);
+    if (!isFree(x, z, 2.2) || !isDry(x, z, 0.5)) return false;
+    occupy(x, z, 2.2);
+    addCyl(x, z, 0.45, 7, {
+      type: 'tree',
+      kind: rand() < 0.55 ? 'cherry' : 'pine',
+      scale: randRange(rand, 0.85, 1.25),
+      rot: rand() * Math.PI * 2,
+    });
+    return true;
+  });
+}
+
+// Beutepunkte im offenen Gelände und Blumen/Grasbüschel ohne Kollision
+function placeOpenLootAndFlowers(world, rand) {
+  for (let i = 0; i < OPEN_LOOT_COUNT; i++) {
     const x = randRange(rand, -ARENA_HALF + 8, ARENA_HALF - 8);
     const z = randRange(rand, -ARENA_HALF + 8, ARENA_HALF - 8);
     world.lootSpots.push({ x, z, kind: 'open' });
   }
-
-  // Dekoration ohne Kollision: Blumen/Grasbüschel
-  for (let i = 0; i < 715; i++) {
+  for (let i = 0; i < FLOWER_COUNT; i++) {
     const x = randRange(rand, -ARENA_HALF + 2, ARENA_HALF - 2);
     const z = randRange(rand, -ARENA_HALF + 2, ARENA_HALF - 2);
     world.decor.push({ type: 'flower', x, z, y0: 0, color: rand() < 0.5 ? 0 : rand() < 0.5 ? 1 : 2, rot: rand() * 6.28 });
   }
   for (const d of world.decor) if (d.type === 'flower') d.y0 = world.heightAt(d.x, d.z);
+}
 
-  // Kleine Haine an Platz und Gebäuden. Separater Zufallsgenerator lässt
-  // die bestehenden Grundrisse und Beutepunkte eines Seeds unverändert.
+// Kleine Haine an Platz und Gebäuden. Separater Zufallsgenerator lässt
+// die bestehenden Grundrisse und Beutepunkte eines Seeds unverändert.
+function placeGroves({ world, isFree, occupy, isDry, addCyl }) {
   const grove = mulberry32(world.seed ^ 58431);
   const sapling = (x,z,scale) => {
     if (!isFree(x,z,2.1) || !isDry(x,z,0.6)) return;
@@ -230,6 +276,35 @@ export function createWorld(seed) {
     const a=grove()*Math.PI*2;
     sapling(d.x+Math.cos(a)*10,d.z+Math.sin(a)*10,0.77+grove()*0.46);
   }
+}
+
+// Deterministische Arena aus einem Startwert (Server und Client erzeugen dieselbe Welt)
+export function createWorld(seed) {
+  const rand = mulberry32(seed >>> 0);
+  const world = {
+    seed: seed >>> 0,
+    ox: rand() * 1000,
+    oz: rand() * 1000,
+    colliders: [],
+    decor: [],
+    lootSpots: [],
+    grid: new Map(),
+    _stamp: 0,
+    _query: [],
+  };
+  world.heightAt = (x, z) => terrainHeight(world, x, z);
+  const placer = createPlacer(world);
+
+  placePlaza(placer);
+  for (const site of DISTRICTS) {
+    placer.occupy(site.x, site.z, 22);
+    addDistrict(world, site);
+  }
+  placeVillages(placer, rand);
+  placeLandmarks(placer, rand);
+  placeCoverAndNature(placer, rand);
+  placeOpenLootAndFlowers(world, rand);
+  placeGroves(placer);
   buildGrid(world);
 
   // Beutepunkte bereinigen: nicht in Hindernissen, innerhalb der Arena
@@ -251,16 +326,27 @@ export function terrainHeight(world, x, z) {
   const d = Math.hypot(x, z);
   const flat = 0.2 + 0.8 * smoothstep(10, 34, d);
   let v = h * flat;
+  // Breite Hügel im Außenbereich (Aussichtspunkte); um Gebäude sanft auf Bodenhöhe 0 auslaufend
+  let hills = smoothstep(HILL_START, HILL_FULL, d) * (HILL_BASE + HILL_VAR * Math.sin(X * 0.0105 + 1.3) * Math.cos(Z * 0.0093 - 0.7));
   for (const site of DISTRICTS) {
     const edge = Math.max(Math.abs(x-site.x)-19, Math.abs(z-site.z)-14);
     if (edge < 22) v *= smoothstep(0, 22, edge);
+    if (edge < 80) hills *= smoothstep(0, 80, edge);
   }
+  v += hills;
   // Senken auslaufen lassen: unterhalb der Wasserlinie wird der Boden flach (Teiche bleiben knöcheltief)
   if (v < TERRAIN_FLOOR_START) v = TERRAIN_FLOOR_START - 0.45 * (1 - Math.exp((v - TERRAIN_FLOOR_START) * 1.5));
   return v;
 }
 
 export const TERRAIN_FLOOR_START = WATER_LEVEL - 0.05;
+// Obergrenze der Geländesteigung (m Höhe je m Strecke) für das schnelle Abtasten in raycastTerrain;
+// test/bigmap.test.js prüft sie für mehrere Startwerte.
+export const TERRAIN_SLOPE_LIMIT = 1.5;
+export const HILL_START = 140;
+export const HILL_FULL = 300;
+export const HILL_BASE = 4.2;
+export const HILL_VAR = 3.8;
 
 function cellKey(cx, cz) {
   return cx * 4096 + cz;
@@ -323,14 +409,36 @@ export function pointInsideCollider(world, x, z, margin = 0) {
   return false;
 }
 
+// Aktuelle Körperhöhe und Augenhöhe (geduckt niedriger)
+export function bodyHeight(s) {
+  return s.crouching ? CROUCH_HEIGHT : PLAYER_HEIGHT;
+}
+
+export function eyeHeight(s) {
+  return s.crouching ? CROUCH_EYE_HEIGHT : EYE_HEIGHT;
+}
+
+// Ist über der geduckten Figur Platz zum Aufstehen?
+export function canStand(world, s) {
+  for (const c of collidersNear(world, s.x, s.z, PLAYER_RADIUS)) {
+    if (c.y0 <= s.y + CROUCH_HEIGHT - 0.05 || c.y0 >= s.y + PLAYER_HEIGHT) continue;
+    if (c.t === 'b') {
+      if (Math.abs(s.x - c.x) >= c.hx + PLAYER_RADIUS || Math.abs(s.z - c.z) >= c.hz + PLAYER_RADIUS) continue;
+    } else if (Math.hypot(s.x - c.x, s.z - c.z) >= c.r + PLAYER_RADIUS) continue;
+    return false;
+  }
+  return true;
+}
+
 export function resolveCollisions(world, s) {
   const R = PLAYER_RADIUS;
+  const height = bodyHeight(s);
   for (let iter = 0; iter < 2; iter++) {
     const list = collidersNear(world, s.x, s.z, R + 0.2);
     for (const c of list) {
       const top = c.y0 + c.h;
       if (s.y >= top - STEP_HEIGHT) continue;
-      if (s.y + PLAYER_HEIGHT <= c.y0) continue;
+      if (s.y + height <= c.y0) continue;
       if (c.t === 'b') {
         const px = clamp(s.x, c.x - c.hx, c.x + c.hx);
         const pz = clamp(s.z, c.z - c.hz, c.z + c.hz);
@@ -384,8 +492,12 @@ export function groundHeight(world, x, z, y) {
 }
 
 /**
- * Ein Bewegungsschritt. s = { x, y, z, vx, vy, vz, onGround, gliding }.
+ * Ein Bewegungsschritt. s = { x, y, z, vx, vy, vz, onGround, gliding, crouchHeld, crouching, sliding, slideT, slideCd }.
  * Wird identisch auf Server (maßgeblich) und Client (Vorhersage) ausgeführt.
+ *
+ * Ducken (KEY.CROUCH halten): langsamer, niedriger (Deckung hinter halbhohen Hindernissen), ruhiger zielen.
+ * Slide: Ducken im Sprint startet eine Rutschpartie mit Schwung, die abbremst, bergab länger trägt und
+ * sich leicht lenken lässt. Springen aus dem Slide behält den Schwung.
  */
 export function stepPlayer(world, s, keys, yaw, dt) {
   let f = 0;
@@ -399,26 +511,49 @@ export function stepPlayer(world, s, keys, yaw, dt) {
   let mx = -sin * f + cos * r;
   let mz = -cos * f - sin * r;
   const len = Math.hypot(mx, mz);
-  const sprint = !s.gliding && (keys & KEY.SPRINT) !== 0 && f > 0;
-  const speed = s.gliding ? GLIDE_SPEED : sprint ? SPRINT_SPEED : WALK_SPEED;
+
+  // Ducken und Slide-Beginn (nur am Boden; ein neuer Slide braucht einen neuen Tastendruck)
+  const crouchKey = (keys & KEY.CROUCH) !== 0 && !s.gliding;
+  const crouchEdge = crouchKey && !s.crouchHeld;
+  s.crouchHeld = crouchKey;
+  if (s.slideCd > 0) s.slideCd = Math.max(0, s.slideCd - dt);
+  const vx = s.vx ?? 0, vz = s.vz ?? 0;
+  const ground = Math.hypot(vx, vz);
+  if (crouchEdge && s.onGround && !s.sliding && !(s.slideCd > 0) && ground >= SLIDE_MIN_SPEED) {
+    s.sliding = true;
+    s.slideT = 0;
+    const k = Math.max(ground, SLIDE_BOOST_SPEED) / ground;
+    s.vx = vx * k;
+    s.vz = vz * k;
+  }
+  if (s.sliding || (crouchKey && s.onGround)) s.crouching = true;
+  else if (s.crouching) s.crouching = s.onGround && !canStand(world, s);
+
+  const sprint = !s.gliding && !s.crouching && (keys & KEY.SPRINT) !== 0 && f > 0;
+  const speed = s.gliding ? GLIDE_SPEED : s.crouching ? CROUCH_SPEED : sprint ? SPRINT_SPEED : WALK_SPEED;
   if (len > 0) {
     mx = (mx / len) * speed;
     mz = (mz / len) * speed;
   }
   s.moving = len > 0;
   s.sprinting = sprint && len > 0;
-
-  // Beschleunigung in m/s² als Vektorbetrag begrenzen. Beim Absprung
-  // bleibt der Schwung erhalten, in der Luft ist nur eine Korrektur möglich.
-  const vx = s.vx ?? 0, vz = s.vz ?? 0;
-  const dx = mx - vx, dz = mz - vz;
-  const braking = !len || vx * mx + vz * mz < 0;
   const water = s.onGround && s.y < WATER_LEVEL;
-  const acceleration = s.gliding ? 24 : s.onGround ? (braking ? 74 : 52) : (len ? AIR_ACCELERATION : 1.8);
-  const fraction = Math.min(1, acceleration * dt / Math.max(1e-8, Math.hypot(dx, dz)));
   const drag = water ? Math.exp(-2.8 * dt) : 1;
-  s.vx = (vx + dx * fraction) * drag;
-  s.vz = (vz + dz * fraction) * drag;
+
+  if (s.sliding) {
+    slideVelocity(world, s, mx, mz, len, dt, drag);
+    if (!crouchKey || s.slideT > SLIDE_MAX_TIME || Math.hypot(s.vx, s.vz) < SLIDE_END_SPEED) endSlide(s);
+  } else {
+    // Beschleunigung in m/s² als Vektorbetrag begrenzen. Beim Absprung
+    // bleibt der Schwung erhalten, in der Luft ist nur eine Korrektur möglich.
+    const ux = s.vx ?? 0, uz = s.vz ?? 0;
+    const dx = mx - ux, dz = mz - uz;
+    const braking = !len || ux * mx + uz * mz < 0;
+    const acceleration = s.gliding ? 24 : s.onGround ? (braking ? 74 : 52) : (len ? AIR_ACCELERATION : 1.8);
+    const fraction = Math.min(1, acceleration * dt / Math.max(1e-8, Math.hypot(dx, dz)));
+    s.vx = (ux + dx * fraction) * drag;
+    s.vz = (uz + dz * fraction) * drag;
+  }
   const prevY = s.y;
   s.x += s.vx * dt;
   s.z += s.vz * dt;
@@ -429,9 +564,12 @@ export function stepPlayer(world, s, keys, yaw, dt) {
     const maxFall = (keys & KEY.SPRINT) ? GLIDE_FALL_SPEED * 2.6 : GLIDE_FALL_SPEED;
     s.vy = Math.max(s.vy - GRAVITY * 0.5 * dt, -maxFall);
   } else {
-    if ((keys & KEY.JUMP) && s.onGround) {
+    // Springen: aus dem Slide mit vollem Schwung, geduckt nur, wenn über einem Platz ist
+    if ((keys & KEY.JUMP) && s.onGround && (!s.crouching || s.sliding || canStand(world, s))) {
       s.vy = JUMP_SPEED;
       s.onGround = false;
+      if (s.sliding) endSlide(s);
+      s.crouching = false;
     }
     s.vy = Math.max(s.vy - GRAVITY * dt, -45);
   }
@@ -440,10 +578,10 @@ export function stepPlayer(world, s, keys, yaw, dt) {
   // Unter dem Dach bleibt ein Sprung im Raum, auch von einem Regal aus.
   if (s.vy > 0) {
     for (const c of collidersNear(world, s.x, s.z, PLAYER_RADIUS)) {
-      if (c.type !== 'roof' || prevY + PLAYER_HEIGHT > c.y0) continue;
+      if (c.type !== 'roof' || prevY + bodyHeight(s) > c.y0) continue;
       if (Math.abs(s.x-c.x) > c.hx+PLAYER_RADIUS || Math.abs(s.z-c.z) > c.hz+PLAYER_RADIUS) continue;
-      if (s.y + PLAYER_HEIGHT > c.y0) {
-        s.y = c.y0 - PLAYER_HEIGHT;
+      if (s.y + bodyHeight(s) > c.y0) {
+        s.y = c.y0 - bodyHeight(s);
         s.vy = 0;
       }
     }
@@ -478,8 +616,47 @@ export function stepPlayer(world, s, keys, yaw, dt) {
     s.vy = 0;
   } else {
     s.onGround = false;
+    // Über eine Kante gerutscht: in der Luft endet der Slide, die Figur richtet sich auf
+    if (s.sliding) endSlide(s);
+    s.crouching = false;
   }
   return s;
+}
+
+// Rutschen: lenken (begrenzt), Hangabtrieb und Reibung
+function slideVelocity(world, s, mx, mz, len, dt, drag) {
+  s.slideT += dt;
+  let vx = s.vx;
+  let vz = s.vz;
+  const sp = Math.hypot(vx, vz);
+  if (len > 0 && sp > 0.01) {
+    let d = Math.atan2(mx, mz) - Math.atan2(vx, vz);
+    d = Math.atan2(Math.sin(d), Math.cos(d));
+    if (Math.abs(d) < Math.PI * 0.6) {
+      const turn = clamp(d, -SLIDE_STEER * dt, SLIDE_STEER * dt);
+      const c = Math.cos(turn), n = Math.sin(turn);
+      // Drehung um die Hochachse (Winkel gemessen wie atan2(x, z))
+      const rx = vx * c + vz * n;
+      const rz = -vx * n + vz * c;
+      vx = rx;
+      vz = rz;
+    }
+  }
+  const e = 0.5;
+  const gx = (world.heightAt(s.x + e, s.z) - world.heightAt(s.x - e, s.z)) / (2 * e);
+  const gz = (world.heightAt(s.x, s.z + e) - world.heightAt(s.x, s.z - e)) / (2 * e);
+  vx -= gx * GRAVITY * SLIDE_SLOPE_GRAVITY * dt;
+  vz -= gz * GRAVITY * SLIDE_SLOPE_GRAVITY * dt;
+  const v = Math.hypot(vx, vz);
+  const k = v > 1e-6 ? Math.max(0, v - SLIDE_FRICTION * dt) / v : 0;
+  s.vx = vx * k * drag;
+  s.vz = vz * k * drag;
+}
+
+function endSlide(s) {
+  s.sliding = false;
+  s.slideT = 0;
+  s.slideCd = SLIDE_COOLDOWN;
 }
 
 // ---------- Ziel- und Strahlberechnungen ----------
@@ -493,7 +670,7 @@ export function aimDirection(yaw, pitch) {
 export function aimPivot(s, yaw) {
   return {
     x: s.x + Math.cos(yaw) * SHOULDER_OFFSET,
-    y: s.y + EYE_HEIGHT,
+    y: s.y + eyeHeight(s),
     z: s.z - Math.sin(yaw) * SHOULDER_OFFSET,
   };
 }
@@ -570,14 +747,19 @@ export function raycastTerrain(world, ox, oy, oz, dx, dy, dz, maxDist) {
   if (dy >= 0 && oy > MAX_TERRAIN) return Infinity;
   if (oy < world.heightAt(ox, oz)) return 0;
   const step = 0.8;
+  const close = TERRAIN_SLOPE_LIMIT + Math.abs(dy); // so schnell kann sich der Abstand zum Boden höchstens schließen
   let prev = 0;
-  for (let t = step; ; t += step) {
+  let gap = oy - world.heightAt(ox, oz);
+  for (let t = Math.max(step, gap / close); ; t = prev + Math.max(step, gap / close)) {
     const tt = Math.min(t, maxDist);
     const y = oy + dy * tt;
-    if (y < world.heightAt(ox + dx * tt, oz + dz * tt)) {
+    const ground = world.heightAt(ox + dx * tt, oz + dz * tt);
+    gap = y - ground;
+    if (gap < 0) {
       let lo = prev;
       let hi = tt;
-      for (let i = 0; i < 6; i++) {
+      // Halbieren bis auf ~1 cm (wie bisher bei 0,8 m Schritt und 6 Halbierungen)
+      while (hi - lo > 0.0125) {
         const mid = (lo + hi) / 2;
         if (oy + dy * mid < world.heightAt(ox + dx * mid, oz + dz * mid)) hi = mid;
         else lo = mid;
@@ -594,15 +776,48 @@ export function raycastTerrain(world, ox, oy, oz, dx, dy, dz, maxDist) {
 // Erster Treffer gegen Gelände oder Hindernisse; Infinity, falls nichts innerhalb maxDist
 export function raycastWorld(world, ox, oy, oz, dx, dy, dz, maxDist) {
   let best = raycastTerrain(world, ox, oy, oz, dx, dy, dz, maxDist);
-  const ex = ox + dx * maxDist;
-  const ez = oz + dz * maxDist;
-  const minX = Math.min(ox, ex);
-  const maxX = Math.max(ox, ex);
-  const minZ = Math.min(oz, ez);
-  const maxZ = Math.max(oz, ez);
+  // Rasterfelder entlang des Strahls ablaufen (2D-DDA) und nur deren Hindernisse prüfen.
+  // Ein Treffer bei t liegt in einem Feld, das der Strahl spätestens bei t betritt – daher exakt
+  // dasselbe Ergebnis wie ein Test gegen alle Hindernisse.
+  const stamp = ++world._stamp;
+  let cx = Math.floor((ox + GRID_OFFSET) / CELL);
+  let cz = Math.floor((oz + GRID_OFFSET) / CELL);
+  const stepX = dx > 0 ? 1 : -1;
+  const stepZ = dz > 0 ? 1 : -1;
+  const tDeltaX = dx !== 0 ? CELL / Math.abs(dx) : Infinity;
+  const tDeltaZ = dz !== 0 ? CELL / Math.abs(dz) : Infinity;
+  let tMaxX = dx !== 0 ? ((cx + (dx > 0 ? 1 : 0)) * CELL - GRID_OFFSET - ox) / dx : Infinity;
+  let tMaxZ = dz !== 0 ? ((cz + (dz > 0 ? 1 : 0)) * CELL - GRID_OFFSET - oz) / dz : Infinity;
+  let tCell = 0;
+  while (tCell <= maxDist && tCell <= best) {
+    const list = world.grid.get(cellKey(cx, cz));
+    if (list) {
+      for (const c of list) {
+        if (c._s === stamp) continue;
+        c._s = stamp;
+        const t = c.t === 'b'
+          ? rayBox(ox, oy, oz, dx, dy, dz, c.x - c.hx, c.y0, c.z - c.hz, c.x + c.hx, c.y0 + c.h, c.z + c.hz)
+          : rayCylinder(ox, oy, oz, dx, dy, dz, c.x, c.z, c.r, c.y0, c.y0 + c.h);
+        if (t < best) best = t;
+      }
+    }
+    if (tMaxX < tMaxZ) {
+      tCell = tMaxX;
+      tMaxX += tDeltaX;
+      cx += stepX;
+    } else {
+      tCell = tMaxZ;
+      tMaxZ += tDeltaZ;
+      cz += stepZ;
+    }
+  }
+  return best <= maxDist ? best : Infinity;
+}
+
+// Referenz ohne Raster (für Tests): jedes Hindernis einzeln prüfen
+export function raycastWorldBrute(world, ox, oy, oz, dx, dy, dz, maxDist) {
+  let best = raycastTerrain(world, ox, oy, oz, dx, dy, dz, maxDist);
   for (const c of world.colliders) {
-    const ext = c.t === 'b' ? Math.max(c.hx, c.hz) : c.r;
-    if (c.x + ext < minX || c.x - ext > maxX || c.z + ext < minZ || c.z - ext > maxZ) continue;
     const t = c.t === 'b'
       ? rayBox(ox, oy, oz, dx, dy, dz, c.x - c.hx, c.y0, c.z - c.hz, c.x + c.hx, c.y0 + c.h, c.z + c.hz)
       : rayCylinder(ox, oy, oz, dx, dy, dz, c.x, c.z, c.r, c.y0, c.y0 + c.h);

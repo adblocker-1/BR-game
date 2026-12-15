@@ -13,8 +13,8 @@ export function addInterior(b, detail, site, mat) {
     }
     detail.add(geometry,mat(site.x+x,y,site.z+z,0,angle),color);
   }
-  const school = site.label === 'Schule';
-  const archive = site.label === 'Archiv';
+  const school = (site.style || (site.label === 'Schule' ? 'school' : '')) === 'school';
+  const archive = (site.style || (site.label === 'Archiv' ? 'archive' : '')) === 'archive';
   const wood = '#563d36', brass = '#dbad61';
   const paper = '#fff1d2';
   const light = new THREE.MeshBasicMaterial({ color: '#fff3d4' });

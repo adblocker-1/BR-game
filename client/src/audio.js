@@ -109,4 +109,29 @@ export class Sfx {
   beep() {
     this.tone(880, 0.12, 0.12, 'square');
   }
+
+  // Rutschen über Gras/Kies
+  slide() {
+    this.noise(0.55, 380, 0.6, 0.32, 'bandpass');
+    this.noise(0.35, 1800, 0.8, 0.08, 'highpass');
+  }
+
+  // Absprung vom Drachen: Luftstoß
+  whoosh() {
+    this.noise(0.7, 520, 0.5, 0.5, 'lowpass');
+    this.tone(320, 0.45, 0.06, 'sine', 140);
+  }
+
+  // Drachenruf zu Beginn des Flugs (tiefes, ansteigendes Grollen)
+  roar(volume = 1) {
+    this.tone(90, 1.1, 0.22 * volume, 'sawtooth', 150);
+    this.tone(135, 0.9, 0.1 * volume, 'square', 220, 0.12);
+    this.noise(1.0, 300, 0.7, 0.3 * volume, 'lowpass');
+  }
+
+  // Flügelschlag (leises Brausen)
+  flap(volume = 1) {
+    if (volume <= 0.02) return;
+    this.noise(0.45, 160, 0.9, 0.22 * volume, 'lowpass');
+  }
 }
