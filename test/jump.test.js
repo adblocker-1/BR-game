@@ -143,3 +143,23 @@ test('Server: harte Landung kostet Lebenspunkte am Schild vorbei, tiefer Sturz s
   for (let i = 0; i < 200 && human.alive && !human.onGround; i++) room.applyInput(human, { k: 0, y: 0, p: 0, w: -1 }, TICK_DT);
   assert.equal(human.alive, false);
 });
+
+test('Vorhersage: Abgleich mitten im Sprung reproduziert den Doppelsprung', async () => {
+  const { Predictor } = await import('../client/src/prediction.js');
+  const w = flat();
+  const server = standing();
+  const pred = new Predictor(w);
+  const snap = (s, seq) => ({
+    s: seq, x: s.x, y: s.y, z: s.z, vx: s.vx, vz: s.vz, vy: s.vy, g: s.onGround ? 1 : 0, gl: 0,
+    mv: [0, 0, 0, 0, 0, 0, s.jumpHeld ? 1 : 0, s.airJumps || 0],
+  });
+  pred.reconcile(snap(server, 0));
+  const seq = [KEY.JUMP, 0, 0, 0, 0, 0, KEY.JUMP, KEY.JUMP, 0, 0, KEY.JUMP, 0, 0];
+  seq.forEach((k, i) => pred.predict(i + 1, k, 0));
+  // Server hat bis zum gehaltenen Doppelsprung verarbeitet (Eingabe 7), Rest wird neu abgespielt
+  for (let i = 0; i < 7; i++) stepPlayer(w, server, seq[i], 0, TICK_DT);
+  const before = { ...pred.state };
+  pred.reconcile(snap(server, 7));
+  for (const k of ['x', 'y', 'z', 'vy', 'airJumps']) assert.ok(Math.abs(pred.state[k] - before[k]) < 1e-6, k);
+  assert.equal(pred.state.airJumps, 1);
+});
