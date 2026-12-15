@@ -193,17 +193,8 @@ $('slots').addEventListener('pointerdown', (e) => {
   e.preventDefault();
   input.slotRequest = [...slot.parentElement.children].indexOf(slot);
 });
-// Design: „Anime“ (Standard) oder Entwurf „Paperwork“; auch per ?design=paper
-const themeSelect = $('theme-input');
-function applyTheme(name) {
-  const theme = name === 'paper' ? 'paper' : 'anime';
-  document.body.classList.toggle('paper', theme === 'paper');
-  game.setTheme(theme);
-  themeSelect.value = theme;
-  localStorage.setItem('kumo.theme', theme);
-}
-applyTheme(new URLSearchParams(location.search).get('design') || localStorage.getItem('kumo.theme'));
-themeSelect.addEventListener('change', () => applyTheme(themeSelect.value));
+// Früher gab es eine Design-Auswahl; „Paperwork“ ist jetzt das einzige Design.
+localStorage.removeItem('kumo.theme');
 
 const touchSelect = $('touch-input');
 touchSelect.value = input.touchPref;

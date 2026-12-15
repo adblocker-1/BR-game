@@ -5,11 +5,11 @@ import { TICK_DT, FLAG, WATER_LEVEL, PICKUP_RANGE, KEY, MAX_PITCH } from '../../
 import { WEAPON_IDS, RARITY_COLORS, weaponStats, weaponLabel, addBloom, decayBloom, spreadFactor } from '../../shared/weapons.js';
 import { dragonAt, dragonYaw } from '../../shared/dragon.js';
 import { DragonModel } from './scene/dragon.js';
-import { buildWorldMesh, buildSky } from './scene/worldMesh.js';
+import { buildWorldMesh } from './scene/worldMesh.js';
 import { CharacterModel } from './scene/characters.js';
 import { Effects, createZoneMesh, createLootMesh, disposeObject } from './scene/effects.js';
 import { createRenderPipeline, setupLights, QUALITY } from './scene/pipeline.js';
-import { applySceneTheme } from './scene/paper.js';
+import { applyPaperScene } from './scene/paper.js';
 import { Predictor } from './prediction.js';
 
 const sunOffset = new THREE.Vector3(-60,48,-50);
@@ -58,9 +58,7 @@ export class Game {
     const lights = setupLights(this.scene);
     this.sun = lights.sun;
     this.hemi = lights.hemi;
-    this.theme = 'anime';
-    this.sky = buildSky();
-    this.scene.add(this.sky);
+    applyPaperScene(this);
     this.effects = new Effects(this.scene);
     this.menu = null;
     this.joining = false;
@@ -90,7 +88,7 @@ export class Game {
 
   applyQuality() {
     this.pipeline?.dispose();
-    this.pipeline = createRenderPipeline(this.renderer, this.scene, this.camera, this.qualityName, this.theme);
+    this.pipeline = createRenderPipeline(this.renderer, this.scene, this.camera, this.qualityName);
     this.quality = this.pipeline.quality;
     const size = this.quality.shadows || 512;
     this.sun.castShadow = this.quality.shadows > 0;
@@ -104,21 +102,9 @@ export class Game {
 
   // Papierlook: alle Figuren zur Kamera flach drücken (nach der Kamerabewegung, direkt vor dem Zeichnen)
   paperFigures() {
-    const on = this.theme === 'paper';
-    if (!on && !this.paperWasOn) return;
-    this.paperWasOn = on;
     const cam = this.camera.position;
-    for (const p of this.players?.values() ?? []) p.model?.paperFacing(on, cam);
-    for (const m of this.menu?.models.values() ?? []) m.paperFacing(on, cam);
-  }
-
-  // Gesamtes Erscheinungsbild: 'anime' oder 'paper' (Welt, Figuren, Himmel und Nachbearbeitung)
-  setTheme(name) {
-    const theme = name === 'paper' ? 'paper' : 'anime';
-    if (theme === this.theme) return;
-    this.theme = theme;
-    applySceneTheme(this, theme);
-    this.applyQuality();
+    for (const p of this.players?.values() ?? []) p.model?.paperFacing(cam);
+    for (const m of this.menu?.models.values() ?? []) m.paperFacing(cam);
   }
 
   setQuality(name) {
@@ -218,11 +204,8 @@ export class Game {
   }
 
   animateWorld(group) {
-    this.sky.position.copy(this.camera.position);
-    if (this.paperSky?.visible) {
-      this.paperSky.position.copy(this.camera.position);
-      this.paperClouds.userData.animate(this.time);
-    }
+    this.paperSky.position.copy(this.camera.position);
+    this.paperClouds.userData.animate(this.time);
     const rangeScale = this.quality.viewRange ?? 1;
     for (const mesh of group.children) {
       if (mesh.userData.range) {

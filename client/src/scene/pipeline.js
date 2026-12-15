@@ -1,6 +1,5 @@
-// Licht und Nachbearbeitung für den Anime-Look:
-// warmes Sonnenlicht + kühles, leicht violettes Himmelslicht (farbige Schatten), sanfter Bloom,
-// kräftigere Farben und eine leichte Vignette.
+// Licht und Nachbearbeitung: warmes Sonnenlicht, kühles Himmelslicht, sanfter Bloom und die
+// Papier-Farbkorrektur aus paper.js.
 import { contactPass } from './contact.js';
 import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
@@ -46,31 +45,10 @@ export function setupLights(scene) {
   return { hemi, sun };
 }
 
-const GradeShader = {
-  uniforms: { tDiffuse: { value: null }, uSaturation: { value: 1.09 }, uVignette: { value: 0.40 } },
-  vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-  fragmentShader: `uniform sampler2D tDiffuse; uniform float uSaturation; uniform float uVignette; varying vec2 vUv;
-    void main(){
-      vec4 c = texture2D(tDiffuse, vUv);
-      float l = dot(c.rgb, vec3(0.299, 0.587, 0.114));
-      c.rgb = max(vec3(0.0), mix(vec3(l), c.rgb, uSaturation));
-      // Kontrast um Mittelgrau, leicht angehobene tiefste Schatten
-      c.rgb *= mix(0.87,1.086,smoothstep(0.02,0.49,l));
-      // Weiche Schulter erhält die Zeichnung sehr heller Flächen.
-      vec3 highlights = max(c.rgb - 0.68, 0.0);
-      c.rgb = min(c.rgb, 0.68) + highlights / (1.0 + 2.96 * highlights);
-      // leicht warme Lichter, kühle Tiefen
-      c.rgb += vec3(0.02, 0.01, -0.01) * smoothstep(0.5, 1.0, l) + vec3(0.002, 0.003, 0.012) * (1.0 - smoothstep(0.0, 0.5, l));
-      vec2 d = vUv - 0.5;
-      c.rgb *= 1.0 - dot(d, d) * uVignette;
-      gl_FragColor = c;
-    }`,
-};
-
 /**
  * Erstellt die Render-Pipeline. Bei niedriger Qualität wird direkt gerendert.
  */
-export function createRenderPipeline(renderer, scene, camera, qualityName, theme = 'anime') {
+export function createRenderPipeline(renderer, scene, camera, qualityName) {
   const q = getQuality(qualityName);
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, q.pixelRatio));
   renderer.shadowMap.enabled = q.shadows > 0;
@@ -85,11 +63,9 @@ export function createRenderPipeline(renderer, scene, camera, qualityName, theme
     const size = renderer.getSize(new THREE.Vector2());
     bloom = new UnrealBloomPass(new THREE.Vector2(size.x / 2, size.y / 2), 0.23, 0.46, 1.04);
     composer.addPass(bloom);
-    // Papier: eigene Farbkorrektur mit feiner Papierstruktur statt der Anime-Korrektur
-    if (theme === 'paper') {
-      paper = new ShaderPass(PaperShader);
-      composer.addPass(paper);
-    } else composer.addPass(new ShaderPass(GradeShader));
+    // Farbkorrektur mit feiner Papierstruktur
+    paper = new ShaderPass(PaperShader);
+    composer.addPass(paper);
     composer.addPass(new OutputPass());
     if (qualityName === 'high') composer.addPass(new SMAAPass());
   }
