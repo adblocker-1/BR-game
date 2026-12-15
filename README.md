@@ -79,6 +79,8 @@ Interpolation anderer Spieler               • Matchmaking/Lobbys (RoomManager)
 ├── package.json                  Abhängigkeiten und Skripte (dev, build, start, test, smoke)
 ├── package-lock.json             Exakte Versionen für "npm ci"
 ├── vite.config.js                Vite: Frontend in client/, Ausgabe nach dist/, Dev-Proxy
+├── project.yaml                  Einstellungen der Claude-Code-Skills (Claude Code Game Studios)
+├── .claude/                      Claude-Code-Skills und -Agenten (siehe Abschnitt „Claude-Code-Skills“)
 ├── .gitignore
 ├── client/
 │   ├── index.html                Menü, Lobby, HUD, Overlays
@@ -160,6 +162,16 @@ Laufzeitdaten (nicht im Repository): `dist/` (Build-Ergebnis), `data/kumo-royale
 ## Herkunft der Texturen
 
 Die Bilddateien in `client/public/textures/` wurden mit den Bildwerkzeugen von ElevenLabs (Modell „GPT Image") nach eigenen Beschreibungen erzeugt: ein Himmelspanorama, ein Bergpanorama, kachelbare Texturen für Wiese, Pflaster, Putz, Dachziegel, Steinmauer, Fels, Rinde, Kirschblüten und Laub, eine Kistenfläche sowie je ein Gesicht für die sechs Figuren. Sie zeigen keine bestehenden Figuren oder Marken. Fehlt eine Gesichtsdatei, zeichnet das Spiel das Gesicht ersatzweise selbst.
+
+---
+
+## Claude-Code-Skills (Claude Code Game Studios)
+
+Im Ordner `.claude/` liegen Skills und Agenten aus [Claude Code Game Studios](https://github.com/donchitos/claude-code-game-studios) (Version 1.3.0, MIT-Lizenz, siehe `.claude/LICENSE-claude-code-game-studios.txt`). Claude Code lädt sie automatisch, wenn das Repository geöffnet ist (auch in Claude Code im Web). Für das Spiel selbst haben sie keine Bedeutung: Build, Server und Tests sind davon unabhängig.
+
+- **Übernommen:** 78 Skills (`.claude/skills/`, aufrufbar als `/name`, z. B. `/help`, `/code-review`, `/perf-profile`, `/balance-check`, `/playtest-report`, `/bug-report`, `/smoke-check`), 49 Agenten (`.claude/agents/`) sowie die Hilfsdateien, die sie brauchen: `.claude/scripts/`, `.claude/docs/`, `.claude/rules/`, `.claude/engines/`, `.claude/genres/`, `.claude/hooks/yaml-helper.sh` (ein Hilfsskript, kein Hook) und `project.yaml` im Projektstamm.
+- **Bewusst nicht übernommen:** alle automatischen Hooks und die `settings.json` des Gerüsts (Hooks, Berechtigungen, Statuszeile), dessen `CLAUDE.md` sowie die Update-Prüfung. Nichts davon greift automatisch in Sitzungen ein.
+- **Hinweis:** Das Gerüst ist für eigene Ordner wie `design/` und `production/` ausgelegt; Skills, die Design-Dokumente oder Aufgabenlisten anlegen, schreiben dorthin. Manche Skills erwarten Teile des Gerüsts, die hier fehlen, und melden das dann. Aktualisieren: neue Version des Repositorys holen und dieselben Ordner erneut kopieren.
 
 ---
 
