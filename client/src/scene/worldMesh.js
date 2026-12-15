@@ -9,7 +9,8 @@ import { plantValley, wildflowers, foothills, landscapeMap, shrineFlags } from '
 import { toon, canvasTexture } from './toon.js';
 import { WATER_LEVEL } from '../../../shared/constants.js';
 import { CITY_TERRAIN_GLSL } from '../../../shared/city.js';
-import { buildCityGround, addCityDecor, buildCitySkyline } from './city.js';
+import { buildCityGround, addCityDecor, buildCitySkyline, cityGlowMaterials } from './city.js';
+import { buildAmbience } from './ambience.js';
 import { mulberry32 } from '../../../shared/rng.js';
 import { HILL_BASE, HILL_VAR } from '../../../shared/world.js';
 
@@ -173,7 +174,7 @@ function roofMaterial(color) {
 
 // ---------- Hauptaufbau ----------
 
-export function buildWorldMesh(world, { grass = 60000, reflections = false, terrainStep = 1.5 } = {}) {
+export function buildWorldMesh(world, { grass = 60000, reflections = false, terrainStep = 1.5, ambience = 1 } = {}) {
   const group = new THREE.Group();
   const rand = mulberry32(world.seed ^ 0xabcdef);
   // Gebäude und Hindernisse in 300-m-Kacheln, kleine Details ohne Schattenwurf in 150-m-Kacheln bis 160 m
@@ -303,6 +304,9 @@ export function buildWorldMesh(world, { grass = 60000, reflections = false, terr
   }
   b.build(group);
   fine.build(group, { castShadow: false, receiveShadow: false });
+  // Belebende Details (Vögel, Blüten, Rauch, Enten …) und pulsierende Leuchtschilder in Tokio
+  group.add(buildAmbience(world, animated, ambience));
+  if (city) animated.push(...cityGlowMaterials());
   group.userData.animated = animated;
   group.userData.boundary = boundary;
   return group;

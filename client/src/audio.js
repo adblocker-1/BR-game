@@ -800,4 +800,197 @@ export class Sfx {
     this.layerNoise(out, t, { dur: 0.28, f: vary(2400, 0.05), q: 6, gain: 0.16, attack: 0.02 });
     this.layerTone(out, t, { f: 1250 + Math.random() * 200, f2: 1100, dur: 0.26, gain: 0.025, type: 'triangle', attack: 0.02 });
   }
+
+  // ---------- Umgebungsgeräusche ----------
+  // Leise, endlose Grundgeräusche je Karte (Tal: Wind, Vögel, Wasser; Stadt: Rauschen, Krähen,
+  // Ampel-Piepen an der Kreuzung, ferne Züge). Läuft über einen eigenen Bus unter `master`,
+  // die Stummschaltung gilt also mit. Lautstärke folgt der Lage (siehe game.js -> ambienceInfo).
+  startAmbience(kind) {
+    this.stopAmbience();
+    if (!this.ensure()) return;
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+    const bus = ctx.createGain();
+    bus.gain.setValueAtTime(0, t);
+    bus.gain.linearRampToValueAtTime(1, t + 3);
+    bus.connect(this.master);
+    const loop = (type, freq, q, gain) => {
+      const src = ctx.createBufferSource();
+      src.buffer = this.noiseBuffer;
+      src.loop = true;
+      // jede Schleife an einer anderen Stelle beginnen, damit sich nichts hörbar wiederholt
+      src.playbackRate.value = 0.9 + Math.random() * 0.2;
+      const f = ctx.createBiquadFilter();
+      f.type = type;
+      f.frequency.value = freq;
+      f.Q.value = q;
+      const g = ctx.createGain();
+      g.gain.value = gain;
+      src.connect(f).connect(g).connect(bus);
+      src.start(t, Math.random() * 0.4);
+      return { src, f, g };
+    };
+    const city = kind === 'city';
+    this.amb = {
+      city, bus,
+      wind: loop('lowpass', city ? 380 : 520, 0.4, 0.05),
+      water: loop('bandpass', 1100, 0.5, 0),
+      hum: city ? loop('lowpass', 150, 0.6, 0.09) : null,
+      next: { bird: 1.5, crow: 6, train: 25 + Math.random() * 20, piyo: 0, gust: 0 },
+      info: null,
+    };
+  }
+
+  stopAmbience() {
+    const a = this.amb;
+    if (!a || !this.ctx) return;
+    this.amb = null;
+    const t = this.ctx.currentTime;
+    a.bus.gain.cancelScheduledValues(t);
+    a.bus.gain.setValueAtTime(a.bus.gain.value, t);
+    a.bus.gain.linearRampToValueAtTime(0, t + 0.6);
+    for (const n of [a.wind, a.water, a.hum]) if (n) n.src.stop(t + 0.7);
+    setTimeout(() => a.bus.disconnect(), 900);
+  }
+
+  // info: { water: 0..1 (Nähe zu Wasser), height: Meter über Grund, crossing: 0..1 (Nähe zur Kreuzung) }
+  updateAmbience(dt, info) {
+    const a = this.amb;
+    if (!a || !this.ctx || this.ctx.state !== 'running') return;
+    const t = this.ctx.currentTime;
+    const high = Math.min(1, Math.max(0, (info.height - 8) / 40)); // hoch in der Luft: mehr Wind, weniger Leben
+    const n = a.next;
+    // Windböen
+    n.gust -= dt;
+    if (n.gust <= 0) {
+      n.gust = 2 + Math.random() * 4;
+      const base = a.city ? 0.03 : 0.045;
+      a.wind.g.gain.setTargetAtTime(base * (0.6 + Math.random() * 0.9) + high * 0.09, t, 1.2);
+      a.wind.f.frequency.setTargetAtTime((a.city ? 330 : 450) + Math.random() * 300 + high * 400, t, 1.5);
+    }
+    a.water.g.gain.setTargetAtTime(0.07 * info.water * (1 - high), t, 0.4);
+    if (a.hum) a.hum.g.gain.setTargetAtTime(0.09 * (1 - high * 0.6), t, 0.5);
+    const life = 1 - high;
+    if (life < 0.05) return;
+    if (!a.city) {
+      // Vogelgezwitscher
+      n.bird -= dt;
+      if (n.bird <= 0) {
+        n.bird = 1.2 + Math.random() * 4;
+        this.birdSong(a.bus, 0.022 * life * (0.5 + Math.random() * 0.5));
+      }
+      return;
+    }
+    n.crow -= dt;
+    if (n.crow <= 0) {
+      n.crow = 9 + Math.random() * 16;
+      this.crow(a.bus, 0.03 * life * (0.4 + Math.random() * 0.6));
+    }
+    n.train -= dt;
+    if (n.train <= 0) {
+      n.train = 40 + Math.random() * 35;
+      this.distantTrain(a.bus, 0.06 * life);
+    }
+    // Ampel-Piepton (Fußgängerampel „piyo piyo“) in der Nähe der großen Kreuzung
+    if (info.crossing > 0.02) {
+      n.piyo -= dt;
+      if (n.piyo <= 0) {
+        n.piyo = 1.1;
+        const g = 0.03 * info.crossing * life;
+        this.ambTone(a.bus, 2900, 0.09, g, 'sine', 2300, 0);
+        this.ambTone(a.bus, 2900, 0.09, g, 'sine', 2300, 0.32);
+      }
+    }
+  }
+
+  ambTone(bus, freq, duration, gain, type, slideTo, delay) {
+    const t = this.ctx.currentTime + delay;
+    const o = this.ctx.createOscillator();
+    o.type = type;
+    o.frequency.setValueAtTime(freq, t);
+    if (slideTo) o.frequency.exponentialRampToValueAtTime(slideTo, t + duration);
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(gain, t + Math.min(0.02, duration / 3));
+    g.gain.exponentialRampToValueAtTime(0.0001, t + duration);
+    o.connect(g).connect(bus);
+    o.start(t);
+    o.stop(t + duration + 0.02);
+  }
+
+  // kurze Folge heller, gleitender Pfiffe
+  birdSong(bus, gain) {
+    const base = 2600 + Math.random() * 2200;
+    const notes = 2 + Math.floor(Math.random() * 5);
+    let at = 0;
+    for (let i = 0; i < notes; i++) {
+      const f = base * (0.85 + Math.random() * 0.35);
+      const d = 0.05 + Math.random() * 0.08;
+      this.ambTone(bus, f, d, gain, 'sine', f * (Math.random() < 0.5 ? 1.35 : 0.75), at);
+      at += d + 0.03 + Math.random() * 0.08;
+    }
+  }
+
+  // „Krah“ einer Krähe, zwei bis drei Mal
+  crow(bus, gain) {
+    const calls = 2 + Math.floor(Math.random() * 2);
+    for (let i = 0; i < calls; i++) {
+      const t = this.ctx.currentTime + i * 0.42;
+      const o = this.ctx.createOscillator();
+      o.type = 'sawtooth';
+      o.frequency.setValueAtTime(560, t);
+      o.frequency.exponentialRampToValueAtTime(420, t + 0.26);
+      const f = this.ctx.createBiquadFilter();
+      f.type = 'bandpass';
+      f.frequency.value = 1000;
+      f.Q.value = 1.6;
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(gain, t + 0.03);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.28);
+      o.connect(f).connect(g).connect(bus);
+      o.start(t);
+      o.stop(t + 0.3);
+    }
+  }
+
+  // ferner Zug: tiefes Anschwellen mit rhythmischem Rattern
+  distantTrain(bus, gain) {
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+    const len = 9;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    src.loop = true;
+    const f = ctx.createBiquadFilter();
+    f.type = 'lowpass';
+    f.frequency.value = 220;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(gain, t + len * 0.45);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + len);
+    src.connect(f).connect(g).connect(bus);
+    src.start(t);
+    src.stop(t + len + 0.1);
+    // Schienenstöße: Doppelschläge im Takt
+    for (let k = 0; k < 10; k++) {
+      const at = 1.5 + k * 0.62;
+      const env = Math.sin((at / len) * Math.PI);
+      for (const off of [0, 0.13]) {
+        const tt = t + at + off;
+        const s2 = ctx.createBufferSource();
+        s2.buffer = this.noiseBuffer;
+        const f2 = ctx.createBiquadFilter();
+        f2.type = 'bandpass';
+        f2.frequency.value = 400;
+        f2.Q.value = 1.2;
+        const g2 = ctx.createGain();
+        g2.gain.setValueAtTime(gain * 0.5 * env, tt);
+        g2.gain.exponentialRampToValueAtTime(0.0001, tt + 0.07);
+        s2.connect(f2).connect(g2).connect(bus);
+        s2.start(tt);
+        s2.stop(tt + 0.08);
+      }
+    }
+  }
 }
