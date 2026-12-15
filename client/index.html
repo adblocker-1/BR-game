@@ -104,14 +104,21 @@
                 <option value="off">Maus &amp; Tastatur</option>
               </select>
             </label>
+            <details class="controls keybinds">
+              <summary>Tastenbelegung (Maus &amp; Tastatur)</summary>
+              <p class="muted">Feld anklicken, dann die neue Taste oder Maustaste drücken. Jede Aktion hat eine Haupt- und eine Zweittaste. Die Belegung wird in diesem Browser gespeichert.</p>
+              <table id="keybind-table"></table>
+              <p id="keybind-note" class="notice" role="status" aria-live="polite"></p>
+              <button id="keybind-reset" type="button" class="small-btn">Standard wiederherstellen</button>
+            </details>
             <details class="controls">
               <summary>Steuerung</summary>
               <ul>
-                <li><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> bewegen · <kbd>Shift</kbd> sprinten · <kbd>Leertaste</kbd> springen</li>
-                <li><kbd>C</kbd> ducken · im Sprint <kbd>C</kbd> = Slide · <kbd>Leertaste</kbd> vom Drachen abspringen</li>
-                <li><kbd>Maus</kbd> umsehen · <kbd>Linksklick</kbd> angreifen/schießen</li>
-                <li><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> / Mausrad Waffe wechseln · <kbd>E</kbd> Waffe aufnehmen/tauschen</li>
-                <li><kbd>Tab</kbd> Teilnehmerübersicht · <kbd>M</kbd> Ton an/aus · <kbd>Esc</kbd> Maus freigeben</li>
+                <li><kbd data-key="move">WASD</kbd> bewegen · <kbd data-key="sprint">Shift</kbd> sprinten · <kbd data-key="jump">Leertaste</kbd> springen</li>
+                <li><kbd data-key="crouch">C</kbd> ducken · im Sprint <kbd data-key="crouch">C</kbd> = Slide · <kbd data-key="jump">Leertaste</kbd> vom Drachen abspringen</li>
+                <li><kbd>Maus</kbd> umsehen · <kbd data-key="fire">Linksklick</kbd> angreifen/schießen</li>
+                <li><kbd data-key="slot1">1</kbd><kbd data-key="slot2">2</kbd><kbd data-key="slot3">3</kbd> / Mausrad Waffe wechseln · <kbd data-key="use">E</kbd> Waffe aufnehmen/tauschen</li>
+                <li><kbd data-key="scores">Tab</kbd> Teilnehmerübersicht · <kbd data-key="mute">M</kbd> Ton an/aus · <kbd>Esc</kbd> Maus freigeben</li>
                 <li>Munition, Medikits und Schilde werden beim Darüberlaufen automatisch aufgenommen.</li>
                 <li class="mob"><b>Touch:</b> linker Daumen läuft (ganz nach vorn = sprinten) · rechter Daumen dreht die Kamera · Feuertaste halten und ziehen = schießen und zielen · ⤒ springen/abspringen · ⤓ ducken, im Sprint sliden, im Gleitflug sinken · Waffenfelder antippen = wechseln</li>
               </ul>
@@ -211,7 +218,7 @@
         <h2 class="mob">Tippen zum Spielen</h2>
         <p class="desk">Die Partie läuft weiter. Mit der Maus drehst du die Kamera. Mit <kbd>Esc</kbd> gibst du sie wieder frei.</p>
         <p class="mob">Die Partie läuft weiter. Linker Daumen: laufen (ganz nach vorn = sprinten). Rechter Daumen: Kamera drehen und zielen.</p>
-        <p class="small muted desk">WASD bewegen · Shift sprinten · Leertaste springen · C ducken/sliden · Linksklick angreifen · E aufnehmen · 1/2/3 Waffen</p>
+        <p class="small muted desk"><span data-key="move">WASD</span> bewegen · <span data-key="sprint">Shift</span> sprinten · <span data-key="jump">Leertaste</span> springen · <span data-key="crouch">C</span> ducken/sliden · <span data-key="fire">Linksklick</span> angreifen · <span data-key="use">E</span> aufnehmen · <span data-key="slot1">1</span>/<span data-key="slot2">2</span>/<span data-key="slot3">3</span> Waffen · Tasten änderst du im Menü unter Einstellungen</p>
         <p class="small muted mob">Feuer halten und ziehen = schießen und zielen · ⤒ springen · ⤓ ducken/sliden · Waffenfelder antippen</p>
         <div class="row">
           <button id="btn-mute" class="small-btn mob">Ton an/aus</button>

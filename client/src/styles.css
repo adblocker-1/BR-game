@@ -551,3 +551,32 @@ body.touch .killfeed li:nth-child(n+3) { display: none; }
   #rotate-hint svg { width: 84px; height: 84px; fill: none; stroke: #ffda92; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; animation: tilt 1.8s ease-in-out infinite; }
 }
 @keyframes tilt { 0%, 30% { transform: rotate(0); } 60%, 100% { transform: rotate(-90deg); } }
+
+/* Tastenbelegung in den Einstellungen */
+.keybinds p { font-size: 0.8rem; font-weight: 600; margin: 8px 0; }
+.keybinds table { width: 100%; border-collapse: collapse; font-size: 0.82rem; }
+.keybinds th { text-align: left; font-weight: 700; padding: 3px 8px 3px 0; }
+.keybinds td { width: 7.5em; padding: 3px 0 3px 6px; }
+#menu dialog .keybinds button.bind {
+  width: 100%;
+  min-height: 2em;
+  font: 800 0.78rem/1.2 system-ui, sans-serif;
+  padding: 3px 6px;
+  color: inherit;
+  background: #ffffff14;
+  border: 1px solid #ffffff55;
+  border-bottom-width: 3px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+#menu dialog .keybinds button.bind:hover { background: #ffffff26; }
+#menu dialog .keybinds button.bind.empty { opacity: 0.55; }
+#menu dialog .keybinds button.bind.listening { background: var(--sun, #ffda75); color: #15213d; opacity: 1; animation: bind-blink 1s infinite; }
+@keyframes bind-blink { 50% { filter: brightness(0.85); } }
+#menu dialog .keybinds #keybind-reset { width: auto; font-size: 0.82rem; margin-top: 4px; padding: 7px 12px; background: #ffffff14; border: 1px solid #ffffff55; border-radius: 6px; color: inherit; cursor: pointer; }
+#menu dialog .keybinds #keybind-reset:disabled { opacity: 0.45; cursor: default; }
+#keybind-note { min-height: 1.2em; }
+body.paper #menu dialog .keybinds button.bind { background: var(--pp-2); border-color: var(--ink-2); color: var(--ink); }
+body.paper #menu dialog .keybinds button.bind.listening { background: var(--stamp); color: #fff; }
+body.paper #menu dialog .keybinds #keybind-reset { color: var(--ink); background: var(--pp-2); border: 1px solid var(--ink-2); }
+#menu dialog #keybind-note { color: var(--sun, #ffda75); }

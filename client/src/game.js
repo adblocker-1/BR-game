@@ -875,12 +875,16 @@ export class Game {
   // Hinweis unten in der Mitte: auf dem Drachen Absprung-Countdown, sonst Gleitsteuerung
   glideTip() {
     const touch = this.input.touchMode;
-    if (!this.riding) return touch ? '<kbd>Joystick</kbd> Gleiten · <kbd>Sinken</kbd> schneller landen' : '<kbd>WASD</kbd> Gleiten · <kbd>Shift</kbd> Schneller sinken';
+    const key = (id) => {
+      const name = id === 'move' ? this.input.binds.moveLabel() : this.input.binds.label(id);
+      return `<kbd>${name.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c])}</kbd>`;
+    };
+    if (!this.riding) return touch ? '<kbd>Joystick</kbd> Gleiten · <kbd>Sinken</kbd> schneller landen' : `${key('move')} Gleiten · ${key('sprint')} Schneller sinken`;
     const t = this.serverNow();
     const r = this.dragonRoute;
     if (t < r.open) return `Der Wolkendrache fliegt über das Tal · Absprung in ${Math.ceil(r.open - t)} s`;
     const auto = `automatisch in ${Math.max(0, Math.ceil(r.forced - t))} s`;
-    return touch ? `<kbd>Abspringen</kbd> tippen · Wischen zum Umsehen · ${auto}` : `<kbd>Leertaste</kbd> Abspringen · <kbd>Maus</kbd> Umsehen · ${auto}`;
+    return touch ? `<kbd>Abspringen</kbd> tippen · Wischen zum Umsehen · ${auto}` : `${key('jump')} Abspringen · <kbd>Maus</kbd> Umsehen · ${auto}`;
   }
 
   updateHud() {
@@ -927,7 +931,7 @@ export class Game {
         const label = weaponLabel(best.w, best.r);
         const own = me.sl.find((s) => s && WEAPON_IDS[s[0]] === best.w);
         const full = me.sl[1] && me.sl[2];
-        const key = this.input.touchMode ? '' : '[E] ';
+        const key = this.input.touchMode ? '' : `[${this.input.binds.label('use')}] `;
         canUse = !own;
         const swap = me.sl[this.activeSlot >= 1 ? this.activeSlot : 1];
         prompt = own ? (best.r > (own[2] || 0) ? `${label}: wird automatisch aufgewertet` : `${label}: Munition wird automatisch aufgenommen`)
