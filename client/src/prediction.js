@@ -6,6 +6,10 @@
 //   reconcile(): Serverzustand übernehmen, alle noch nicht bestätigten Eingaben erneut abspielen.
 //   Weicht das Ergebnis von der bisherigen Vorhersage ab, wird der Sprung nicht sofort
 //   gezeigt, sondern als Versatz (smooth) gespeichert und über decay() weich abgebaut.
+// Darstellung:
+//   Die Vorhersage springt nur 30-mal pro Sekunde. displayPosition() blendet deshalb zwischen
+//   dem vorletzten und dem letzten Eingabe-Tick (alpha = Anteil des laufenden Ticks), sonst
+//   ruckelt die eigene Figur bei 60+ Bildern pro Sekunde und die Laufanimation stolpert.
 import { stepPlayer } from '../../shared/world.js';
 import { TICK_DT } from '../../shared/constants.js';
 
@@ -23,6 +27,13 @@ export class Predictor {
     this.state = null;
     this.pending = [];
     this.smooth = { x: 0, y: 0, z: 0 };
+    this.prev = { x: 0, y: 0, z: 0 }; // Position vor dem letzten Eingabe-Tick
+  }
+
+  savePrev() {
+    this.prev.x = this.state.x;
+    this.prev.y = this.state.y;
+    this.prev.z = this.state.z;
   }
 
   get ready() {
@@ -32,6 +43,7 @@ export class Predictor {
   // Eine Eingabe lokal anwenden und für den späteren Abgleich merken
   predict(seq, keys, yaw) {
     if (!this.state) return;
+    this.savePrev();
     // Auf dem Drachen bestimmt allein der Server die Position (Absprung wird mit dem nächsten Snapshot übernommen)
     if (!this.state.riding) stepPlayer(this.world, this.state, keys, yaw, TICK_DT);
     this.pending.push({ s: seq, k: keys, y: yaw });
@@ -46,6 +58,7 @@ export class Predictor {
       this.state = { x: me.x, y: me.y, z: me.z, vx: me.vx, vz: me.vz, vy: me.vy, onGround: !!me.g, gliding: !!me.gl };
       applyStance(this.state, me);
       this.pending = this.pending.filter((p) => p.s > me.s);
+      this.savePrev();
       return true;
     }
     const L = this.state;
@@ -67,7 +80,17 @@ export class Predictor {
     S.x += bx - L.x;
     S.y += by - L.y;
     S.z += bz - L.z;
-    if (Math.hypot(S.x, S.y, S.z) > SNAP_DISTANCE) S.x = S.y = S.z = 0;
+    // Die Ausgangsposition des laufenden Ticks um dieselbe Korrektur verschieben,
+    // damit die Überblendung nicht über den Korrektursprung läuft.
+    const P = this.prev;
+    if (Math.hypot(S.x, S.y, S.z) > SNAP_DISTANCE) {
+      S.x = S.y = S.z = 0;
+      this.savePrev();
+    } else {
+      P.x += L.x - bx;
+      P.y += L.y - by;
+      P.z += L.z - bz;
+    }
     return false;
   }
 
@@ -79,12 +102,15 @@ export class Predictor {
     this.smooth.z *= k;
   }
 
-  // Dargestellte Position = Vorhersage + Restversatz
-  displayPosition(out) {
+  // Dargestellte Position = zwischen den letzten beiden Ticks überblendete Vorhersage + Restversatz.
+  // alpha: Anteil des laufenden Eingabe-Ticks (0 … 1); 1 = genau die letzte Vorhersage.
+  displayPosition(out, alpha = 1) {
     const L = this.state;
-    out.x = L.x + this.smooth.x;
-    out.y = L.y + this.smooth.y;
-    out.z = L.z + this.smooth.z;
+    const P = this.prev;
+    const a = Math.max(0, Math.min(1, alpha));
+    out.x = P.x + (L.x - P.x) * a + this.smooth.x;
+    out.y = P.y + (L.y - P.y) * a + this.smooth.y;
+    out.z = P.z + (L.z - P.z) * a + this.smooth.z;
     return out;
   }
 }

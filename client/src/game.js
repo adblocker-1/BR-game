@@ -659,7 +659,7 @@ export class Game {
           // Auf dem Sattel sitzen (der Drache fliegt nach der geschätzten Serverzeit)
           this.dragon.seatPosition(p.pos);
           p.prev.copy(p.pos);
-        } else this.prediction.displayPosition(p.pos);
+        } else this.prediction.displayPosition(p.pos, this.inputAcc / TICK_DT);
         p.yaw = riding ? dragonYaw(this.dragonRoute) : this.input.yaw;
         p.pitch = this.input.pitch;
         gliding = this.local.gliding && !riding;
