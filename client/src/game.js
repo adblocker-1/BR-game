@@ -52,7 +52,9 @@ export class Game {
     this.effects = new Effects(this.scene);
     this.menu = null;
     this.joining = false;
-    this.qualityName = QUALITY[localStorage.getItem('kumo.quality')] ? localStorage.getItem('kumo.quality') : 'high';
+    // Handys und Tablets starten auf „Niedrig“, solange nichts anderes gespeichert ist
+    const savedQuality = localStorage.getItem('kumo.quality');
+    this.qualityName = QUALITY[savedQuality] ? savedQuality : input.touchMode ? 'low' : 'high';
     this.applyQuality();
 
     this.tmpV = new THREE.Vector3();
@@ -405,11 +407,13 @@ export class Game {
       if (f.v === this.myId) {
         this.hud.damageFlash();
         this.sfx.hurt();
+        this.input.vibrate(f.d >= 30 ? 70 : 35);
         this.trauma = Math.min(1, this.trauma + 0.3 + Math.min(0.4, f.d / 120));
       }
       if (f.a === this.myId && v) {
         this.hud.hitmarker(!!f.hs);
         this.sfx.hit(!!f.hs);
+        this.input.vibrate(f.hs ? 18 : 10);
         const sp = this.tmpV.copy(v.pos).add(new THREE.Vector3((Math.random() - 0.5) * 0.6, 2.1, 0)).project(this.camera);
         if (sp.z < 1) this.hud.damageNumber((sp.x * 0.5 + 0.5) * window.innerWidth, (-sp.y * 0.5 + 0.5) * window.innerHeight, f.d, !!f.hs);
       }
@@ -830,11 +834,13 @@ export class Game {
 
   // Hinweis unten in der Mitte: auf dem Drachen Absprung-Countdown, sonst Gleitsteuerung
   glideTip() {
-    if (!this.riding) return '<kbd>WASD</kbd> Gleiten · <kbd>Shift</kbd> Schneller sinken';
+    const touch = this.input.touchMode;
+    if (!this.riding) return touch ? '<kbd>Joystick</kbd> Gleiten · <kbd>Sinken</kbd> schneller landen' : '<kbd>WASD</kbd> Gleiten · <kbd>Shift</kbd> Schneller sinken';
     const t = this.serverNow();
     const r = this.dragonRoute;
     if (t < r.open) return `Der Wolkendrache fliegt über das Tal · Absprung in ${Math.ceil(r.open - t)} s`;
-    return `<kbd>Leertaste</kbd> Abspringen · <kbd>Maus</kbd> Umsehen · automatisch in ${Math.max(0, Math.ceil(r.forced - t))} s`;
+    const auto = `automatisch in ${Math.max(0, Math.ceil(r.forced - t))} s`;
+    return touch ? `<kbd>Abspringen</kbd> tippen · Wischen zum Umsehen · ${auto}` : `<kbd>Leertaste</kbd> Abspringen · <kbd>Maus</kbd> Umsehen · ${auto}`;
   }
 
   updateHud() {
@@ -863,6 +869,7 @@ export class Game {
 
     // Hinweis zum Aufnehmen von Waffen
     let prompt = null;
+    let canUse = false;
     if (this.myAlive && this.local && !this.local.gliding && me) {
       let best = null;
       let bestD = (PICKUP_RANGE + 0.2) ** 2;
@@ -880,18 +887,21 @@ export class Game {
         const W = WEAPONS[best.w];
         const has = me.sl.some((s) => s && WEAPON_IDS[s[0]] === best.w);
         const full = me.sl[1] && me.sl[2];
+        const key = this.input.touchMode ? '' : '[E] ';
+        canUse = !has;
         prompt = has ? `${W.name}: Munition wird automatisch aufgenommen`
-          : full ? `[E] ${W.name} aufnehmen (tauscht ${WEAPONS[WEAPON_IDS[(me.sl[this.activeSlot >= 1 ? this.activeSlot : 1] || [0])[0]]].name})`
-            : `[E] ${W.name} aufnehmen`;
+          : full ? `${key}${W.name} aufnehmen (tauscht ${WEAPONS[WEAPON_IDS[(me.sl[this.activeSlot >= 1 ? this.activeSlot : 1] || [0])[0]]].name})`
+            : `${key}${W.name} aufnehmen`;
       }
     }
     hud.setGliding(!!(this.myAlive && this.local?.gliding));
     hud.setGlideTip(this.glideTip());
     hud.setPrompt(prompt);
+    this.input.touch?.setContext({ riding: this.riding, gliding: !!(this.myAlive && this.local?.gliding), canUse, alive: this.myAlive && !this.ended });
 
     if (!this.myAlive && !this.ended) {
       const s = this.players.get(this.spectateId);
-      hud.setSpectate(s && s.alive ? `Du schaust ${s.name} zu · Klick: nächster Spieler` : 'Zuschauermodus');
+      hud.setSpectate(s && s.alive ? `Du schaust ${s.name} zu · ${this.input.touchMode ? 'Tippen' : 'Klick'}: nächster Spieler` : 'Zuschauermodus');
     } else {
       hud.setSpectate(null);
     }

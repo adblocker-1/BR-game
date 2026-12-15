@@ -4,6 +4,13 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="description" content="Kumo Royale – anime-inspiriertes 3D-Battle-Royale im Browser" />
+    <meta name="theme-color" content="#0f1a26" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Kumo Royale" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="/icons/icon-180.png" />
     <title>Kumo Royale</title>
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='28' fill='%23ff9cc6'/%3E%3Ccircle cx='32' cy='32' r='10' fill='%23fff3a8'/%3E%3C/svg%3E" />
   </head>
@@ -70,7 +77,7 @@
         <form method="dialog"><button aria-label="Schließen">×</button></form>
         <h2 id="settings-title">Einstellungen</h2>
             <label class="field inline">
-              <span>Maus</span>
+              <span>Empfindlichkeit</span>
               <input id="sens-input" type="range" min="0.3" max="2.5" step="0.1" />
               <output id="sens-out"></output>
             </label>
@@ -82,6 +89,14 @@
                 <option value="low">Niedrig (für schwache Rechner)</option>
               </select>
             </label>
+            <label class="field inline">
+              <span>Steuerung</span>
+              <select id="touch-input">
+                <option value="auto">Automatisch erkennen</option>
+                <option value="on">Touch (Handy/Tablet)</option>
+                <option value="off">Maus &amp; Tastatur</option>
+              </select>
+            </label>
             <details class="controls">
               <summary>Steuerung</summary>
               <ul>
@@ -91,6 +106,7 @@
                 <li><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> / Mausrad Waffe wechseln · <kbd>E</kbd> Waffe aufnehmen/tauschen</li>
                 <li><kbd>Tab</kbd> Teilnehmerübersicht · <kbd>M</kbd> Ton an/aus · <kbd>Esc</kbd> Maus freigeben</li>
                 <li>Munition, Medikits und Schilde werden beim Darüberlaufen automatisch aufgenommen.</li>
+                <li class="mob"><b>Touch:</b> linker Daumen läuft (ganz nach vorn = sprinten) · rechter Daumen dreht die Kamera · Feuertaste halten und ziehen = schießen und zielen · ⤒ springen/abspringen · ⤓ ducken, im Sprint sliden, im Gleitflug sinken · Waffenfelder antippen = wechseln</li>
               </ul>
             </details>
       </dialog>
@@ -145,6 +161,31 @@
       <div class="hud-br">
         <div id="slots" class="slots"></div>
       </div>
+      <!-- Touch-Steuerung (nur auf Handy/Tablet sichtbar) -->
+      <div id="touch-ui">
+        <div class="zone-move"></div>
+        <div class="zone-look"></div>
+        <div class="joy"><i></i></div>
+        <button class="tbtn t-fire2" data-hold="fire2" aria-label="Feuer">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><path d="M12 1V7M12 17V23M1 12H7M17 12H23"/></svg>
+        </button>
+        <button class="tbtn t-use" data-act="use" aria-label="Waffe aufnehmen">
+          <svg viewBox="0 0 24 24"><path d="M4 13 12 20 20 13M12 3V19"/></svg><span>Nehmen</span>
+        </button>
+        <button class="tbtn t-jump" data-hold="jump" aria-label="Springen">
+          <svg viewBox="0 0 24 24"><path d="M5 13 12 6 19 13M5 19 12 12 19 19"/></svg><span class="l-jump">Springen</span><span class="l-ride">Abspringen</span>
+        </button>
+        <button class="tbtn t-crouch" data-hold="crouch" aria-label="Ducken">
+          <svg viewBox="0 0 24 24"><path d="M5 5 12 12 19 5M5 11 12 18 19 11"/></svg><span class="l-crouch">Ducken</span><span class="l-sink">Sinken</span>
+        </button>
+        <button class="tbtn t-fire" data-hold="fire" aria-label="Feuer">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="1.5"/><path d="M12 1V7M12 17V23M1 12H7M17 12H23"/></svg>
+        </button>
+        <div class="touch-top">
+          <button id="t-pause" aria-label="Pause"><svg viewBox="0 0 24 24"><path d="M8 5V19M16 5V19"/></svg></button>
+          <button id="t-board" aria-label="Teilnehmerübersicht"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2 20C3 14 15 14 16 20M15 4.5A3.5 3.5 0 0 1 15 11.5M18 14C20 15 21.5 17 22 20"/></svg></button>
+        </div>
+      </div>
       <div id="speedlines"></div>
       <div id="damage-vignette"></div>
       <div id="zone-vignette"></div>
@@ -159,11 +200,23 @@
     <!-- Hinweis zum Aktivieren der Steuerung (Pointer Lock) -->
     <section id="lock-overlay" class="screen overlay hidden">
       <div class="panel lock-panel">
-        <h2>Klicke hier, um die Steuerung zu aktivieren</h2>
-        <p>Die Partie läuft weiter. Mit der Maus drehst du die Kamera. Mit <kbd>Esc</kbd> gibst du sie wieder frei.</p>
-        <p class="small muted">WASD bewegen · Shift sprinten · Leertaste springen · C ducken/sliden · Linksklick angreifen · E aufnehmen · 1/2/3 Waffen</p>
-        <button id="btn-leave-match" class="small-btn">Partie verlassen</button>
+        <h2 class="desk">Klicke hier, um die Steuerung zu aktivieren</h2>
+        <h2 class="mob">Tippen zum Spielen</h2>
+        <p class="desk">Die Partie läuft weiter. Mit der Maus drehst du die Kamera. Mit <kbd>Esc</kbd> gibst du sie wieder frei.</p>
+        <p class="mob">Die Partie läuft weiter. Linker Daumen: laufen (ganz nach vorn = sprinten). Rechter Daumen: Kamera drehen und zielen.</p>
+        <p class="small muted desk">WASD bewegen · Shift sprinten · Leertaste springen · C ducken/sliden · Linksklick angreifen · E aufnehmen · 1/2/3 Waffen</p>
+        <p class="small muted mob">Feuer halten und ziehen = schießen und zielen · ⤒ springen · ⤓ ducken/sliden · Waffenfelder antippen</p>
+        <div class="row">
+          <button id="btn-mute" class="small-btn mob">Ton an/aus</button>
+          <button id="btn-leave-match" class="small-btn">Partie verlassen</button>
+        </div>
       </div>
+    </section>
+
+    <!-- Hochformat-Hinweis während der Partie auf Touch-Geräten -->
+    <section id="rotate-hint" aria-live="polite">
+      <svg viewBox="0 0 64 64" aria-hidden="true"><rect x="22" y="8" width="20" height="36" rx="3"/><path d="M14 50C22 58 42 58 50 50M46 46 50 50 46 54"/></svg>
+      <p>Bitte drehe dein Gerät ins Querformat.</p>
     </section>
 
     <!-- Ergebnis -->
