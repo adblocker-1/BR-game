@@ -58,6 +58,12 @@ export class TouchControls {
       input.useLatch = true;
       this.flash(e.currentTarget);
     });
+    // Zielfernrohr: Antippen schaltet ein und aus (Halten wäre neben Zielen und Feuern zu fummelig)
+    this.aimBtn = root.querySelector('[data-act="aim"]');
+    this.aimBtn?.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      input.aimToggle = !input.aimToggle;
+    });
     window.addEventListener('pointermove', (e) => this.move(e), { passive: false });
     window.addEventListener('resize', () => this.restJoystick());
     this.restJoystick();
@@ -124,7 +130,7 @@ export class TouchControls {
   }
 
   look(dx, dy) {
-    const s = LOOK_SPEED * this.input.sensitivity;
+    const s = LOOK_SPEED * this.input.sensitivity * this.input.lookScale;
     const input = this.input;
     input.yaw -= dx * s;
     input.pitch = Math.max(-MAX_PITCH, Math.min(MAX_PITCH, input.pitch - dy * s));
@@ -203,14 +209,18 @@ export class TouchControls {
   }
 
   // Spielzustand für die passenden Tasten: Drache, Gleitflug, Boden, Aufnehmen möglich
-  setContext({ riding, gliding, canUse, alive }) {
+  setContext({ riding, gliding, canUse, alive, canScope = false, scoped = false }) {
     const c = this.context;
-    if (c.riding === riding && c.gliding === gliding && c.canUse === canUse && c.alive === alive) return;
+    if (c.riding === riding && c.gliding === gliding && c.canUse === canUse && c.alive === alive && c.canScope === canScope && c.scoped === scoped) return;
     c.riding = riding;
     c.gliding = gliding;
     c.canUse = canUse;
     c.alive = alive;
+    c.canScope = canScope;
+    c.scoped = scoped;
     const cl = this.root.classList;
+    cl.toggle('can-scope', canScope);
+    this.aimBtn?.classList.toggle('on', scoped);
     cl.toggle('riding', riding);
     cl.toggle('gliding', gliding && !riding);
     cl.toggle('can-use', !!canUse);

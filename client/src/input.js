@@ -18,6 +18,8 @@ export class Input {
     this.fireLatch = false; // kurzer Klick zwischen zwei Eingabepaketen soll trotzdem schießen
     this.slotRequest = -1;
     this.wheel = 0;
+    this.aimToggle = false; // Zielfernrohr per Touch-Knopf (an/aus statt halten)
+    this.lookScale = 1; // im Zielfernrohr langsamer umsehen, passend zur Vergrößerung
     this.enabled = false;
     this.listeners = { lockchange: [], tab: [], click: [], mute: [] };
     this.touch = null;
@@ -30,7 +32,7 @@ export class Input {
     window.addEventListener('blur', () => this.reset());
     document.addEventListener('mousemove', (e) => {
       if (!this.locked || this.touchMode) return;
-      const s = 0.0022 * this.sensitivity;
+      const s = 0.0022 * this.sensitivity * this.lookScale;
       this.yaw -= e.movementX * s;
       this.pitch -= e.movementY * s;
       this.pitch = Math.max(-MAX_PITCH, Math.min(MAX_PITCH, this.pitch));
@@ -85,6 +87,7 @@ export class Input {
     this.keys.clear();
     this.useLatch = false;
     this.fireLatch = false;
+    this.aimToggle = false;
     this.slotRequest = -1;
     this.wheel = 0;
     this.emit('tab', false);
@@ -99,6 +102,11 @@ export class Input {
     if (v) return;
     this.fireLatch = false;
     for (const c of [...this.keys]) if (c.startsWith('Mouse')) this.keys.delete(c);
+  }
+
+  // Zielfernrohr gewünscht? (Taste gehalten oder Touch-Knopf eingeschaltet)
+  get aiming() {
+    return this.locked && (this.aimToggle || this.binds.held('aim', this.keys));
   }
 
   on(ev, fn) {

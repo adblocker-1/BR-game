@@ -42,7 +42,7 @@ test('Umbelegen: neue Taste wirkt, alte nicht mehr, Doppelbelegung wird aufgelö
   assert.equal(binds.set('crouch', 0, 'ControlLeft'), null);
   assert.equal(binds.set('jump', 1, 'KeyE'), 'use', 'E wird bei „Aufnehmen“ entfernt');
   assert.equal(binds.get('use', 0), '');
-  assert.equal(binds.set('fire', 1, 'Mouse2'), null);
+  assert.equal(binds.set('fire', 1, 'Mouse2'), 'aim', 'Rechtsklick wird beim Zielfernrohr entfernt');
   assert.ok(JSON.parse(store['kumo.keys']).crouch.includes('ControlLeft'));
 
   const input = lockedInput();
@@ -83,4 +83,26 @@ test('Tabelle und Waffenwahl folgen der Belegung', (t) => {
   assert.equal(visible, false);
   input.onKey({ code: 'KeyQ', preventDefault() {} }, true);
   assert.equal(input.takeSlotRequest(0, [1, 1, 1]), 1);
+});
+
+test('Zielfernrohr: Rechtsklick gedrückt halten, Touch-Knopf schaltet um, Sicht wird langsamer', (t) => {
+  fakeBrowser(t);
+  const input = lockedInput();
+  assert.equal(input.aiming, false);
+  input.press('Mouse2', true, false);
+  assert.equal(input.aiming, true);
+  assert.equal(input.sample(), 0, 'Zielen schickt keine Tastenbits an den Server');
+  input.press('Mouse2', false, false);
+  assert.equal(input.aiming, false);
+  input.aimToggle = true;
+  assert.equal(input.aiming, true);
+  input.reset();
+  assert.equal(input.aiming, false, 'Zurücksetzen (z. B. Fenster verlassen) beendet das Zielen');
+});
+
+test('Neue Aktion nach Update: Standardtaste nur, wenn sie nicht schon belegt ist', (t) => {
+  fakeBrowser(t, { 'kumo.keys': JSON.stringify({ fire: ['Mouse0', 'Mouse2'] }) });
+  const binds = new Keybinds();
+  assert.deepEqual(binds.map.aim, ['', ''], 'Rechtsklick bleibt beim Schießen');
+  assert.equal(binds.actionFor('Mouse2'), 'fire');
 });

@@ -153,6 +153,8 @@
 
     <!-- HUD -->
     <section id="hud" class="hidden">
+      <!-- Zielfernrohr (Präzisionsgewehr): liegt unter allen anderen HUD-Teilen -->
+      <div id="scope" class="hidden" aria-hidden="true"><div class="lens"><b></b></div></div>
       <div class="hud-tl">
         <div id="zone-info" class="pill"></div>
         <div id="match-info" class="pill small">
@@ -189,6 +191,9 @@
         </button>
         <button class="tbtn t-use" data-act="use" aria-label="Waffe aufnehmen">
           <svg viewBox="0 0 24 24"><path d="M4 13 12 20 20 13M12 3V19"/></svg><span>Nehmen</span>
+        </button>
+        <button class="tbtn t-aim" data-act="aim" aria-label="Zielfernrohr an oder aus">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 4V9M12 15V20M4 12H9M15 12H20"/></svg><span>Zielen</span>
         </button>
         <button class="tbtn t-jump" data-hold="jump" aria-label="Springen">
           <svg viewBox="0 0 24 24"><path d="M5 13 12 6 19 13M5 19 12 12 19 19"/></svg><span class="l-jump">Springen</span><span class="l-ride">Abspringen</span>

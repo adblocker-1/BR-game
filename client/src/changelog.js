@@ -6,6 +6,15 @@
 
 export const CHANGELOG = [
   {
+    version: '1.2.0',
+    date: '2026-12-15',
+    title: 'Zielfernrohr für das Präzisionsgewehr',
+    changes: [
+      { type: 'neu', text: 'Das Mondlicht-Präzisionsgewehr hat ein Zielfernrohr mit vierfacher Vergrößerung: am PC Rechtsklick gedrückt halten (in der Tastenbelegung änderbar).' },
+      { type: 'neu', text: 'Handy: Mit der Sniper in der Hand erscheint ein Knopf „Zielen“, Antippen schaltet das Zielfernrohr an und aus.' },
+    ],
+  },
+  {
     version: '1.1.0',
     date: '2026-12-15',
     title: 'Zwei neue Karten, eigene Tastenbelegung und genauere Treffer',
