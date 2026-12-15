@@ -16,8 +16,9 @@ export const SNAPSHOT_EVERY_TICKS = 2; // => 15 Zustands-Snapshots pro Sekunde
 // Arena
 export const ARENA_HALF = 450; // Arena reicht von -450 bis +450 (X und Z), 900 × 900 m
 export const WATER_LEVEL = -3.0; // flache Teiche in Senken (nur knöcheltief, leichtes Abbremsen)
-export const DEFAULT_MAX_PLAYERS = 24;
 export const MAX_PLAYERS_LIMIT = 40;
+// Mehrspieler: standardmäßig bis zur Kartengrenze mit KI auffüllen (Bergtal/Tokio 40, Kirschhof 16)
+export const DEFAULT_MAX_PLAYERS = MAX_PLAYERS_LIMIT;
 
 // Spielfigur
 export const PLAYER_RADIUS = 0.5;
@@ -37,7 +38,7 @@ export const AIR_JUMPS = 1; // Sprünge in der Luft bis zur nächsten Landung (K
 export const AIR_JUMP_SPEED = 7.2; // m/s nach oben (Bodensprung: JUMP_SPEED), ergibt ca. 1,2 m extra
 // Fallschaden: gemessen an der Fallhöhe vom höchsten Punkt seit dem letzten Bodenkontakt.
 // Gleiten, Klettern und der Drachenflug setzen die Höhe zurück, Landungen im Gleitflug sind sicher.
-export const FALL_SAFE_HEIGHT = 8; // m ohne Schaden (Turmplattform + Doppelsprung bleibt knapp darunter)
+export const FALL_SAFE_HEIGHT = 8; // m ohne Schaden (vom Turm, 6,2 m, mit Doppelsprung höchstens ein paar LP)
 export const FALL_DAMAGE_PER_M = 4.5; // LP je Meter über der sicheren Höhe (≈ 30 m sind für 100 LP tödlich)
 // Klettern: gegen eine Gebäudewand oder einen Turm laufen (vorwärts gedrückt halten)
 export const CLIMB_SPEED = 3.4;

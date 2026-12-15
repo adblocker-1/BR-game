@@ -6,7 +6,7 @@
 
 export const CHANGELOG = [
   {
-    version: '1.5.0',
+    version: '1.6.0',
     date: '2026-12-15',
     title: 'Doppelsprung und Fallschaden',
     changes: [
@@ -14,6 +14,14 @@ export const CHANGELOG = [
       { type: 'neu', text: 'Fallschaden: Wer tief fällt, verliert Lebenspunkte, ein Sturz aus großer Höhe ist tödlich. Der Schild schützt nicht.' },
       { type: 'besser', text: 'Gleiten landet immer sicher, Klettern und der Sprung von der Wand setzen den Fall zurück. Aiko fängt sich dank besserer Sprungkraft etwas höher ab.' },
       { type: 'besser', text: 'KI-Gegner nutzen den Doppelsprung, um auszuweichen und über Hindernisse zu kommen.' },
+    ],
+  },
+  {
+    version: '1.5.0',
+    date: '2026-12-15',
+    title: 'Volle Lobbys im Mehrspieler',
+    changes: [
+      { type: 'besser', text: 'Online-Partien werden jetzt bis zur Kartengrenze mit KI-Gegnern aufgefüllt: 40 Teilnehmer auf Bergtal und Tokio (vorher 24), 16 auf Kirschhof.' },
     ],
   },
   {
