@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { TICK_DT } from '../../shared/constants.js';
 import { Room } from './Room.js';
 import { sanitizeCharacter, sanitizeMode, sanitizeName, sanitizeRoomCode } from './validation.js';
+import { sanitizeDeviceKey, hashDeviceKey } from '../security.js';
 
 export class RoomManager {
   constructor({ io, db, log, config }) {
@@ -71,7 +72,23 @@ export class RoomManager {
     return { rooms: this.rooms.size, humans };
   }
 
-  createRoom(mode, code) {
+  // Offene Räume, die von dieser Adresse erzeugt wurden
+  roomsCreatedBy(ip) {
+    let n = 0;
+    for (const r of this.rooms.values()) if (r.creatorIp === ip && r.state !== 'closed') n++;
+    return n;
+  }
+
+  // Prüft, ob ein neuer Raum angelegt werden darf; liefert sonst eine Fehlermeldung
+  canCreateRoom(ip) {
+    if (this.rooms.size >= this.config.maxRooms) return 'Der Server ist ausgelastet. Bitte später erneut versuchen.';
+    if (ip && this.roomsCreatedBy(ip) >= (this.config.maxRoomsPerIp ?? Infinity)) {
+      return 'Von deiner Adresse laufen schon zu viele Partien. Bitte warte, bis eine endet.';
+    }
+    return null;
+  }
+
+  createRoom(mode, code, ip = null) {
     const id = `${mode === 'single' ? 'S' : 'M'}-${randomBytes(4).toString('hex')}`;
     const room = new Room({
       id,
@@ -84,6 +101,7 @@ export class RoomManager {
       log: this.log,
       fillBots: true,
     });
+    room.creatorIp = ip;
     this.rooms.set(id, room);
     this.log.info(`[Raum ${id}] erstellt (${mode}${code ? `, Code ${code}` : ''})`);
     return room;
@@ -102,12 +120,21 @@ export class RoomManager {
       return { ok: false, error: 'Ungültiger Raumcode (4–8 Zeichen, Buchstaben A–Z und Ziffern).' };
     }
 
+    // Name an Gerät gebunden? (SEC-004) – nur prüfbar, wenn die Datenbank läuft
+    const keyHash = hashDeviceKey(sanitizeDeviceKey(data.key));
+    const owner = this.db?.nameOwner?.(name);
+    if (owner && owner !== keyHash) {
+      return { ok: false, error: `Der Name „${name}“ gehört bereits jemand anderem. Bitte wähle einen anderen Namen.` };
+    }
+
     this.leave(socket, 'rejoin');
 
+    const ip = socket.data?.ip || null;
     let room = null;
     if (mode === 'single') {
-      if (this.rooms.size >= this.config.maxRooms) return { ok: false, error: 'Der Server ist ausgelastet. Bitte später erneut versuchen.' };
-      room = this.createRoom('single', null);
+      const refused = this.canCreateRoom(ip);
+      if (refused) return { ok: false, error: refused };
+      room = this.createRoom('single', null, ip);
     } else if (code) {
       room = [...this.rooms.values()].find((r) => r.mode === 'multi' && r.code === code && r.state !== 'closed');
       if (room && !room.canJoin()) {
@@ -119,18 +146,20 @@ export class RoomManager {
         };
       }
       if (!room) {
-        if (this.rooms.size >= this.config.maxRooms) return { ok: false, error: 'Der Server ist ausgelastet. Bitte später erneut versuchen.' };
-        room = this.createRoom('multi', code);
+        const refused = this.canCreateRoom(ip);
+        if (refused) return { ok: false, error: refused };
+        room = this.createRoom('multi', code, ip);
       }
     } else {
       room = [...this.rooms.values()].find((r) => r.mode === 'multi' && !r.code && r.canJoin());
       if (!room) {
-        if (this.rooms.size >= this.config.maxRooms) return { ok: false, error: 'Der Server ist ausgelastet. Bitte später erneut versuchen.' };
-        room = this.createRoom('multi', null);
+        const refused = this.canCreateRoom(ip);
+        if (refused) return { ok: false, error: refused };
+        room = this.createRoom('multi', null, ip);
       }
     }
 
-    const player = room.addHuman(socket.id, name, character);
+    const player = room.addHuman(socket.id, name, character, keyHash);
     socket.join(room.id);
     this.socketRoom.set(socket.id, room.id);
     this.log.info(`[Raum ${room.id}] ${player.name} beigetreten (${room.humans.length}/${room.maxPlayers})`);

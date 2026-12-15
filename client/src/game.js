@@ -299,17 +299,24 @@ export class Game {
     this.zone = common.z;
     this.aliveCount = common.a;
 
+    // Der Server überträgt nur sichtbare Gegner; Status und Eliminierungen aller stehen in der Liste "r".
+    for (const p of this.players.values()) p.inView = map.has(p.id);
     for (const arr of common.p) {
       const p = this.players.get(arr[0]);
       if (!p) continue;
-      const wasAlive = p.alive;
-      p.alive = (arr[8] & FLAG.ALIVE) !== 0;
       p.hp = arr[6];
       p.armor = arr[7];
-      p.kills = arr[10];
+    }
+    const roster = common.r || common.p.map((arr) => [arr[0], (arr[8] & FLAG.ALIVE) ? 1 : 0, arr[10]]);
+    for (const [id, aliveFlag, kills] of roster) {
+      const p = this.players.get(id);
+      if (!p) continue;
+      const wasAlive = p.alive;
+      p.alive = aliveFlag === 1;
+      p.kills = kills;
       if (wasAlive && !p.alive) {
         p.deadAt = this.time;
-        if (p.seen) this.effects.burst(this.tmpV.copy(p.pos).setY(p.pos.y + 1.1));
+        if (p.seen && p.inView) this.effects.burst(this.tmpV.copy(p.pos).setY(p.pos.y + 1.1));
       }
     }
 
@@ -362,7 +369,7 @@ export class Game {
         this.effects.impact(to, '#fff2b0', 3);
         this.effects.star(to, '#fff6c8', 0.5);
       }
-      if (f.s === this.myId || !p) return; // eigene Schüsse wurden bereits lokal dargestellt
+      if (f.s === this.myId || !p || !p.inView) return; // eigene Schüsse lokal dargestellt; unsichtbare Schützen ohne Leuchtspur
       const from = p.model.muzzleWorldPosition(new THREE.Vector3());
       const id = WEAPON_IDS[f.w];
       this.effects.tracer(from, to, id === 'sniper' ? '#c9a2ff' : '#fff1a8');
@@ -379,7 +386,7 @@ export class Game {
       }
     } else if (f.k === 'h') {
       const v = this.players.get(f.v);
-      if (v) {
+      if (v && (v.inView || f.v === this.myId)) {
         v.model.flashHit();
         const hitPos = this.tmpV.copy(v.pos).add(new THREE.Vector3(0, f.hs ? 1.7 : 1.2, 0));
         this.effects.star(hitPos, f.hs ? '#ffe27a' : '#ffffff', f.hs ? 1.6 : 1.15);

@@ -19,6 +19,10 @@ const MAX_TOKENS = 5;
 const IDLE_AFTER = 0.3; // Sekunden ohne Eingabe -> Server simuliert Leerlauf (Schwerkraft/Gleiten)
 const END_SCREEN_SECONDS = 12;
 const HIT_RADIUS = 0.55;
+// Sichtbarkeit in Snapshots (SEC-003)
+const VIS_NEAR = 22; // Meter: immer übertragen (verhindert Aufpoppen an Ecken)
+const VIS_FAR = 260; // Meter: darüber nie (Reichweite des Präzisionsgewehrs)
+const VIS_MEMORY = 0.6; // Sekunden: nach Sichtverlust noch übertragen
 
 const r2 = (v) => Math.round(v * 100) / 100;
 const r3 = (v) => Math.round(v * 1000) / 1000;
@@ -68,6 +72,7 @@ export class Room {
     this.lootAdded = [];
     this.lootRemoved = [];
     this.diedThisTick = [];
+    this.losCache = new Map();
     this.lobbyDirty = true;
     this.createdAt = Date.now();
     this.startedAt = null;
@@ -112,8 +117,9 @@ export class Room {
     return `${name.slice(0, 10)}${Math.floor(Math.random() * 999)}`;
   }
 
-  addHuman(socketId, name, character) {
+  addHuman(socketId, name, character, keyHash = null) {
     const p = this.createPlayer({ name: this.uniqueName(name), character, isBot: false, socketId });
+    p.keyHash = keyHash;
     this.bySocket.set(socketId, p);
     if (this.hostId === null) this.hostId = p.id;
     this.lobbyDirty = true;
@@ -679,7 +685,7 @@ export class Room {
         duration,
         winner: winner ? winner.name : null,
         winnerIsBot: winner ? winner.isBot : false,
-        participants: standings.map((s) => ({ ...s, isBot: s.bot })),
+        participants: standings.map((s) => ({ ...s, isBot: s.bot, keyHash: this.players.get(s.id)?.keyHash || null })),
       });
     } catch (err) {
       this.log.error?.(`[Raum ${this.id}] Speichern der Partie fehlgeschlagen: ${err.message}`);
@@ -688,8 +694,39 @@ export class Room {
 
   // ---------- Netzwerk ----------
 
+  /**
+   * Sichtbarkeit für die Übertragung (Schutz gegen "Wallhacks", SEC-003): Ein lebender Spieler
+   * bekommt einen Gegner nur, wenn dieser nah ist, gleitet, ausgeschieden ist oder in Sichtlinie
+   * steht. Einmal gesehene Gegner bleiben kurz sichtbar, damit sie hinter dünner Deckung nicht flackern.
+   * Zuschauer (ausgeschiedene Spieler) sehen alle.
+   */
+  canSee(viewer, target) {
+    if (viewer === target || !viewer.alive || !target.alive || target.gliding) return true;
+    const dx = target.x - viewer.x;
+    const dz = target.z - viewer.z;
+    const d2 = dx * dx + dz * dz;
+    if (d2 <= VIS_NEAR * VIS_NEAR) return true;
+    if (d2 > VIS_FAR * VIS_FAR) return false;
+    const key = viewer.id < target.id ? `${viewer.id}:${target.id}` : `${target.id}:${viewer.id}`;
+    let los = this.losCache.get(key);
+    if (los === undefined) {
+      const ey = viewer.y + 1.6;
+      los = hasLineOfSight(this.world, viewer.x, ey, viewer.z, target.x, target.y + 1.55, target.z)
+        || hasLineOfSight(this.world, viewer.x, ey, viewer.z, target.x, target.y + 0.9, target.z)
+        || hasLineOfSight(this.world, viewer.x, viewer.y + 0.9, viewer.z, target.x, target.y + 1.55, target.z);
+      this.losCache.set(key, los);
+    }
+    const memory = viewer.seenUntil || (viewer.seenUntil = new Map());
+    if (los) {
+      memory.set(target.id, this.time + VIS_MEMORY);
+      return true;
+    }
+    return (memory.get(target.id) || 0) > this.time;
+  }
+
   sendSnapshot() {
-    const players = [];
+    const entries = new Map();
+    const roster = [];
     let alive = 0;
     for (const p of this.players.values()) {
       if (p.alive) alive++;
@@ -700,33 +737,42 @@ export class Room {
       if (p.sprinting) flags |= FLAG.SPRINT;
       if (p.isBot) flags |= FLAG.BOT;
       const slot = p.slots[p.active];
-      players.push([p.id, r2(p.x), r2(p.y), r2(p.z), r3(p.yaw), r3(p.pitch), Math.max(0, Math.ceil(p.hp)), Math.ceil(p.armor), flags, weaponIndex(slot ? slot.w : 'blade'), p.kills]);
+      entries.set(p.id, [p.id, r2(p.x), r2(p.y), r2(p.z), r3(p.yaw), r3(p.pitch), Math.max(0, Math.ceil(p.hp)), Math.ceil(p.armor), flags, weaponIndex(slot ? slot.w : 'blade'), p.kills]);
+      // Für alle Spieler: nur Status und Eliminierungen (für Übersicht und Killfeed), keine Position
+      roster.push([p.id, p.alive ? 1 : 0, p.kills]);
     }
-    const common = {
-      t: r3(this.time),
-      a: alive,
-      z: this.zone.serialize(),
-      p: players,
-      fx: this.fx,
-      la: this.lootAdded,
-      lr: this.lootRemoved,
-    };
-    for (const p of this.players.values()) {
-      if (!p.socketId) continue;
+    const zone = this.zone.serialize();
+    this.losCache = new Map();
+    for (const viewer of this.players.values()) {
+      if (!viewer.socketId) continue;
+      const visible = new Set();
+      const players = [];
+      for (const target of this.players.values()) {
+        if (this.canSee(viewer, target)) {
+          visible.add(target.id);
+          players.push(entries.get(target.id));
+        }
+      }
+      // Effekte nur, wenn der Verursacher bzw. das Ziel sichtbar ist (oder man selbst beteiligt ist)
+      const fx = this.fx.filter((f) => {
+        if (f.k === 'h') return f.v === viewer.id || f.a === viewer.id || visible.has(f.v);
+        return f.s === viewer.id || visible.has(f.s);
+      });
+      const common = { t: r3(this.time), a: alive, z: zone, p: players, r: roster, fx, la: this.lootAdded, lr: this.lootRemoved };
       const me = {
-        s: p.lastSeq,
-        x: r3(p.x), y: r3(p.y), z: r3(p.z), vx: r3(p.vx), vz: r3(p.vz), vy: r3(p.vy),
-        g: p.onGround ? 1 : 0,
-        gl: p.gliding ? 1 : 0,
-        sl: p.slots.map((s) => (s ? [WEAPON_IDS.indexOf(s.w), s.ammo] : null)),
-        ac: p.active,
-        hp: Math.max(0, Math.ceil(p.hp)),
-        ar: Math.ceil(p.armor),
-        k: p.kills,
-        cd: r2(p.cooldown),
-        out: this.zone.isOutside(p.x, p.z) ? 1 : 0,
+        s: viewer.lastSeq,
+        x: r3(viewer.x), y: r3(viewer.y), z: r3(viewer.z), vx: r3(viewer.vx), vz: r3(viewer.vz), vy: r3(viewer.vy),
+        g: viewer.onGround ? 1 : 0,
+        gl: viewer.gliding ? 1 : 0,
+        sl: viewer.slots.map((sl) => (sl ? [WEAPON_IDS.indexOf(sl.w), sl.ammo] : null)),
+        ac: viewer.active,
+        hp: Math.max(0, Math.ceil(viewer.hp)),
+        ar: Math.ceil(viewer.armor),
+        k: viewer.kills,
+        cd: r2(viewer.cooldown),
+        out: this.zone.isOutside(viewer.x, viewer.z) ? 1 : 0,
       };
-      this.transport.toSocket(p.socketId, 'state', common, me);
+      this.transport.toSocket(viewer.socketId, 'state', common, me);
     }
     this.fx = [];
     this.lootAdded = [];

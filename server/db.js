@@ -27,6 +27,11 @@ CREATE TABLE IF NOT EXISTS match_players (
   damage INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_match_players_match ON match_players(match_id);
+CREATE TABLE IF NOT EXISTS name_owners (
+  name TEXT PRIMARY KEY COLLATE NOCASE,
+  key_hash TEXT NOT NULL,
+  claimed_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS player_stats (
   name TEXT PRIMARY KEY COLLATE NOCASE,
   matches INTEGER NOT NULL DEFAULT 0,
@@ -47,6 +52,7 @@ function nullDb(reason) {
     leaderboard() { return []; },
     playerStats() { return null; },
     recentMatches() { return []; },
+    nameOwner() { return null; },
     close() {},
   };
 }
@@ -95,6 +101,8 @@ export async function openDatabase(dbPath, log = console) {
     FROM player_stats ORDER BY wins DESC, kills DESC, matches ASC LIMIT ?`);
   const selectPlayer = db.prepare(`SELECT name, matches, wins, kills, deaths, damage, best_place AS bestPlace, last_played AS lastPlayed
     FROM player_stats WHERE name = ?`);
+  const selectOwner = db.prepare('SELECT key_hash AS keyHash FROM name_owners WHERE name = ?');
+  const claimName = db.prepare('INSERT OR IGNORE INTO name_owners (name, key_hash, claimed_at) VALUES (?, ?, ?)');
   const selectRecent = db.prepare(`SELECT id, mode, ended_at AS endedAt, duration_s AS duration, winner_name AS winner,
     winner_is_bot AS winnerIsBot, participants, humans FROM matches ORDER BY id DESC LIMIT ?`);
 
@@ -124,6 +132,10 @@ export async function openDatabase(dbPath, log = console) {
         damage: p.damage,
       });
       if (!p.isBot) {
+        // Name beim ersten gewerteten Spiel an das Gerät binden; fremde Namen sammeln keine Punkte
+        if (p.keyHash) claimName.run(p.name, p.keyHash, m.endedAt);
+        const owner = selectOwner.get(p.name)?.keyHash || null;
+        if (owner && owner !== p.keyHash) continue;
         upsertStats.run({
           name: p.name,
           win: p.place === 1 ? 1 : 0,
@@ -163,6 +175,14 @@ export async function openDatabase(dbPath, log = console) {
         return selectPlayer.get(name) || null;
       } catch (err) {
         log.error(`[DB] Statistik konnte nicht gelesen werden: ${err.message}`);
+        return null;
+      }
+    },
+    nameOwner(name) {
+      try {
+        return selectOwner.get(name)?.keyHash || null;
+      } catch (err) {
+        log.error(`[DB] Namensbesitz konnte nicht gelesen werden: ${err.message}`);
         return null;
       }
     },

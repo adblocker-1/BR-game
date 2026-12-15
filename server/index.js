@@ -8,6 +8,7 @@ import { config } from './config.js';
 import { openDatabase } from './db.js';
 import { RoomManager } from './game/RoomManager.js';
 import { sanitizeInput, sanitizeName } from './game/validation.js';
+import { resolveClientIp, originAllowed, securityHeaders, createRateLimiter } from './security.js';
 import { GAME_NAME, PROTOCOL_VERSION } from '../shared/constants.js';
 
 const log = {
@@ -26,7 +27,12 @@ const db = await openDatabase(config.dbPath, log);
 
 const app = express();
 app.disable('x-powered-by');
-if (config.trustProxy) app.set('trust proxy', 1);
+app.use(securityHeaders);
+
+const proxyOptions = { trustProxy: config.trustProxy, trustedProxies: config.trustedProxies };
+const requestIp = (req) => resolveClientIp(req.socket.remoteAddress, req.headers, proxyOptions);
+const apiLimiter = createRateLimiter({ windowMs: 10000, max: 40, getIp: requestIp });
+app.use('/api/', apiLimiter);
 
 app.get('/api/health', (req, res) => {
   res.json({ ok: true, game: GAME_NAME, protocol: PROTOCOL_VERSION, db: db.available, ...manager.stats(), uptime: Math.round(process.uptime()) });
@@ -67,6 +73,8 @@ const io = new Server(server, {
   // Bei der ersten Shader-Kompilierung kann der Browser kurz blockieren.
   pingTimeout: 20000,
   serveClient: false,
+  // Nur Verbindungen von der eigenen Seite annehmen (fremde Webseiten können sonst Besucher-Browser verbinden)
+  allowRequest: (req, callback) => callback(null, originAllowed(req.headers, config.allowedOrigins)),
 });
 
 const manager = new RoomManager({ io, db, log, config });
@@ -75,15 +83,12 @@ manager.start();
 const connectionsPerIp = new Map();
 
 function clientIp(socket) {
-  if (config.trustProxy) {
-    const fwd = socket.handshake.headers['x-forwarded-for'];
-    if (typeof fwd === 'string' && fwd.length) return fwd.split(',')[0].trim();
-  }
-  return socket.handshake.address || 'unbekannt';
+  return resolveClientIp(socket.conn?.remoteAddress || socket.handshake.address, socket.handshake.headers, proxyOptions);
 }
 
 io.on('connection', (socket) => {
   const ip = clientIp(socket);
+  socket.data.ip = ip;
   const count = (connectionsPerIp.get(ip) || 0) + 1;
   if (count > config.maxConnectionsPerIp) {
     socket.emit('serverError', { error: 'Zu viele Verbindungen von deiner Adresse.' });
@@ -190,22 +195,28 @@ server.listen(config.port, config.host, () => {
 });
 
 process.on('unhandledRejection', (reason) => log.error('[Prozess] Unbehandelte Promise-Ablehnung:', reason));
-process.on('uncaughtException', (err) => log.error('[Prozess] Unbehandelter Fehler:', err.stack || err.message));
+// Ein unerwarteter Fehler außerhalb der abgesicherten Pfade kann den Zustand beschädigen:
+// sauber beenden, systemd (Restart=on-failure) startet den Dienst neu.
+process.on('uncaughtException', (err) => {
+  log.error('[Prozess] Unbehandelter Fehler – Server wird neu gestartet:', err.stack || err.message);
+  shutdown('uncaughtException', 1);
+});
 
 let shuttingDown = false;
-function shutdown(signal) {
+function shutdown(signal, code = 0) {
   if (shuttingDown) return;
   shuttingDown = true;
   log.info(`${signal} empfangen – fahre herunter …`);
   manager.stop();
+  apiLimiter.stop();
   io.close();
   server.close(() => {
     db.close();
-    process.exit(0);
+    process.exit(code);
   });
   setTimeout(() => {
     db.close();
-    process.exit(0);
+    process.exit(code);
   }, 3000).unref();
 }
 process.on('SIGINT', () => shutdown('SIGINT'));

@@ -16,6 +16,11 @@ function intEnv(name, def, min, max) {
   return Math.max(min, Math.min(max, v));
 }
 
+function listEnv(name) {
+  const raw = process.env[name];
+  return raw ? raw.split(',').map((s) => s.trim()).filter(Boolean) : [];
+}
+
 function boolEnv(name, def) {
   const raw = process.env[name];
   if (raw === undefined || raw === '') return def;
@@ -35,5 +40,12 @@ export const config = {
   lobbyWaitSeconds: intEnv('LOBBY_WAIT_SECONDS', 30, 5, 600),
   maxRooms: intEnv('MAX_ROOMS', 40, 1, 500),
   maxConnectionsPerIp: intEnv('MAX_CONNECTIONS_PER_IP', 8, 1, 1000),
+  // Räume, die eine einzelne Adresse gleichzeitig erzeugen darf (Schutz gegen das Belegen aller Räume)
+  maxRoomsPerIp: intEnv('MAX_ROOMS_PER_IP', 3, 1, 500),
+  // Hinter einem Reverse-Proxy (Nginx) auf 1 setzen: dann gilt die vom Proxy gemeldete Client-Adresse.
+  // Kopfzeilen werden nur ausgewertet, wenn die Verbindung von 127.0.0.1/::1 oder aus TRUSTED_PROXIES kommt.
   trustProxy: boolEnv('TRUST_PROXY', false),
+  trustedProxies: listEnv('TRUSTED_PROXIES'),
+  // Zusätzliche erlaubte Herkunftsseiten für Socket.IO (Standard: nur die eigene Seite)
+  allowedOrigins: listEnv('ALLOWED_ORIGINS'),
 };

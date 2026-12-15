@@ -155,7 +155,20 @@ Laufzeitdaten (nicht im Repository): `dist/` (Build-Ergebnis), `data/kumo-royale
 | `LOBBY_WAIT_SECONDS` | `30` | Wartezeit öffentlicher/privater Lobbys bis zum automatischen Start |
 | `MAX_ROOMS` | `40` | Maximale gleichzeitige Räume |
 | `MAX_CONNECTIONS_PER_IP` | `8` | Schutz gegen Verbindungsfluten |
-| `TRUST_PROXY` | `0` | Auf `1` setzen hinter Nginx (echte Client-IP aus `X-Forwarded-For`) |
+| `MAX_ROOMS_PER_IP` | `3` | Höchstens so viele gleichzeitige Partien darf eine IP-Adresse eröffnen (Schutz davor, dass ein Skript alle Räume belegt) |
+| `TRUST_PROXY` | `0` | Auf `1` setzen hinter Nginx. `X-Forwarded-For` wird **nur** ausgewertet, wenn die Verbindung von `127.0.0.1`/`::1` oder einer Adresse aus `TRUSTED_PROXIES` kommt; verwendet wird der letzte (vom Proxy selbst angehängte) Eintrag. Gefälschte Header direkter Clients werden ignoriert. |
+| `TRUSTED_PROXIES` | leer | Kommagetrennte IP-Adressen weiterer vertrauenswürdiger Proxys (z. B. Nginx auf einem anderen Rechner: `10.0.0.5`) |
+| `ALLOWED_ORIGINS` | leer | Zusätzlich erlaubte Browser-Ursprünge für die Spielverbindung, kommagetrennt (z. B. `https://spiel.example.de`). Standard: nur dieselbe Adresse, über die die Seite geladen wurde. |
+
+### Eingebaute Schutzmaßnahmen
+
+- **Server ist maßgeblich:** Treffer, Schaden, Beute, Zone und Bewegung berechnet nur der Server; Eingaben werden geprüft und begrenzt.
+- **Sichtbarkeitsfilter (gegen Wallhacks):** Jeder Spieler erhält nur Positionen von Gegnern, die er tatsächlich sehen kann (Sichtlinie, Entfernung bis 260 m, Nahbereich 22 m immer). Lebend-Status und K.-o.-Zahlen aller Spieler kommen als schlanke Liste ohne Positionen.
+- **Verbindungs- und Raumlimits pro IP** (`MAX_CONNECTIONS_PER_IP`, `MAX_ROOMS_PER_IP`), dazu ein Anfrage-Limit für `/api/` (40 Anfragen je 10 s, danach HTTP 429).
+- **Ursprungsprüfung:** Socket.IO-Verbindungen von fremden Webseiten werden mit HTTP 403 abgelehnt.
+- **Sicherheits-Header:** Content-Security-Policy, `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy` u. a.
+- **Namensschutz für die Bestenliste:** Der Browser erzeugt einmalig einen zufälligen Geräteschlüssel (lokal gespeichert). Der Server speichert davon nur einen SHA-256-Hash. Wer einen Namen als Erstes in einer gewerteten Partie benutzt, besitzt ihn; andere Geräte bekommen die Meldung, einen anderen Namen zu wählen. Wird der Browserspeicher gelöscht, ist der Name für dieses Gerät verloren (Tabelle `name_owners`, siehe Abschnitt 5).
+- **Absturzverhalten:** Bei einem unerwarteten Fehler protokolliert der Server ihn, schließt die Datenbank sauber und beendet sich mit Fehlercode; systemd (`Restart=on-failure`) startet ihn nach 3 s neu.
 
 ---
 
@@ -252,7 +265,7 @@ In der Produktion wird **kein** Vite-Server benötigt. Das gebaute Frontend verb
 - **Kein separater SQL-Server nötig:** SQLite ist eine eingebettete Datenbank in einer Datei. Die Bibliothek `better-sqlite3` bringt SQLite selbst mit.
 - **Systempakete:** Für Linux x64/arm64 (glibc) und Node 22 lädt `npm ci` fertig kompilierte Binärdateien herunter, dafür werden keine weiteren Pakete benötigt. Nur wenn kein passendes Binary verfügbar ist (exotische Architektur, ältere glibc, kein Internetzugang zu GitHub beim Installieren), wird aus dem Quelltext kompiliert. Dafür braucht man `build-essential` (gcc/g++/make) und `python3`:
   `sudo apt-get install -y build-essential python3 && npm rebuild better-sqlite3`
-- **Tabellen:** `matches` (jede abgeschlossene Partie), `match_players` (Platzierung, Eliminierungen, Schaden je Teilnehmer inkl. KI), `player_stats` (Summen je menschlichem Spielernamen).
+- **Tabellen:** `matches` (jede abgeschlossene Partie), `match_players` (Platzierung, Eliminierungen, Schaden je Teilnehmer inkl. KI), `player_stats` (Summen je menschlichem Spielernamen), `name_owners` (welcher Geräteschlüssel-Hash einen Namen besitzt; Spiele fremder Geräte unter diesem Namen zählen nicht für die Bestenliste).
 - **Ausfall:** Kann die Bibliothek nicht geladen oder die Datei nicht geöffnet werden, startet der Server trotzdem. Er protokolliert `[DB] … Statistiken werden NICHT gespeichert`, `/api/health` meldet `"db": false`, und das Menü zeigt „Datenbank nicht verfügbar“. Spielen bleibt uneingeschränkt möglich.
 - Optional ansehen: `sudo apt-get install -y sqlite3 && sqlite3 data/kumo-royale.db 'SELECT * FROM player_stats;'`
 - Sicherung: Dienst kurz stoppen und die `.db`-Datei kopieren, oder im laufenden Betrieb `sqlite3 data/kumo-royale.db ".backup backup.db"`.
@@ -372,6 +385,10 @@ Environment=TRUST_PROXY=0
 Environment=DB_PATH=/opt/kumo-royale/data/kumo-royale.db
 Environment=MAX_PLAYERS=12
 Environment=LOBBY_WAIT_SECONDS=30
+Environment=MAX_ROOMS_PER_IP=3
+# Weitere Proxys (andere Rechner) bzw. zusätzliche Domains, kommagetrennt:
+# Environment=TRUSTED_PROXIES=10.0.0.5
+# Environment=ALLOWED_ORIGINS=https://spiel.example.de
 ExecStart=/usr/bin/node server/index.js
 Restart=on-failure
 RestartSec=3
@@ -445,6 +462,9 @@ Im Browser:
 | Maus steuert die Kamera nicht | Ins Spielbild klicken (Pointer Lock). Nach `Esc` verlangen Browser ca. 1 s Pause, bevor erneut gesperrt werden kann. |
 | Niedrige Bildrate, träge Darstellung | Im Hauptmenü unter „Einstellungen“ → „Grafik“ auf **Mittel** oder **Niedrig** stellen (weniger Gras, kein Bloom bzw. keine Schatten). Hardwarebeschleunigung im Browser aktivieren. |
 | Ruckeln/Zurücksetzen der eigenen Figur | Hohe Latenz oder Paketverlust. Der Server ist maßgeblich und korrigiert die Vorhersage; eine kabelgebundene Verbindung bzw. ein näher gelegener Server hilft. |
+| `Von deiner Adresse laufen schon zu viele Partien` | Mehr als `MAX_ROOMS_PER_IP` eigene Partien gleichzeitig (z. B. viele Einzelspieler-Tabs). Eine beenden oder den Wert erhöhen. Hinter Nginx `TRUST_PROXY=1` nicht vergessen. |
+| `Der Name „…“ gehört bereits jemand anderem` | Der Name wurde auf einem anderen Gerät/Browser zuerst gewertet. Anderen Namen wählen. Admin-Freigabe: `sqlite3 data/kumo-royale.db "DELETE FROM name_owners WHERE name='Name';"` |
+| Spiel verbindet nicht, Server-Log/Browser zeigt `403` bei `socket.io` | Die Seite wird über eine andere Adresse geladen als die, die beim Server ankommt (z. B. eigener Proxy ohne `proxy_set_header Host $host;`). Header setzen oder die Adresse in `ALLOWED_ORIGINS` eintragen. |
 | `Zu viele Verbindungen von deiner Adresse` | Viele Tabs/Geräte hinter einer IP (z. B. LAN-Party hinter NAT): `MAX_CONNECTIONS_PER_IP` erhöhen. Hinter Nginx `TRUST_PROXY=1` setzen, sonst teilen sich alle die Proxy-IP. |
 | systemd: Dienst startet nicht, `status=226/NAMESPACE` | Ordner aus `ReadWritePaths` fehlt: `sudo mkdir -p /opt/kumo-royale/data && sudo chown kumo:kumo /opt/kumo-royale/data`. |
 
