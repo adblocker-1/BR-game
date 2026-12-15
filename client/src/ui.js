@@ -1,7 +1,7 @@
 // DOM-Oberfläche: Menüs, Lobby, HUD und Ergebnisanzeige.
 import { CHARACTERS, getCharacter, characterTraits } from '../../shared/characters.js';
 import { WEAPONS, WEAPON_IDS, RARITY_COLORS, RARITY_NAMES, weaponStats } from '../../shared/weapons.js';
-import { MAX_HP, MAX_ARMOR, DEFAULT_MAX_PLAYERS } from '../../shared/constants.js';
+import { MAX_HP, MAX_ARMOR } from '../../shared/constants.js';
 import { MAPS, getMap } from '../../shared/maps.js';
 
 const $ = (id) => document.getElementById(id);
@@ -331,7 +331,7 @@ export class Menu {
     $('map-tagline').textContent = m.tagline;
     $('map-stage').style.setProperty('--map-img', `url('${import.meta.env.BASE_URL}${m.preview}')`);
     $('map-stage').dataset.map = m.id;
-    $('multi-hint').textContent = `Online mit bis zu ${Math.min(DEFAULT_MAX_PLAYERS, m.maxPlayers)} Spielern`;
+    $('multi-hint').textContent = `Online mit bis zu ${m.maxPlayers} Spielern`;
   }
 
   select(id) {
@@ -420,7 +420,7 @@ export class LobbyView {
     let status;
     if (info.state === 'countdown') status = `Partie startet in ${info.countdown} …`;
     else if (single) status = 'Partie wird vorbereitet …';
-    else status = `Warte auf Spieler (${info.humans}/${info.max}) – automatischer Start in ${info.lobbyTimer}s`;
+    else status = `${info.humans} ${info.humans === 1 ? 'Mensch' : 'Menschen'} + ${info.bots} KI = ${info.max} Teilnehmer · Start in ${info.lobbyTimer}s`;
     $('lobby-status').textContent = status;
     const players = info.players.map((p) => `<li>${escapeHtml(p.name)}${p.id === myId ? ' (du)' : ''}${p.id === info.hostId ? ' ★' : ''}</li>`);
     // Viele KI-Plätze (bis zu 99) als eine Kachel zusammenfassen statt die Lobby zu fluten
@@ -430,8 +430,8 @@ export class LobbyView {
     $('lobby-notice').textContent = info.humans <= 1
       ? (single
         ? `Einzelspieler: Alle ${info.bots} Gegner sind KI-gesteuert.`
-        : 'Noch keine anderen menschlichen Spieler verbunden – freie Plätze werden beim Start mit KI-Gegnern aufgefüllt.')
-      : `${info.humans} menschliche Spieler verbunden. ${info.bots} Plätze werden mit KI-Gegnern aufgefüllt.`;
+        : `Noch keine anderen menschlichen Spieler verbunden. Alle ${info.bots} freien Plätze werden beim Start mit KI-Gegnern gefüllt.`)
+      : `${info.humans} menschliche Spieler verbunden. Alle ${info.bots} freien Plätze werden mit KI-Gegnern gefüllt.`;
     $('lobby-share').textContent = single ? '' : `Andere Geräte: ${window.location.origin} öffnen, „Mehrspieler“ wählen${info.code ? ` und Raumcode ${info.code} eingeben` : ' (ohne Raumcode)'}.`;
     $('btn-start-now').classList.toggle('hidden', single || info.hostId !== myId || info.state !== 'lobby');
   }

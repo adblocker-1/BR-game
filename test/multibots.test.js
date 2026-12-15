@@ -2,18 +2,17 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { RoomManager } from '../server/game/RoomManager.js';
-import { DEFAULT_MAX_PLAYERS, MAX_PLAYERS_LIMIT, TICK_DT } from '../shared/constants.js';
+import { MAX_PLAYERS_LIMIT, TICK_DT } from '../shared/constants.js';
 import { getMap } from '../shared/maps.js';
 
 const silent = { info() {}, warn() {}, error() {} };
 const socket = (id) => ({ id, data: { ip: `10.0.0.${id.length}` }, join() {}, leave() {} });
 
-function manager(maxPlayers = DEFAULT_MAX_PLAYERS) {
+function manager(maxPlayers = undefined) {
   return new RoomManager({ io: null, db: null, log: silent, config: { maxPlayers, lobbyWaitSeconds: 30, maxRooms: 40, maxRoomsPerIp: 3 } });
 }
 
 test('Mehrspieler: Standard füllt bis zur Kartengrenze auf', () => {
-  assert.equal(DEFAULT_MAX_PLAYERS, MAX_PLAYERS_LIMIT);
   for (const id of ['bergtal', 'kirschhof', 'tokio']) {
     const m = manager();
     const r = m.join(socket(`s-${id}`), { mode: 'multi', name: `Probe${id.length}`, map: id });
@@ -30,10 +29,31 @@ test('Mehrspieler: Standard füllt bis zur Kartengrenze auf', () => {
   }
 });
 
-test('Mehrspieler: MAX_PLAYERS kann die Partie weiter verkleinern', () => {
-  const m = manager(20);
-  const r = m.join(socket('s-klein'), { mode: 'multi', name: 'Klein', map: 'tokio' });
-  assert.equal(r.lobby.max, 20);
+test('Mehrspieler: eine alte MAX_PLAYERS-Einstellung verkleinert die Partie nicht', () => {
+  for (const id of ['bergtal', 'tokio']) {
+    const m = manager(24);
+    const r = m.join(socket(`k-${id}`), { mode: 'multi', name: `Alt${id.length}`, map: id });
+    assert.equal(r.lobby.max, getMap(id).maxPlayers);
+    const room = m.rooms.get(r.room);
+    room.startNow(`k-${id}`);
+    for (let i = 0; i < 200 && room.state !== 'playing'; i++) room.tick(TICK_DT);
+    assert.equal(room.players.size, getMap(id).maxPlayers);
+  }
+});
+
+test('Mehrspieler: mehrere Menschen, einer geht vor dem Start, Rest wird trotzdem voll aufgefüllt', () => {
+  const m = manager();
+  const a = m.join(socket('a1'), { mode: 'multi', name: 'Anna', map: 'kirschhof', code: 'VOLL' });
+  m.join(socket('b22'), { mode: 'multi', name: 'Ben', map: 'kirschhof', code: 'VOLL' });
+  const c = socket('c333');
+  m.join(c, { mode: 'multi', name: 'Cem', map: 'kirschhof', code: 'VOLL' });
+  m.leave(c);
+  const room = m.rooms.get(a.room);
+  assert.equal(room.lobbyInfo().bots, 30);
+  room.startNow('a1');
+  for (let i = 0; i < 200 && room.state !== 'playing'; i++) room.tick(TICK_DT);
+  assert.equal(room.players.size, 32);
+  assert.equal(room.humans.length, 2);
 });
 
 test('Teilnehmer je Karte: Bergtal 50, Kirschhof 32, Tokio 100, auch im Einzelspieler', () => {
