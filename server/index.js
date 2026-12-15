@@ -24,6 +24,9 @@ if (major < 22 || (major === 22 && minor < 12)) {
 }
 
 const db = await openDatabase(config.dbPath, log);
+// Bei jedem Start: automatisch vergebene Namen (Spieler1234) aus der Rangliste entfernen
+const purged = db.purgeGenericNames();
+if (purged) log.info(`[DB] Rangliste bereinigt: ${purged} Standardname(n) wie „Spieler1234“ entfernt`);
 
 const app = express();
 app.disable('x-powered-by');
