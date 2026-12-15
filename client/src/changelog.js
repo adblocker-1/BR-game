@@ -6,6 +6,17 @@
 
 export const CHANGELOG = [
   {
+    version: '1.2.0',
+    date: '2026-12-15',
+    title: 'Jede Figur spielt sich anders',
+    changes: [
+      { type: 'neu', text: 'Figuren haben eigene Stärken und Schwächen, zu sehen in der Figurenwahl.' },
+      { type: 'neu', text: 'Kaito läuft schneller, Takeshi hält mehr aus, Aiko klettert, springt und gleitet besser.' },
+      { type: 'neu', text: 'Ren trifft hart mit der Klinge, Hikari schießt präziser, Yuna trägt eine dritte Waffe (Taste 4).' },
+      { type: 'besser', text: 'Auch die KI-Gegner spielen mit den Werten ihrer Figur.' },
+    ],
+  },
+  {
     version: '1.1.0',
     date: '2026-12-15',
     title: 'Zwei neue Karten, eigene Tastenbelegung und genauere Treffer',

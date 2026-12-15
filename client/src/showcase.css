@@ -46,7 +46,11 @@
 #char-desc {text-shadow:0 2px 12px #0f173a66}
 #char-desc h2 {font-size:calc(var(--card)*.205);line-height:1.05; margin:12px 0 4px; font-family:Arial,sans-serif}
 #char-desc span {font-weight:600;font-size:clamp(14px,1.3vw,20px)}
-#char-list {display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:clamp(18px,4.5vh,48px)}
+#char-desc .char-traits {list-style:none;margin:10px 0 0;padding:0;display:flex;flex-wrap:wrap;gap:4px 12px;font-size:clamp(11px,.95vw,14px);font-weight:700}
+#char-desc .char-traits li {display:flex;align-items:center;gap:5px;white-space:nowrap}
+#char-desc .char-traits i {font-style:normal;display:inline-grid;place-items:center;width:15px;height:15px;border-radius:50%;font-size:12px;line-height:1;background:#6cf8c7;color:#0b1936}
+#char-desc .char-traits .con i {background:#ff6574;color:#fff}
+#char-list {display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:clamp(14px,3vh,36px)}
 #menu .char-card {
   position:relative;border:1px solid #ffffff77; border-radius:5px; overflow:hidden;
   aspect-ratio:.86; background:linear-gradient(145deg,#fff5,transparent 56%),linear-gradient(170deg,var(--tint),#2e4266);

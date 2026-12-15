@@ -167,6 +167,7 @@ export class Input {
       if (action === 'slot1') this.slotRequest = 0;
       if (action === 'slot2') this.slotRequest = 1;
       if (action === 'slot3') this.slotRequest = 2;
+      if (action === 'slot4') this.slotRequest = 3;
       if (action === 'mute' && !repeat) this.emit('mute');
       this.keys.add(code);
     } else {
@@ -209,8 +210,9 @@ export class Input {
       const dir = this.wheel > 0 ? 1 : -1;
       this.wheel = 0;
       let s = currentSlot;
-      for (let i = 0; i < 3; i++) {
-        s = (s + dir + 3) % 3;
+      const n = slots.length;
+      for (let i = 0; i < n; i++) {
+        s = (s + dir + n) % n;
         if (slots[s]) {
           req = s;
           break;

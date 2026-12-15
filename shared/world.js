@@ -742,7 +742,11 @@ export function stepPlayer(world, s, keys, yaw, dt) {
   else if (s.crouching) s.crouching = s.onGround && !canStand(world, s);
 
   const sprint = !s.gliding && !s.crouching && (keys & KEY.SPRINT) !== 0 && f > 0;
-  const speed = s.gliding ? GLIDE_SPEED : s.crouching ? CROUCH_SPEED : sprint ? SPRINT_SPEED : WALK_SPEED;
+  // Figuren-Attribute (shared/characters.js): fehlen sie, gelten die Standardwerte
+  const st = s.stats;
+  const run = st ? st.speed : 1;
+  const speed = s.gliding ? GLIDE_SPEED * (st ? st.glide : 1) : (s.crouching ? CROUCH_SPEED : sprint ? SPRINT_SPEED : WALK_SPEED) * run;
+  const climbSpeed = CLIMB_SPEED * (st ? st.climb : 1);
   if (len > 0) {
     mx = (mx / len) * speed;
     mz = (mz / len) * speed;
@@ -779,14 +783,14 @@ export function stepPlayer(world, s, keys, yaw, dt) {
     // Klettern: gleichmäßig nach oben, solange vorwärts gedrückt wird; Springen stößt sich ab
     if (keys & KEY.JUMP) {
       s.climbing = false;
-      s.vy = JUMP_SPEED * 0.7;
+      s.vy = JUMP_SPEED * 0.7 * (st ? st.jump : 1);
       s.vx = Math.sin(yaw) * 4;
       s.vz = Math.cos(yaw) * 4;
-    } else s.vy = f > 0 ? CLIMB_SPEED : Math.max(s.vy - GRAVITY * dt, -45);
+    } else s.vy = f > 0 ? climbSpeed : Math.max(s.vy - GRAVITY * dt, -45);
   } else {
     // Springen: aus dem Slide mit vollem Schwung, geduckt nur, wenn über einem Platz ist
     if ((keys & KEY.JUMP) && s.onGround && (!s.crouching || s.sliding || canStand(world, s))) {
-      s.vy = JUMP_SPEED;
+      s.vy = JUMP_SPEED * (st ? st.jump : 1);
       s.onGround = false;
       if (s.sliding) endSlide(s);
       s.crouching = false;
@@ -829,7 +833,7 @@ export function stepPlayer(world, s, keys, yaw, dt) {
   if (wall && (s.climbing || facing)) {
     s.climbing = true;
     s.onGround = false;
-    if (s.vy < CLIMB_SPEED) s.vy = CLIMB_SPEED;
+    if (s.vy < climbSpeed) s.vy = climbSpeed;
     // an der Wand halten (kein Wegdriften), Vorwärtsdruck bleibt für das Übersteigen
     s.vx = -sin * f * 2;
     s.vz = -cos * f * 2;
@@ -848,7 +852,7 @@ export function stepPlayer(world, s, keys, yaw, dt) {
   if (s.y <= g) {
     if (s.gliding) {
       // Bei der Landung einen Teil der horizontalen Geschwindigkeit abbauen.
-      const k = Math.min(1, SPRINT_SPEED / Math.max(0.001, Math.hypot(s.vx,s.vz)));
+      const k = Math.min(1, SPRINT_SPEED * run / Math.max(0.001, Math.hypot(s.vx,s.vz)));
       s.vx *= k;
       s.vz *= k;
     }
