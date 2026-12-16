@@ -143,7 +143,7 @@ export class Room {
       yaw: 0, pitch: 0, hp: stats.hp, maxHp: stats.hp, armor: 0, alive: true, stats,
       slots: emptySlots(stats), active: 0, cooldown: 0, bloom: 0,
       queue: [], tokens: 3, lastSeq: -1, lastQueuedSeq: -1, lastInputAt: 0, prevKeys: 0,
-      kills: 0, damage: 0, place: 0, killedBy: null, zoneAcc: 0, brain: null,
+      kills: 0, damage: 0, place: 0, killedBy: null, zoneAcc: 0, fireAcc: 0, brain: null,
       hist: [], viewT: null, vehicle: null,
       // Team (beim Partiestart vergeben; bis dahin eigenes Team), Niederschlagen und Wiederbeleben
       team: id, downed: false, downedBy: null, downCause: null, reviving: null, reviveT: 0, revivedBy: null,
@@ -479,10 +479,15 @@ export class Room {
 
   addLoot(item, announce = true) {
     const id = this.nextLootId++;
-    const it = { id, ...item };
+    // Immer dieselbe Objektform mit Kommazahl-Feldern: autoPickups läuft je Tick über alle Beute,
+    // wechselnde Formen (ganze/gebrochene Höhen, fehlende Felder) bremsen es sonst stark aus.
+    const it = { id, t: item.t, w: null, r: 0, a: 0, x: 0.5, y: 0.5, z: 0.5 };
+    it.x = item.x;
+    it.z = item.z;
     if (it.t === 'weapon') {
-      it.r = clampRarity(it.w, it.r);
-      if (typeof it.a !== 'number') it.a = BASE_WEAPONS[it.w].ammoPickup;
+      it.w = item.w;
+      it.r = clampRarity(item.w, item.r);
+      it.a = typeof item.a === 'number' ? item.a : BASE_WEAPONS[item.w].ammoPickup;
     }
     it.y = this.world.heightAt(it.x, it.z);
     this.loot.set(id, it);
@@ -1291,7 +1296,7 @@ export class Room {
         p.fireAcc = 0;
         continue;
       }
-      p.fireAcc = (p.fireAcc || 0) + FIRE.dps * dt;
+      p.fireAcc += FIRE.dps * dt;
       if (p.fireAcc >= FIRE_CHUNK) {
         p.fireAcc -= FIRE_CHUNK;
         this.applyDamage(p, FIRE_CHUNK, null, 'fire', false, 0.5);
