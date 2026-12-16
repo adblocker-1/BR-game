@@ -3,7 +3,7 @@
 // Gebäudehöhen, Farben, Autos und Beute folgen dem Seed. Wird von Server und Client identisch erzeugt.
 import { mulberry32, randRange, randInt, pick } from './rng.js';
 import { WATER_LEVEL } from './constants.js';
-import { initRuins, planFissures, crackHeight, noteTower, ruinTowers, finishRuins } from './ruins.js';
+import { initRuins, planFissures, crackHeight, noteTower, ruinTowers, finishRuins, maybeBurnHouse } from './ruins.js';
 
 export const BLOCK = 64; // Abstand der Straßenachsen
 export const STREET_LINES = Array.from({ length: 15 }, (_, i) => (i - 7) * BLOCK); // -448 … 448
@@ -350,9 +350,10 @@ function placeOldTown(placer, rand, x0, x1, z0, z1) {
       if (nearRiver(x - hx, x + hx, z - hz, z + hz, RIVER.clear) || nearRail(x - hx, x + hx, 1.5)) continue;
       if (!isFree(x, z, r)) continue;
       occupy(x, z, r);
-      addBox(x, z, hx, hz, randRange(rand, 4.5, 6.5), {
+      const house = addBox(x, z, hx, hz, randRange(rand, 4.5, 6.5), {
         type: 'house', wall: pick(rand, WALL_COLORS), roof: pick(rand, ROOF_COLORS), door: randInt(rand, 0, 3),
       });
+      maybeBurnHouse(world, house, world.decor[world.decor.length - 1]);
       world.lootSpots.push({ x: x + hx + 1.5, z, kind: 'house' });
       if (rand() < 0.5) world.lootSpots.push({ x, z: z - hz - 1.5, kind: 'house' });
       break;
@@ -396,7 +397,8 @@ function placeStreetLife(placer, rand) {
         if (axis === 0 && Math.abs(line - RAIL.x) < 1) continue;
         if (inPark(along[0], along[1], 2)) continue;
         // Parkende Autos am Fahrbahnrand
-        if (rand() < 0.16) {
+        // verwüstet: doppelt so viele (liegengebliebene) Autos
+        if (rand() < (world.ruins ? 0.24 : 0.16)) {
           const s = rand() < 0.5 ? -1 : 1;
           const off = w - 1.4;
           const x = axis === 0 ? line + s * off : t;

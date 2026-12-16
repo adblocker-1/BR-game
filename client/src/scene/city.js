@@ -650,12 +650,24 @@ function addCar(b, fine, d, { mat }) {
   const L = 4.2, W = 1.8;
   const ry = along ? Math.PI / 2 : 0;
   if (d.wreck) {
-    // ausgebranntes Wrack: verkohlt, Scheiben weg, auf den Felgen
-    const body = '#3b322d';
-    b.add(new THREE.BoxGeometry(W, 0.7, L), mat(x, y + 0.45, z, 0, ry + 0.04, 0.03), body);
-    b.add(new THREE.BoxGeometry(W * 0.9, 0.55, L * 0.5), mat(x, y + 1.05, z, 0, ry + 0.04, 0.03), '#191513');
-    fine.add(new THREE.BoxGeometry(W * 0.92, 0.08, L * 0.48), mat(x, y + 1.36, z, 0.05, ry + 0.04, 0.03), '#5a4c42');
-    fine.add(new THREE.BoxGeometry(W * 0.7, 0.05, L * 0.3), mat(x, y + 0.81, z, 0, ry + 0.04, 0.03), '#8a4a2a');
+    // ausgebranntes Wrack: verkohlt, Scheiben weg, auf den Felgen; manche liegen auf dem Dach
+    const body = d.flip ? '#4a3a32' : '#3b322d';
+    const r = ry + (d.turn || 0);
+    const parts = [];
+    const part = (geo, px, py, pz, color, rx = 0, rz = 0) => parts.push([geo, px, py, pz, color, rx, rz]);
+    part(new THREE.BoxGeometry(W, 0.7, L), 0, 0.45, 0, body, 0, 0.03);
+    part(new THREE.BoxGeometry(W * 0.9, 0.55, L * 0.5), 0, 1.05, 0.1, '#191513', 0, 0.03);
+    part(new THREE.BoxGeometry(W * 0.92, 0.08, L * 0.48), 0, 1.36, 0.1, '#5a4c42', 0.05, 0.03);
+    part(new THREE.BoxGeometry(W * 0.7, 0.05, L * 0.3), 0, 0.81, -1.2, '#8a4a2a', -0.25, 0);
+    for (const [u, v] of [[-0.85, -1.3], [0.85, -1.3], [-0.85, 1.3], [0.85, 1.3]]) part(new THREE.CylinderGeometry(0.26, 0.26, 0.2, 8), u, 0.26, v, '#2a2624', 0, Math.PI / 2);
+    const flipY = d.flip ? 1.55 : 0;
+    for (const [geo, px, py, pz, color, rx, rz] of parts) {
+      // Wrack lokal aufbauen, ggf. um die Längsachse auf das Dach drehen, dann drehen und verschieben
+      const local = new THREE.Matrix4().compose(new THREE.Vector3(px, py, pz), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, 0, rz)), new THREE.Vector3(1, 1, 1));
+      const flip = new THREE.Matrix4().makeRotationZ(d.flip ? Math.PI : 0).setPosition(0, flipY, 0);
+      const world = mat(x, y, z, 0, r, 0).multiply(flip).multiply(local);
+      b.add(geo, world, color);
+    }
     return;
   }
   b.add(new THREE.BoxGeometry(W, 0.75, L), mat(x, y + 0.6, z, 0, ry, 0), d.color);
@@ -894,8 +906,46 @@ function addCracks(b, fine, d, { mat }) {
   }
 }
 
+// Abgebranntes Altstadthaus: Mauerstümpfe mit Ruß, verkohlte Balken und eingestürztes Dach innen
+function addHouseRuin(b, fine, d, { mat }) {
+  const rand = mulberry32(d.seed >>> 0);
+  const { x, z, hx, hz } = d;
+  const top = d.y0 + d.h;
+  const wall = '#5a4e46'; // verrußte Mauer
+  b.add(new THREE.BoxGeometry(hx * 2 + 0.35, 0.5, hz * 2 + 0.35), mat(x, d.y0 + 0.25, z), '#6e6863');
+  // Außenmauern (der Kollider ist die ganze Grundfläche bis zur Mauerhöhe)
+  for (const [sx, sz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+    const len = sx ? hz * 2 : hx * 2;
+    const n = Math.max(2, Math.round(len / 1.6));
+    for (let i = 0; i < n; i++) {
+      const o = -len / 2 + (len / n) * (i + 0.5);
+      const h = (top - d.y0) * (0.75 + rand() * 0.25) + (rand() < 0.3 ? rand() * 1.4 : 0);
+      b.add(new THREE.BoxGeometry(sx ? 0.35 : len / n + 0.02, h, sx ? len / n + 0.02 : 0.35), mat(sx ? x + sx * (hx - 0.17) : x + o, d.y0 + h / 2, sz ? z + sz * (hz - 0.17) : z + o), wall);
+    }
+  }
+  // Schutt und Asche innen
+  b.add(new THREE.BoxGeometry(hx * 2 - 0.6, 0.3, hz * 2 - 0.6), mat(x, top - 0.1, z), '#3a3330');
+  // verkohlte Balken, schräg über den Mauern
+  for (let i = 0; i < 6; i++) {
+    const along = rand() < 0.5;
+    const len = (along ? hx : hz) * (1.4 + rand() * 0.8);
+    b.add(new THREE.BoxGeometry(along ? len : 0.22, 0.22, along ? 0.22 : len), mat(x + (rand() - 0.5) * hx, top + 0.2 + rand() * 0.8, z + (rand() - 0.5) * hz, along ? 0 : (rand() - 0.5) * 0.7, rand() * 0.3, along ? (rand() - 0.5) * 0.7 : 0), '#2a211d');
+  }
+  // eingestürztes Ziegeldach (zwei schräge Platten)
+  for (let i = 0; i < 2; i++) {
+    b.add(new THREE.BoxGeometry(hx * 1.1, 0.18, hz * 1.1), mat(x + (rand() - 0.5) * hx * 0.6, top + 0.2, z + (rand() - 0.5) * hz * 0.6, (rand() - 0.5) * 0.5, rand() * 6.28, (rand() - 0.5) * 0.5), '#4a3c36');
+  }
+  // Stück für Stück Schutt vor den Mauern
+  for (let i = 0; i < 6; i++) {
+    const a = rand() * TAU;
+    fine.add(new THREE.BoxGeometry(0.4 + rand() * 0.6, 0.25 + rand() * 0.3, 0.4 + rand() * 0.6), mat(x + Math.cos(a) * (hx + 0.6), d.y0 + 0.45, z + Math.sin(a) * (hz + 0.6), rand(), rand() * 6, rand()), RUBBLE[Math.floor(rand() * RUBBLE.length)]);
+  }
+}
+
 export function addCityDecor(b, fine, d, helpers) {
   switch (d.type) {
+    case 'houseRuin': addHouseRuin(b, fine, d, helpers); break;
+    case 'debris': addRubble(b, fine, d, '#8d877e', mulberry32(d.seed >>> 0), helpers.mat); break;
     case 'ruin': addRuin(b, fine, d, helpers); break;
     case 'cracks': addCracks(b, fine, d, helpers); break;
     case 'building': addBuilding(b, fine, d, helpers); break;

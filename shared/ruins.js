@@ -6,18 +6,26 @@
 import { mulberry32, randRange, randInt, pick } from './rng.js';
 
 export const RUIN = {
-  collapse: 0.35, // Anteil der hohen Gebäude, die eingestürzt sind
-  collapseMinH: 22,
-  lean: 0.5, // Chance je hohem Gebäude (die höchsten zuerst), schief zu lehnen, wenn ein Nachbar passt
-  leanMax: 9, // höchstens so viele schiefe Hochhäuser
+  collapse: 0.55, // Anteil der hohen Gebäude, die eingestürzt sind
+  collapseMinH: 15,
+  lean: 0.7, // Chance je hohem Gebäude (die höchsten zuerst), schief zu lehnen, wenn ein Nachbar passt
+  leanMax: 13, // höchstens so viele schiefe Hochhäuser
   leanMinH: 20,
   leanMaxAngle: 0.5, // rad (≈ 29°)
   leanMinAngle: 0.17,
   slice: 3, // Höhe der Kollisionsscheiben eines schiefen Hochhauses
-  burnt: 0.4, // Anteil der stehenden Gebäude mit Brandspuren
-  fissures: 46,
-  craters: 7,
-  wrecks: 0.35, // Anteil der parkenden Autos, die ausgebrannte Wracks sind
+  burnt: 0.85, // Anteil der stehenden Gebäude mit Brandspuren
+  windowFires: 0.2, // Anteil der ausgebrannten Häuser, in deren Erdgeschoss es noch brennt
+  fissures: 90,
+  craters: 14,
+  gasFires: 0.3, // Anteil der Risse mit Gasbrand
+  rubbleFires: 0.4, // Anteil der Schuttberge, in denen es brennt
+  carFires: 0.14, // Anteil der Autowracks, die brennen
+  flipped: 0.18, // Anteil der Autowracks, die auf dem Dach liegen
+  houseRuins: 0.45, // Anteil der Altstadthäuser, die abgebrannt sind
+  houseFires: 0.22,
+  debris: 90, // Schutthaufen auf Straßen und Gehwegen
+  debrisFires: 0.12,
 };
 
 // Feuer: Schaden je Sekunde, wenn man drinsteht (Server: Room.tickFires)
@@ -133,7 +141,7 @@ export function planFissures(placer, ctx) {
   world.ruins = { fissures, craters, collapsed: [], leaning: [] };
   // Gasbrände in einigen Rissen
   for (const f of fissures) {
-    if (rr() > 0.22) continue;
+    if (rr() > RUIN.gasFires) continue;
     const [px, pz] = f.pts[Math.floor(f.pts.length / 2)];
     world.fires.push({ x: px, z: pz, y: crackHeight(world, px, pz), r: 2.0, kind: 'gas' });
   }
@@ -270,7 +278,7 @@ function collapse(placer, b) {
   const out = 9.5;
   world.lootSpots.push({ x: cx + fdx * (hx + out), z: cz + fdz * (hz + out), kind: 'crate' });
   // Brand im Schutt (auf der Fallseite, auf der untersten Stufe)
-  if (rr() < 0.5) {
+  if (rr() < RUIN.rubbleFires) {
     const t0 = tiers[mainTier];
     const along = randRange(rr, -0.6, 0.6);
     const fx = t0.x + fdx * t0.hx * 0.45 + (fdx ? 0 : along * t0.hx);
@@ -389,20 +397,61 @@ function applyLean(world, A, { B, axis, s, ang, W }) {
 
 // ---------- Brandspuren, Wracks, Feuer ----------
 
-export function finishRuins(placer) {
-  const { world } = placer;
+// Abgebranntes Altstadthaus: nur noch Mauerstümpfe und verkohlte Balken (in placeOldTown aufgerufen)
+export function maybeBurnHouse(world, collider, decor) {
   const rr = world.ruinRand;
+  if (!rr || rr() > RUIN.houseRuins) return;
+  const h = randRange(rr, 1.6, 2.8);
+  collider.h = h + 0.35;
+  decor.type = 'houseRuin';
+  decor.origH = decor.h;
+  decor.h = collider.h;
+  decor.seed = Math.floor(rr() * 1e9);
+  if (rr() < RUIN.houseFires) world.fires.push({ x: decor.x, z: decor.z, y: collider.y0 + collider.h, r: Math.min(2.2, Math.min(decor.hx, decor.hz) - 0.4), kind: 'house' });
+}
+
+export function finishRuins(placer) {
+  const { world, isFree, occupy } = placer;
+  const rr = world.ruinRand;
+  const ctx = world._ruinCtx;
   for (const d of world.decor) {
     if (d.type === 'building' && !d.lean && rr() < RUIN.burnt) d.burnt = true;
-    if (d.type === 'car' && rr() < RUIN.wrecks) {
+    if (d.type === 'car') {
+      // Alle Autos sind Wracks: ausgebrannt, manche auf dem Dach, einige brennen noch
       d.wreck = true;
-      if (rr() < 0.3) world.fires.push({ x: d.x, z: d.z, y: d.y0 + 0.35, r: 2.3, kind: 'car' });
+      d.flip = rr() < RUIN.flipped;
+      d.turn = randRange(rr, -0.12, 0.12);
+      if (rr() < RUIN.carFires) world.fires.push({ x: d.x, z: d.z, y: d.y0 + 0.35, r: 2.3, kind: 'car' });
+    }
+  }
+  // Schutthaufen auf Straßen und Gehwegen (heruntergefallene Fassadenteile)
+  if (ctx) {
+    const H = world.half;
+    for (let i = 0, tries = 0; i < RUIN.debris && tries < 1500; tries++) {
+      const line = pick(rr, ctx.lines);
+      const axis = rr() < 0.5 ? 0 : 1;
+      const t = randRange(rr, -H + 20, H - 20);
+      const off = randRange(rr, -0.5, 0.5) * (ctx.streetWidth(line) + ctx.sidewalk * 2);
+      const x = axis === 0 ? line + off : t, z = axis === 0 ? t : line + off;
+      const hx = randRange(rr, 1.0, 2.2), hz = randRange(rr, 1.0, 2.2);
+      if (Math.abs(z - ctx.riverZ(x)) < ctx.riverClear + 2) continue;
+      if (Math.abs(x - ctx.rail.x) < ctx.rail.half + 3) continue;
+      if (Math.hypot(x, z) < 18) continue;
+      if (x > ctx.park.x0 - 4 && x < ctx.park.x1 + 4 && z > ctx.park.z0 - 4 && z < ctx.park.z1 + 4) continue;
+      if (!isFree(x, z, Math.max(hx, hz) + 1)) continue;
+      occupy(x, z, Math.max(hx, hz) + 1);
+      const h = randRange(rr, 0.7, 1.3);
+      const y0 = world.heightAt(x, z) - 0.35;
+      world.colliders.push({ t: 'b', x, z, hx, hz, h: h + 0.35, y0, type: 'rubble' });
+      world.decor.push({ type: 'debris', x, z, hx, hz, h: h + 0.35, y0, seed: Math.floor(rr() * 1e9) });
+      if (rr() < RUIN.debrisFires) world.fires.push({ x, z, y: y0 + h + 0.35, r: Math.min(1.8, Math.max(hx, hz)), kind: 'debris' });
+      i++;
     }
   }
   // Brennende Erdgeschosse (nur Darstellung: Flammen aus den Ladenfenstern, die Wand trennt)
   world.windowFires = [];
   for (const d of world.decor) {
-    if (d.type !== 'building' || !d.burnt || d.lean || rr() > 0.18) continue;
+    if (d.type !== 'building' || !d.burnt || d.lean || rr() > RUIN.windowFires) continue;
     const side = randInt(rr, 0, 3);
     const u = randRange(rr, -0.6, 0.6);
     const x = side < 2 ? d.x + (side === 0 ? 1 : -1) * (d.hx + 0.1) : d.x + u * d.hx;

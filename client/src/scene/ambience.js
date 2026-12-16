@@ -516,7 +516,9 @@ function fires(ctx) {
   });
   addMesh(ctx, 'fireGlow', ggeo, gmat, 4);
   // Rauchsäulen
-  const smokeSources = list.filter(() => rand() < 0.35 + 0.65 * amount).map((f) => ({
+  // Rauch über höchstens ~90 Bränden (Überzeichnung bleibt begrenzt), auf Handy weniger
+  const keep = Math.min(1, (90 * (0.4 + 0.6 * amount)) / list.length);
+  const smokeSources = list.filter(() => rand() < keep).map((f) => ({
     x: f.x, y: f.y + 2, z: f.z, period: 10 + rand() * 4, rise: f.wall >= 0 ? 24 + rand() * 10 : 32 + rand() * 20, size: 7 + rand() * 5,
   }));
   puffs(ctx, smokeSources, { per: Math.round(6 + 6 * amount), color: [0.1, 0.095, 0.09], range: 800, name: 'fireSmoke', alpha: 0.9, fog: 0.45 });

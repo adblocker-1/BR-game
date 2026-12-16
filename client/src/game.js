@@ -407,10 +407,11 @@ export class Game {
 
   // Fahrzeug anlegen (Modell + zuletzt bekannter Zustand aus dem Snapshot)
   addVehicle(id, type, entry) {
-    const model = new VehicleModel(type, id);
+    const damaged = Boolean(this.world?.ruins);
+    const model = new VehicleModel(type, id, { damaged });
     model.root.visible = false;
     this.scene.add(model.root);
-    const v = { id, type, model, entry, hp: entry[6], driver: 0, inView: false, pos: new THREE.Vector3(entry[2], entry[3], entry[4]), h: entry[5], speed: 0, steer: 0, smokeT: 0, dead: false };
+    const v = { id, type, model, entry, hp: entry[6], driver: 0, inView: false, pos: new THREE.Vector3(entry[2], entry[3], entry[4]), h: entry[5], speed: 0, steer: 0, smokeT: 0, dead: false, smolder: damaged && id % 2 === 0 };
     this.vehicles.set(id, v);
     return v;
   }
@@ -1134,10 +1135,11 @@ export class Game {
       m.update(dt, st);
       // Beschädigt: Rauch aus dem Motorraum, stark beschädigt dunkel und dichter
       const frac = v.hp / vehicleStats(v.type).hp;
-      if (frac < 0.45 && d2 < 120 ** 2) {
+      // verwüstete Karte: jedes zweite Fahrzeug qualmt leicht aus dem Motor
+      if ((frac < 0.45 || v.smolder) && d2 < 120 ** 2) {
         v.smokeT -= dt;
         if (v.smokeT <= 0) {
-          v.smokeT = frac < 0.2 ? 0.07 : 0.16;
+          v.smokeT = frac < 0.2 ? 0.07 : frac < 0.45 ? 0.16 : 0.3;
           const fwd = v.type === 'moto' ? 0.2 : 1.5;
           const at = this.tmpV.set(v.pos.x - Math.sin(v.h) * fwd, v.pos.y + (v.type === 'moto' ? 0.8 : 1.1), v.pos.z - Math.cos(v.h) * fwd);
           this.effects.smoke(at, frac < 0.2 ? '#3d3742' : '#77737d', frac < 0.2 ? 1.5 : 1.1, 1.5, 1.8, 0.3);
