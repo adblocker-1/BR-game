@@ -338,6 +338,43 @@ export function makeHand(def,elbow,side) {
   return hand;
 }
 
+// Hand, die einen Griff umschließt (Waffengriff oder Handschutz). Der Griff läuft entlang der lokalen
+// z-Achse, sein Querschnitt ist a (quer zur Hand) mal b (entlang des Unterarms) halbe Breite.
+// Der Handrücken liegt außen (side·x), die Finger legen sich vorn um den Griff, der Daumen um die
+// Rückseite. Rückgabe: Mesh und Mitte des Griffs im Handraum (für die Waffenlage).
+export function makeGripHand(def,elbow,side,a,b) {
+  const {skin,accent,pants}=def.colors;
+  const leather=darken(pants,0.28);
+  const p=new Panels();
+  const cx=0.014-0.011-a, cy=-0.014-b;
+  const oval=(center,size,dye,rotation=[0,0,0])=>p.add(
+    new T.SphereGeometry(1,12,8).scale(...size),dye,[side*center[0],center[1],center[2]],[rotation[0],side*rotation[1],side*rotation[2]]
+  );
+  p.wrap([[0.016,0.034,0.035],[0,0.036,0.037],[-0.012,0.031,0.034]],leather);
+  p.band(0.003,0.037,0.038,0.005,steel);
+  // Handfläche liegt flach an der Außenseite des Griffs
+  oval([0.014,cy+0.006,0],[0.012,b+0.018,0.04],leather);
+  oval([0.022,cy+0.006,0],[0.007,b*0.7,0.03],slate);
+  p.box([side*0.029,cy+0.006,0],[0.002,0.017,0.017],accent,[pi/4,0,0]);
+  for(let i=0;i<4;i++){
+    const z=(i-1.5)*0.0185;
+    const r=i===3?0.0085:0.0095;
+    const front=cy-b-r*0.85;
+    oval([cx+a+0.004,cy-b+0.004,z],[0.011,0.015,r+0.001],ink);
+    oval([cx+a*0.3,front,z],[a*0.62+0.004,r,r],skin);
+    oval([cx-a*0.55,front+0.002,z],[a*0.5+0.003,r*0.95,r*0.97],skin,[0,0,side*0.25]);
+    oval([cx-a-r*0.75,cy-b+0.011,z],[r*0.88,0.013,r*0.92],darken(skin,0.1),[0,0,-side*0.3]);
+  }
+  // Daumen: über die Rückseite des Griffs auf die Innenseite
+  oval([cx+a*0.6,cy+b+0.008,-0.036],[0.014,0.011,0.013],leather);
+  oval([cx-a*0.2,cy+b+0.009,-0.038],[0.015,0.009,0.011],skin,[0,0,side*0.2]);
+  oval([cx-a-0.006,cy+b*0.45,-0.038],[0.009,0.015,0.011],skin,[0,0,-side*0.25]);
+  const hand=p.finish(elbow);
+  hand.position.y=-0.253;
+  hand.visible=false;
+  return {hand,center:new T.Vector3(side*cx,cy,0)};
+}
+
 export function cargo(def,hip,knee,side) {
   const p=new Panels();
   const c=def.colors;

@@ -6,6 +6,16 @@
 
 export const CHANGELOG = [
   {
+    version: '1.15.0',
+    date: '2026-12-16',
+    title: 'Waffe fest in der Hand',
+    changes: [
+      { type: 'fix', text: 'Die Waffe steckt nicht mehr in der Hand: Die Schusshand umschließt jetzt den Griff, der Daumen liegt hinten herum.' },
+      { type: 'besser', text: 'Die zweite Hand hält die Waffe mit: bei Pistole und Revolver beidhändig, bei Langwaffen am Handschutz, bei der Pumpgun an der Pumpe und bei der Panzerfaust am vorderen Griff. Der linke Arm geht nicht mehr durch die Waffe.' },
+      { type: 'besser', text: 'Langwaffen werden näher am Körper gehalten, mit leicht eingedrehtem Oberkörper. Der Lauf zeigt wie bisher aufs Ziel.' },
+    ],
+  },
+  {
     version: '1.14.0',
     date: '2026-12-16',
     title: 'Echte Waffenformen',

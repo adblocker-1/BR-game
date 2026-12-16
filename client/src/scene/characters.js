@@ -3,11 +3,11 @@
 // Alle Figuren sind Erwachsene in alltagstauglicher, nicht sexualisierter Kleidung.
 import { drape } from './silk.js';
 import { followSlope, footPose } from './stance.js';
-import { uniform, sleeves, cargo, headwear, makeHand } from './wardrobe.js';
+import { uniform, sleeves, cargo, headwear, makeHand, makeGripHand } from './wardrobe.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { mesh, addOutline, toon, getSoftGradientMap, canvasTexture, lighten, darken, paperBackingMaterial } from './toon.js';
-import { createWeaponMesh } from './weapons.js';
+import { createWeaponMesh, HOLD } from './weapons.js';
 import { getCharacter } from '../../../shared/characters.js';
 import { WEAPON_IDS } from '../../../shared/weapons.js';
 
@@ -653,6 +653,13 @@ function buildWing(c) {
 /**
  * Eine Spielfigur mit Gelenken (Hüfte, Knie, Schulter, Ellbogen, Kopf) und prozeduraler Animation.
  */
+const _m1 = new THREE.Matrix4(), _m2 = new THREE.Matrix4(), _m3 = new THREE.Matrix4();
+const _v1 = new THREE.Vector3(), _v2 = new THREE.Vector3(), _v3 = new THREE.Vector3(), _v4 = new THREE.Vector3();
+const _v5 = new THREE.Vector3(), _v6 = new THREE.Vector3(), _v7 = new THREE.Vector3(), _v8 = new THREE.Vector3();
+const _v9 = new THREE.Vector3(), _v10 = new THREE.Vector3(), _v11 = new THREE.Vector3(), _v12 = new THREE.Vector3();
+const _q1 = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _q3 = new THREE.Quaternion();
+const _e1 = new THREE.Euler();
+
 export class CharacterModel {
   constructor(characterId, { name = '', isBot = false, nameTag = true } = {}) {
     this.def = getCharacter(characterId);
@@ -743,11 +750,24 @@ export class CharacterModel {
       this.torso.add(shoulder);
       this.arms.push({ shoulder, elbow, hand });
     }
+    // Handgelenk der Schusshand: trägt Waffe und Griffhand gemeinsam, damit der Lauf auf der Ziellinie
+    // bleiben kann, auch wenn der Unterarm schräg liegt
+    this.wrist = new THREE.Group();
+    this.wrist.position.y = -0.253;
+    this.arms[1].elbow.add(this.wrist);
+    this.leftWrist = new THREE.Group();
+    this.leftWrist.position.y = -0.253;
+    this.arms[0].elbow.add(this.leftWrist);
     this.weaponMount = new THREE.Group();
-    this.weaponMount.position.y = -0.3;
+    this.weaponMount.position.y = -0.047;
     this.weaponMount.rotation.x = -Math.PI / 2;
-    this.arms[1].elbow.add(this.weaponMount);
+    this.wrist.add(this.weaponMount);
     this.weaponMeshes = new Map();
+    this.holds = new Map();
+    this.hold = null;
+    this.supportK = 0;
+    this.aimRef = new THREE.Quaternion();
+    this.bladeY = 0;
     this.currentWeapon = -1;
 
     // ---------- Kopf ----------
@@ -988,6 +1008,96 @@ export class CharacterModel {
     }
     m.visible = true;
     this.isGun = id !== 'blade';
+    for (const h of this.holds.values()) h.right.visible = h.left.visible = false;
+    this.hold = this.isGun ? this.prepareHold(id) : null;
+    if (this.hold) this.weaponMount.position.copy(this.hold.mount);
+    else this.weaponMount.position.set(0, -0.047, 0);
+  }
+
+  // Griffhände für eine Waffe: rechts um den Pistolengriff (Waffe sitzt so, dass der Griff in der
+  // Faust liegt), links um Handschutz oder Vordergriff. Einmal je Waffe gebaut.
+  prepareHold(id) {
+    const H = HOLD[id];
+    if (!H) return null;
+    let h = this.holds.get(id);
+    if (h) return h;
+    const [gy, gz, a, b, rake] = H.grip;
+    const R = makeGripHand(this.def, this.wrist, 1, a, b);
+    R.hand.position.y = 0;
+    R.hand.rotation.x = -rake; // Griff ist nach hinten geneigt, das Handgelenk knickt mit
+    R.hand.updateMatrix();
+    const c = R.center.clone().applyMatrix4(R.hand.matrix);
+    const f = H.fore;
+    const L = makeGripHand(this.def, this.leftWrist, -1, f.a, f.b);
+    L.hand.position.y = 0;
+    h = {
+      right: R.hand, left: L.hand,
+      leftCenter: L.center,
+      // Waffe (x, y, z) liegt im Handgelenksraum bei Lage + (x, z, −y)
+      mount: new THREE.Vector3(c.x, c.y - gz, c.z + gy),
+      fore: new THREE.Vector3(...f.at),
+      axis: f.axis === 'y' ? new THREE.Vector3(0, -1, 0) : new THREE.Vector3(0, 0, 1),
+      // Handfläche → Waffe: unter dem Handschutz nach oben, am senkrechten Griff nach rechts
+      palm: f.axis === 'y' ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(f.roll || 0, 1, 0),
+      pose: H.pose || [0, 0, 0],
+      blade: H.blade || 0,
+    };
+    if (this.lodParts) {
+      for (const o of [h.right, h.left]) {
+        o.geometry.computeBoundingSphere();
+        this.lodParts.push({ o, outline: null, r: o.geometry.boundingSphere.radius });
+        if (this.lod === 2) o.layers.set(1);
+      }
+    }
+    this.holds.set(id, h);
+    return h;
+  }
+
+  // Liegend oder ausgeschieden: linke Hand lässt die Waffe los
+  releaseSupport() {
+    this.supportK = 0;
+    this.wrist.quaternion.identity();
+    this.leftWrist.quaternion.identity();
+    this.arms[0].hand.visible = true;
+    if (this.hold) this.hold.left.visible = false;
+  }
+
+  // Stützhand an die Waffe: Lage und Ausrichtung der Hand stehen fest (Handfläche unter dem Handschutz bzw.
+  // seitlich am Griff), daraus folgt das Handgelenk; Schulter und Ellbogen per Zweigelenk-IK dorthin.
+  // k blendet von der Grundpose über.
+  solveSupport(k) {
+    const A = this.arms, h = this.hold;
+    for (const o of [A[1].shoulder, A[1].elbow, this.wrist, this.weaponMount]) o.updateMatrix();
+    const M = _m1.multiplyMatrices(A[1].shoulder.matrix, A[1].elbow.matrix).multiply(this.wrist.matrix).multiply(this.weaponMount.matrix);
+    const T = _v1.copy(h.fore).applyMatrix4(M);
+    // Hand: z entlang des umfassten Teils, x zeigt von der Handfläche zur Waffe
+    const Z = _v2.copy(h.axis).transformDirection(M);
+    const X = _v3.copy(h.palm).transformDirection(M);
+    X.addScaledVector(Z, -X.dot(Z)).normalize();
+    const Y = _v4.crossVectors(Z, X);
+    const hand = _q1.setFromRotationMatrix(_m2.makeBasis(X, Y, Z));
+    const W = T.sub(_v5.copy(h.leftCenter).applyQuaternion(hand)); // Handgelenk
+    const S = A[0].shoulder.position;
+    const L1 = -A[0].elbow.position.y, L2 = -this.leftWrist.position.y;
+    const toW = _v5.copy(W).sub(S);
+    const d = THREE.MathUtils.clamp(toW.length(), Math.abs(L1 - L2) + 1e-3, L1 + L2 - 1e-3);
+    const n = toW.normalize();
+    // Ellbogen nach unten außen
+    const pole = _v6.set(-0.6, -1, 0.35).addScaledVector(n, -_v7.set(-0.6, -1, 0.35).dot(n)).normalize();
+    const along = (L1 * L1 - L2 * L2 + d * d) / (2 * d);
+    const E = _v7.copy(S).addScaledVector(n, along).addScaledVector(pole, Math.sqrt(Math.max(0, L1 * L1 - along * along)));
+    const Wr = _v8.copy(S).addScaledVector(n, d); // erreichbares Handgelenk
+    const up = _v9.copy(S).sub(E).normalize();
+    const f = _v10.copy(Wr).sub(E).normalize();
+    const zs = _v11.copy(f).addScaledVector(up, -f.dot(up)).negate().normalize();
+    const xs = _v12.crossVectors(up, zs);
+    const sh = _q2.setFromRotationMatrix(_m3.makeBasis(xs, up, zs));
+    const bend = Math.acos(THREE.MathUtils.clamp(-up.dot(f), -1, 1));
+    A[0].shoulder.quaternion.slerp(sh, k);
+    A[0].elbow.quaternion.slerp(_q3.setFromAxisAngle(_v12.set(1, 0, 0), bend), k);
+    // Handgelenk: Hand in die gewünschte Lage, unabhängig von der Armstellung
+    const arm = _q2.multiply(_q3).invert().multiply(hand);
+    this.leftWrist.quaternion.identity().slerp(arm, k);
   }
 
   swing() {
@@ -1096,6 +1206,14 @@ export class CharacterModel {
       leg.preSlope=null;
     }
     const A = this.arms;
+    // Stützhand-IK gilt nur für das aktuelle Bild: Grundpose der linken Hand wiederherstellen
+    if (this.armFk) {
+      const f = this.armFk;
+      A[0].shoulder.rotation.set(f[0], 0, f[1]);
+      A[0].elbow.rotation.set(f[2], 0, f[3]);
+      this.leftWrist.quaternion.identity();
+      this.armFk = null;
+    }
     this.glider.visible = !!s.gliding && s.alive;
     this.idleT += dt;
     this.blinkT -= dt;
@@ -1128,6 +1246,7 @@ export class CharacterModel {
       L[0].knee.rotation.x = lerp(L[0].knee.rotation.x, -0.7, dt * 8);
       L[1].knee.rotation.x = lerp(L[1].knee.rotation.x, -0.15, dt * 8);
       if (this.nameTag) this.nameTag.visible = false;
+      this.releaseSupport();
       return;
     }
     if (this.deadT > 0) {
@@ -1165,6 +1284,7 @@ export class CharacterModel {
       L[0].knee.rotation.x = lerp(L[0].knee.rotation.x, -0.35 - Math.max(0, c) * 0.5, dt * 10);
       L[1].knee.rotation.x = lerp(L[1].knee.rotation.x, -0.35 - Math.max(0, -c) * 0.5, dt * 10);
       this.glider.visible = false;
+      this.releaseSupport();
       return;
     }
     if (this.downT > 0) {
@@ -1395,7 +1515,10 @@ export class CharacterModel {
     // geduckt leicht nach vorn, im Slide zurückgelehnt
     const posture = -0.24 * this.crouchK + 0.42 * this.slideK + 0.05 * this.rideK;
     this.torso.rotation.x = lerp(this.torso.rotation.x, -lean * (1 - this.slideK) - 0.19 * impulse - 0.28 * land + 0.2 * flinch + 0.045 * recoil - (swing >= 0 ? 0.18 : 0) + posture, dt * 10);
-    this.torso.rotation.y = lerp(this.torso.rotation.y, twist + this.flinchDir * 0.22 * flinch, dt * 14);
+    // Mit Langwaffe im Anschlag dreht der Oberkörper die linke Schulter etwas vor (die Waffe bleibt auf der Ziellinie)
+    const blade = (this.hold?.blade || 0) * this.supportK;
+    this.torso.rotation.y = lerp(this.torso.rotation.y - this.bladeY, twist + this.flinchDir * 0.22 * flinch, dt * 14) + blade;
+    this.bladeY = blade;
     this.torso.rotation.z = lerp(this.torso.rotation.z, grounded ? -mr * 0.07 * amp : 0, dt * 8);
     this.torso.position.y = 0.99 + Math.sin(this.idleT * 1.9) * 0.005 * (1 - amp);
     // Kopf bleibt auf das Ziel gerichtet und gleicht die Oberkörperbewegung aus
@@ -1445,6 +1568,7 @@ export class CharacterModel {
     let shR;
     let elL;
     let elR;
+    let aimHold = false;
     if (climbing) {
       // Klettern: Hände greifen abwechselnd nach oben
       const c = Math.sin(this.climbPhase);
@@ -1485,10 +1609,22 @@ export class CharacterModel {
         shL = { x: 0.15 - sn * 0.95 * sprintK + (1 - sprintK) * 0.8, z: -0.16 };
         elL = 1.5 + cs * 0.2;
       } else {
-        // Anschlag: Lauf bleibt auf der Ziellinie, leichtes Mitwippen beim Gehen
+        // Anschlag: Lauf bleibt auf der Ziellinie, leichtes Mitwippen beim Gehen; die linke Hand greift den Handschutz
+        aimHold = true;
         const aimBob = cs * 0.025 * amp;
         shR = { x: Math.PI / 2 - 0.42 + pitch + lean + aimBob + 0.16 * recoil, z: -0.12 };
         elR = 0.42 + 0.1 * recoil;
+        // Lage des Laufs merken; der Arm selbst rückt näher an den Körper, das Handgelenk hält den Lauf
+        // auf dieser Linie (siehe unten), so erreicht die linke Hand den Handschutz
+        _e1.set(shR.x, 0, shR.z);
+        this.aimRef.setFromEuler(_e1).multiply(_q3.setFromEuler(_e1.set(elR, 0, 0)))
+          .premultiply(_q3.setFromAxisAngle(_v1.set(0, 1, 0), -this.bladeY));
+        const pose = this.hold?.pose;
+        if (pose) {
+          shR.x += pose[0];
+          shR.z += pose[1];
+          elR += pose[2];
+        }
         shL = { x: Math.PI / 2 - 0.2 + pitch + lean + aimBob + 0.12 * recoil, z: 0.58 };
         elL = 0.1;
       }
@@ -1541,6 +1677,25 @@ export class CharacterModel {
     A[0].elbow.rotation.x = lerp(A[0].elbow.rotation.x, elL, dt * 14);
     A[1].elbow.rotation.x = lerp(A[1].elbow.rotation.x, elR, dt * 16);
     this.weaponMount.visible = !s.gliding && !riding;
+    // Griffhände statt Fäusten, solange eine Schusswaffe sichtbar in der Hand liegt
+    const gunShown = this.weaponMount.visible && !!this.hold;
+    this.supportK = THREE.MathUtils.damp(this.supportK, aimHold && gunShown ? 1 : 0, 12, dt);
+    if (aimHold || this.supportK > 0.01) {
+      // Handgelenk: Waffe zeigt wie bei gestrecktem Arm, egal wie Schulter und Ellbogen gerade stehen
+      _q1.copy(A[1].shoulder.quaternion).multiply(A[1].elbow.quaternion).invert().multiply(this.aimRef);
+      this.wrist.quaternion.identity().slerp(_q1, this.supportK);
+    } else this.wrist.quaternion.identity();
+    if (gunShown && this.supportK > 0.01) {
+      this.armFk = [A[0].shoulder.rotation.x, A[0].shoulder.rotation.z, A[0].elbow.rotation.x, A[0].elbow.rotation.z];
+      this.solveSupport(this.supportK);
+    }
+    const leftGrip = gunShown && this.supportK > 0.5;
+    A[1].hand.visible = !gunShown;
+    A[0].hand.visible = !leftGrip;
+    if (this.hold) {
+      this.hold.right.visible = gunShown;
+      this.hold.left.visible = leftGrip;
+    }
     if (s.gliding) this.glider.userData.attach(A);
   }
 
