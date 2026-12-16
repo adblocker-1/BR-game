@@ -6,7 +6,7 @@
 
 export const CHANGELOG = [
   {
-    version: '1.17.0',
+    version: '1.18.0',
     date: '2026-12-16',
     title: 'Ich-Perspektive als eigener Modus',
     changes: [
