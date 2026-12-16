@@ -5,6 +5,7 @@ import './paper.css';
 import './changelog.css';
 import './victory.css';
 import './squad.css';
+import './auth.css';
 import { Net } from './net.js';
 import { Input } from './input.js';
 import { Sfx } from './audio.js';
@@ -15,6 +16,7 @@ import { teamModeName } from '../../shared/teams.js';
 import { preloadTextures } from './assets.js';
 import { mountKeybindEditor, refreshKeyHints } from './keybinds.js';
 import { setupChangelog } from './changelog.js';
+import { setupAuth, fetchAccount, logout } from './auth.js';
 
 const net = new Net();
 const canvas = $('game');
@@ -24,7 +26,7 @@ const hud = new Hud();
 const minimap = new Minimap($('minimap'));
 const game = new Game({ canvas, input, net, hud, sfx, minimap });
 
-let phase = 'menu'; // menu | joining | lobby | playing | results
+let phase = 'auth'; // auth | menu | joining | lobby | playing | results
 let myId = null;
 let myPlace = null;
 let lastPlay = null;
@@ -43,6 +45,75 @@ const lobby = new LobbyView({
   onLeave: () => backToMenu(),
 });
 
+// ---------- Konto / Startbildschirm ----------
+
+let account = null; // { name } wenn angemeldet, sonst null (Gast)
+let guestName = null; // Standardname, den der Server diesem Gast gibt
+let sessionWaiters = [];
+
+function setAccount(next) {
+  account = next;
+  menu.accountName = account ? account.name : null;
+  $('account-label').textContent = account ? 'Angemeldet als' : 'Gast:';
+  $('account-name').textContent = account ? account.name : (guestName || 'zufälliger Name');
+  $('account-badge').hidden = !account;
+  $('account-action').textContent = account ? 'Abmelden' : 'Anmelden';
+}
+
+// Nach An- oder Abmelden neu verbinden und warten, bis der Server die Sitzung bestätigt
+function reconnectForSession(ms = 5000) {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(null), ms);
+    sessionWaiters.push((s) => {
+      clearTimeout(timer);
+      resolve(s);
+    });
+    net.reconnect();
+  });
+}
+
+function showAuth(tab) {
+  phase = 'auth';
+  menu.error('');
+  showScreen('auth');
+  auth.show(tab);
+}
+
+function enterMenu() {
+  phase = 'menu';
+  showScreen('menu');
+  menu.loadLeaderboard();
+}
+
+const auth = setupAuth({
+  onDone: async ({ account: acc }) => {
+    if (acc) await reconnectForSession();
+    setAccount(acc);
+    enterMenu();
+  },
+});
+
+$('account-action').addEventListener('click', async () => {
+  if (phase !== 'menu') return;
+  if (account) {
+    $('account-action').disabled = true;
+    await logout();
+    setAccount(null);
+    await reconnectForSession();
+    $('account-action').disabled = false;
+  }
+  showAuth('login');
+});
+
+net.on('session', (s) => {
+  guestName = s?.guestName || null;
+  // Der Server ist maßgeblich (abgelaufene Sitzung = Gast)
+  setAccount(s?.account || null);
+  const waiters = sessionWaiters;
+  sessionWaiters = [];
+  for (const fn of waiters) fn(s);
+});
+
 // ---------- Ablaufsteuerung ----------
 
 async function play(mode, values) {
@@ -54,7 +125,7 @@ async function play(mode, values) {
   menu.setBusy(true);
   // Während des Beitritts den Hauptthread für die Serverantwort freihalten.
   game.joining = true;
-  const res = await net.join({ mode, name: values.name, character: values.character, code: values.code, map: values.map, team: values.team, view: values.view });
+  const res = await net.join({ mode, character: values.character, code: values.code, map: values.map, team: values.team, view: values.view });
   game.joining = false;
   menu.setBusy(false);
   if (phase !== 'joining') return;
@@ -67,7 +138,11 @@ async function play(mode, values) {
   }
   myId = res.playerId;
   myPlace = null;
-  if (!values.name) hud.toast(`Kein Name eingegeben – du spielst als „${res.name}“.`, 3500);
+  if (res.guest && account) {
+    // Sitzung abgelaufen oder anderswo abgemeldet: Server hat als Gast aufgenommen
+    setAccount(null);
+    hud.toast(`Deine Anmeldung ist abgelaufen – du spielst als Gast „${res.name}“.`, 4500);
+  }
   phase = 'lobby';
   lobby.render(res.lobby, myId);
   showScreen('lobby');
@@ -255,6 +330,9 @@ $('lock-overlay').addEventListener('click', async () => {
 localStorage.removeItem('kumo.theme');
 // Ebenso gab es früher eine Touch-Steuerung fürs Handy; ihre Einstellung wird nicht mehr gebraucht.
 localStorage.removeItem('kumo.touch');
+// Vor den Konten band ein Geräteschlüssel den frei gewählten Namen an den Browser.
+localStorage.removeItem('kumo.key');
+localStorage.removeItem('kumo.name');
 
 $('btn-leave-match').addEventListener('click', (e) => {
   e.stopPropagation();
@@ -299,7 +377,18 @@ document.addEventListener('click', (e) => {
 });
 
 menu.setConnection('', 'Verbinde mit Server …');
-showScreen('menu');
+setAccount(null);
+// Gespeicherte Anmeldung („Angemeldet bleiben“) führt direkt ins Hauptmenü, sonst Startbildschirm
+showScreen('auth');
+fetchAccount().then((acc) => {
+  if (phase !== 'auth') return;
+  if (acc) {
+    setAccount(acc);
+    enterMenu();
+  } else {
+    auth.show('login');
+  }
+});
 // Menümusik startet, sobald der Browser Ton erlaubt (erste Berührung, Klick oder Taste)
 sfx.setMenuMusic(true);
 

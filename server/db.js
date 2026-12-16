@@ -28,11 +28,27 @@ CREATE TABLE IF NOT EXISTS match_players (
   damage INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_match_players_match ON match_players(match_id);
+-- Alte Namensbindung an Geräte (vor 1.23.0); wird nicht mehr befüllt
 CREATE TABLE IF NOT EXISTS name_owners (
   name TEXT PRIMARY KEY COLLATE NOCASE,
   key_hash TEXT NOT NULL,
   claimed_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS accounts (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  name_key TEXT NOT NULL UNIQUE,
+  pass_hash TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  last_login TEXT
+);
+CREATE TABLE IF NOT EXISTS sessions (
+  token_hash TEXT PRIMARY KEY,
+  account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  created_at TEXT NOT NULL,
+  expires_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_sessions_account ON sessions(account_id);
 CREATE TABLE IF NOT EXISTS player_stats (
   name TEXT PRIMARY KEY COLLATE NOCASE,
   matches INTEGER NOT NULL DEFAULT 0,
@@ -53,8 +69,14 @@ function nullDb(reason) {
     leaderboard() { return []; },
     playerStats() { return null; },
     recentMatches() { return []; },
-    nameOwner() { return null; },
     purgeGenericNames() { return 0; },
+    createAccount() { return { error: 'unavailable' }; },
+    accountByName() { return null; },
+    touchLogin() {},
+    createSession() { return false; },
+    sessionAccount() { return null; },
+    deleteSession() {},
+    purgeExpiredSessions() { return 0; },
     close() {},
   };
 }
@@ -109,8 +131,14 @@ function prepareStatements(db) {
         last_played = excluded.last_played`),
     selectLeaderboard: db.prepare(`SELECT ${columns} FROM player_stats ORDER BY wins DESC, kills DESC, matches ASC LIMIT ?`),
     selectPlayer: db.prepare(`SELECT ${columns} FROM player_stats WHERE name = ?`),
-    selectOwner: db.prepare('SELECT key_hash AS keyHash FROM name_owners WHERE name = ?'),
-    claimName: db.prepare('INSERT OR IGNORE INTO name_owners (name, key_hash, claimed_at) VALUES (?, ?, ?)'),
+    insertAccount: db.prepare('INSERT INTO accounts (name, name_key, pass_hash, created_at) VALUES (?, ?, ?, ?)'),
+    selectAccountByKey: db.prepare('SELECT id, name, pass_hash AS passHash FROM accounts WHERE name_key = ?'),
+    updateLogin: db.prepare('UPDATE accounts SET last_login = ? WHERE id = ?'),
+    insertSession: db.prepare('INSERT INTO sessions (token_hash, account_id, created_at, expires_at) VALUES (?, ?, ?, ?)'),
+    selectSession: db.prepare(`SELECT a.id, a.name FROM sessions s JOIN accounts a ON a.id = s.account_id
+      WHERE s.token_hash = ? AND s.expires_at > ?`),
+    deleteSession: db.prepare('DELETE FROM sessions WHERE token_hash = ?'),
+    deleteExpiredSessions: db.prepare('DELETE FROM sessions WHERE expires_at <= ?'),
     // Kandidaten für die Bereinigung; das genaue Muster prüft isGenericName()
     selectSpielerNames: db.prepare("SELECT name FROM player_stats WHERE name LIKE 'spieler%' UNION SELECT name FROM name_owners WHERE name LIKE 'spieler%'"),
     deleteStats: db.prepare('DELETE FROM player_stats WHERE name = ?'),
@@ -123,12 +151,11 @@ function prepareStatements(db) {
 // Eine Partie samt Teilnehmern und Statistik in einer Transaktion speichern
 function createRecorder(db, st) {
   const recordHuman = (p, endedAt) => {
-    // Name beim ersten gewerteten Spiel an das Gerät binden; fremde Namen sammeln keine Punkte
-    if (p.keyHash) st.claimName.run(p.name, p.keyHash, endedAt);
-    const owner = st.selectOwner.get(p.name)?.keyHash || null;
-    if (owner && owner !== p.keyHash) return;
+    // In die Rangliste kommen nur angemeldete Spieler (Konto); Gäste werden nicht gewertet
+    if (!p.accountId) return;
     st.upsertStats.run({
-      name: p.name,
+      // Kontoname, auch wenn der Raum den Anzeigenamen wegen Doppelung angepasst hat
+      name: p.accountName || p.name,
       win: p.place === 1 ? 1 : 0,
       kills: p.kills,
       death: p.place === 1 ? 0 : 1,
@@ -180,6 +207,18 @@ function createPurger(db, st) {
   });
 }
 
+// Konto anlegen. Alte Ranglistenwerte unter demselben Namen (aus der Zeit vor den Konten)
+// gehören nicht dem neuen Konto und werden dabei entfernt.
+function createAccountTx(db, st) {
+  return db.transaction((name, key, passHash, now) => {
+    if (st.selectAccountByKey.get(key)) return { error: 'taken' };
+    const info = st.insertAccount.run(name, key, passHash, now);
+    st.deleteStats.run(name);
+    st.deleteOwner.run(name);
+    return { id: Number(info.lastInsertRowid), name };
+  });
+}
+
 const clampLimit = (limit) => Math.max(1, Math.min(50, limit | 0));
 
 export async function openDatabase(dbPath, log = console) {
@@ -190,6 +229,7 @@ export async function openDatabase(dbPath, log = console) {
   const st = prepareStatements(db);
   const recordTx = createRecorder(db, st);
   const purgeTx = createPurger(db, st);
+  const accountTx = createAccountTx(db, st);
   log.info(`[DB] SQLite-Datenbank geöffnet: ${path.resolve(dbPath)}`);
 
   // Datenbankfehler protokollieren statt das Spiel zu stören
@@ -207,9 +247,26 @@ export async function openDatabase(dbPath, log = console) {
     recordMatch: guarded('Partie konnte nicht gespeichert werden', null, (m) => recordTx(m)),
     leaderboard: guarded('Rangliste konnte nicht gelesen werden', [], (limit = 10) => st.selectLeaderboard.all(clampLimit(limit))),
     playerStats: guarded('Statistik konnte nicht gelesen werden', null, (name) => st.selectPlayer.get(name) || null),
-    nameOwner: guarded('Namensbesitz konnte nicht gelesen werden', null, (name) => st.selectOwner.get(name)?.keyHash || null),
     recentMatches: guarded('Partien konnten nicht gelesen werden', [], (limit = 10) => st.selectRecent.all(clampLimit(limit))),
     purgeGenericNames: guarded('Rangliste konnte nicht bereinigt werden', 0, () => purgeTx()),
+    // Konten und Sitzungen (key = nameKey() aus auth.js)
+    createAccount: guarded('Konto konnte nicht angelegt werden', { error: 'db' }, (name, key, passHash) => {
+      try {
+        return accountTx(name, key, passHash, new Date().toISOString());
+      } catch (err) {
+        if (err.code === 'SQLITE_CONSTRAINT_UNIQUE') return { error: 'taken' };
+        throw err;
+      }
+    }),
+    accountByName: guarded('Konto konnte nicht gelesen werden', null, (key) => st.selectAccountByKey.get(key) || null),
+    touchLogin: guarded('Anmeldezeit konnte nicht gespeichert werden', null, (id) => { st.updateLogin.run(new Date().toISOString(), id); }),
+    createSession: guarded('Sitzung konnte nicht gespeichert werden', false, (tokenHash, accountId, expiresAt) => {
+      st.insertSession.run(tokenHash, accountId, new Date().toISOString(), expiresAt);
+      return true;
+    }),
+    sessionAccount: guarded('Sitzung konnte nicht gelesen werden', null, (tokenHash) => (tokenHash ? st.selectSession.get(tokenHash, Date.now()) || null : null)),
+    deleteSession: guarded('Sitzung konnte nicht gelöscht werden', null, (tokenHash) => { if (tokenHash) st.deleteSession.run(tokenHash); }),
+    purgeExpiredSessions: guarded('Alte Sitzungen konnten nicht gelöscht werden', 0, () => st.deleteExpiredSessions.run(Date.now()).changes),
     close() {
       try { db.close(); } catch { /* ignorieren */ }
     },

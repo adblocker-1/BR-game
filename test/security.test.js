@@ -1,7 +1,7 @@
 // Tests für die Sicherheitskorrekturen aus dem Audit (SEC-001 bis SEC-004 und niedrige Funde).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { resolveClientIp, originAllowed, sanitizeDeviceKey, hashDeviceKey, createRateLimiter } from '../server/security.js';
+import { resolveClientIp, originAllowed, createRateLimiter } from '../server/security.js';
 import { RoomManager } from '../server/game/RoomManager.js';
 import { Room } from '../server/game/Room.js';
 import { TICK_DT } from '../shared/constants.js';
@@ -20,6 +20,11 @@ test('SEC-001: Client-Adresse hinter dem Proxy ist nicht fälschbar', () => {
   assert.equal(resolveClientIp('127.0.0.1', { 'x-forwarded-for': '1.2.3.4' }, { trustProxy: false }), '127.0.0.1');
   // Zusätzlich vertrauter Proxy
   assert.equal(resolveClientIp('10.0.0.5', { 'x-forwarded-for': '9.9.9.9, 203.0.113.8' }, { trustProxy: true, trustedProxies: ['10.0.0.5'] }), '203.0.113.8');
+  // Hinter Cloudflare: echte Adresse aus CF-Connecting-IP, aber nur vom Proxy
+  const cf = { trustProxy: true, trustedProxies: [], realIpHeader: 'CF-Connecting-IP' };
+  assert.equal(resolveClientIp('127.0.0.1', { 'cf-connecting-ip': '203.0.113.20', 'x-forwarded-for': '203.0.113.20, 172.68.1.1' }, cf), '203.0.113.20');
+  assert.equal(resolveClientIp('198.51.100.9', { 'cf-connecting-ip': '1.2.3.4' }, cf), '198.51.100.9', 'direkt: Kopfzeile ignoriert');
+  assert.equal(resolveClientIp('127.0.0.1', { 'cf-connecting-ip': '1.2.3.4' }, { trustProxy: false, realIpHeader: 'CF-Connecting-IP' }), '127.0.0.1');
   // X-Real-IP als Ersatz
   assert.equal(resolveClientIp('127.0.0.1', { 'x-real-ip': '203.0.113.9' }, proxy), '203.0.113.9');
 });
@@ -31,16 +36,6 @@ test('Herkunftsprüfung lässt nur die eigene Seite zu', () => {
   assert.equal(originAllowed({ host: 'spiel.example.de' }), true, 'ohne Origin (kein Browser)');
   assert.equal(originAllowed({ host: 'a.de', origin: 'https://b.de' }, ['https://b.de']), true, 'ausdrücklich erlaubt');
   assert.equal(originAllowed({ host: 'a.de', origin: 'null' }), false);
-});
-
-test('Geräteschlüssel werden geprüft und nur gehasht verwendet', () => {
-  assert.equal(sanitizeDeviceKey('zz'), null);
-  assert.equal(sanitizeDeviceKey('<script>'), null);
-  const key = 'a'.repeat(40);
-  assert.equal(sanitizeDeviceKey(key), key);
-  assert.match(hashDeviceKey(key), /^[a-f0-9]{64}$/);
-  assert.notEqual(hashDeviceKey(key), key);
-  assert.equal(hashDeviceKey(null), null);
 });
 
 test('API-Ratenlimit antwortet mit 429 nach zu vielen Anfragen', () => {
@@ -88,22 +83,6 @@ test('SEC-002: Eine Adresse kann nicht alle Räume belegen', () => {
   assert.equal(guest.ok, true);
 });
 
-test('SEC-004: Namen gehören dem Gerät, das sie zuerst gewertet hat', () => {
-  const owners = new Map();
-  const db = { nameOwner: (n) => owners.get(n.toLowerCase()) || null, recordMatch() {} };
-  owners.set('mika', hashDeviceKey('b'.repeat(40)));
-  const m = makeManager(db);
-  const thief = m.join(fakeSocket('t', '1.1.1.1'), { mode: 'single', name: 'Mika', key: 'c'.repeat(40) });
-  assert.equal(thief.ok, false);
-  assert.match(thief.error, /gehört bereits/);
-  const noKey = m.join(fakeSocket('n', '1.1.1.2'), { mode: 'single', name: 'Mika' });
-  assert.equal(noKey.ok, false, 'ohne Schlüssel auch nicht');
-  const owner = m.join(fakeSocket('o', '1.1.1.3'), { mode: 'single', name: 'Mika', key: 'b'.repeat(40) });
-  assert.equal(owner.ok, true, 'der Besitzer darf');
-  const free = m.join(fakeSocket('f', '1.1.1.4'), { mode: 'single', name: 'Neu', key: 'c'.repeat(40) });
-  assert.equal(free.ok, true, 'freie Namen sind frei');
-});
-
 test('SEC-003: Gegner hinter Deckung oder weit weg werden nicht übertragen', () => {
   const sent = [];
   const transport = { toRoom() {}, toSocket: (sid, ev, common) => { if (ev === 'state') sent.push(common); }, leaveRoom() {} };
@@ -137,32 +116,4 @@ test('SEC-003: Gegner hinter Deckung oder weit weg werden nicht übertragen', ()
   sent.length = 0;
   room.sendSnapshot();
   assert.equal(sent[0].p.length, room.players.size);
-});
-
-test('SEC-004: Die Datenbank bindet Namen beim ersten gewerteten Spiel', async () => {
-  const { openDatabase } = await import('../server/db.js');
-  const { mkdtempSync, rmSync } = await import('node:fs');
-  const { tmpdir } = await import('node:os');
-  const { join } = await import('node:path');
-  const dir = mkdtempSync(join(tmpdir(), 'kumo-db-'));
-  const db = await openDatabase(join(dir, 'test.db'), silent);
-  try {
-    assert.equal(db.available, true);
-    const owner = hashDeviceKey('d'.repeat(40));
-    const thief = hashDeviceKey('e'.repeat(40));
-    const match = (keyHash, kills) => ({
-      roomId: 'X', mode: 'single', seed: 1, startedAt: 'a', endedAt: 'b', duration: 60, winner: 'Bot', winnerIsBot: true,
-      participants: [{ name: 'Mika', character: 'aiko', isBot: false, place: 2, kills, damage: 10, keyHash }],
-    });
-    assert.equal(db.nameOwner('Mika'), null);
-    db.recordMatch(match(owner, 3));
-    assert.equal(db.nameOwner('mika'), owner, 'Name gehört jetzt dem ersten Gerät (Groß/Klein egal)');
-    db.recordMatch(match(thief, 50));
-    assert.equal(db.playerStats('Mika').kills, 3, 'fremdes Gerät sammelt keine Punkte');
-    db.recordMatch(match(owner, 2));
-    assert.equal(db.playerStats('Mika').kills, 5);
-  } finally {
-    db.close();
-    rmSync(dir, { recursive: true, force: true });
-  }
 });

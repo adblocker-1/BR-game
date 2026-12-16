@@ -1,5 +1,4 @@
 // Sicherheitsbausteine des Servers (bewusst ohne Abhängigkeiten, damit sie einzeln testbar sind).
-import { createHash } from 'node:crypto';
 
 const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1', 'localhost']);
 
@@ -23,11 +22,17 @@ export function isLoopback(addr) {
  * X-Forwarded-For – den hängt der Proxy selbst an. Frühere Einträge stammen vom Client und
  * sind frei fälschbar (genau das war die Lücke SEC-001).
  */
-export function resolveClientIp(peerAddress, headers, { trustProxy = false, trustedProxies = [] } = {}) {
+export function resolveClientIp(peerAddress, headers, { trustProxy = false, trustedProxies = [], realIpHeader = '' } = {}) {
   const peer = normalizeIp(peerAddress) || 'unbekannt';
   if (!trustProxy) return peer;
   const fromProxy = isLoopback(peer) || trustedProxies.map(normalizeIp).includes(peer);
   if (!fromProxy) return peer;
+  // Hinter Cloudflare steht die Besucheradresse in CF-Connecting-IP (REAL_IP_HEADER);
+  // der letzte X-Forwarded-For-Eintrag wäre dort nur die Adresse des Cloudflare-Knotens.
+  if (realIpHeader) {
+    const real = headers?.[realIpHeader.toLowerCase()];
+    if (typeof real === 'string' && real.trim() && real.length <= 64) return normalizeIp(real);
+  }
   const fwd = headers?.['x-forwarded-for'];
   if (typeof fwd === 'string' && fwd.trim()) {
     const parts = fwd.split(',').map((s) => normalizeIp(s)).filter(Boolean);
@@ -121,17 +126,4 @@ export function createRateLimiter({ windowMs = 10000, max = 40, getIp }) {
   };
   middleware.stop = () => clearInterval(sweep);
   return middleware;
-}
-
-/**
- * Geräteschlüssel: zufälliger Wert, den der Browser einmal erzeugt und lokal speichert.
- * Er bindet einen Spielernamen an ein Gerät, damit niemand unter fremdem Namen
- * Ranglistenpunkte sammelt (SEC-004). Gespeichert wird nur sein Hash.
- */
-export function sanitizeDeviceKey(raw) {
-  return typeof raw === 'string' && /^[a-f0-9]{32,64}$/.test(raw) ? raw : null;
-}
-
-export function hashDeviceKey(key) {
-  return key ? createHash('sha256').update(`kumo-royale:${key}`).digest('hex') : null;
 }

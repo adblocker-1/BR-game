@@ -28,7 +28,7 @@ function match(participants) {
     winner: participants[0].name,
     winnerIsBot: !!participants[0].isBot,
     participants: participants.map((p, i) => ({
-      character: 'yuna', kills: 2, damage: 150, place: i + 1, isBot: false, keyHash: `hash-${p.name}`, ...p,
+      character: 'yuna', kills: 2, damage: 150, place: i + 1, isBot: false, accountId: 1, ...p,
     })),
   };
 }
@@ -67,16 +67,12 @@ test('Bereinigung entfernt nur Standardnamen aus der Rangliste', async (t) => {
   db.recordMatch(match([{ name: 'Mei' }, { name: 'Spieler1000' }]));
   const before = db.leaderboard(50).map((r) => r.name).sort();
   assert.deepEqual(before, ['Felix', 'Mei', 'Spieler', 'Spieler 7', 'Spieler1000', 'Spieler12312', 'SpielerX1', 'spieler4821']);
-  assert.ok(db.nameOwner('Spieler12312'), 'Name war an ein Gerät gebunden');
 
   assert.equal(db.purgeGenericNames(), 3);
 
   const after = db.leaderboard(50).map((r) => r.name).sort();
   assert.deepEqual(after, ['Felix', 'Mei', 'Spieler', 'Spieler 7', 'SpielerX1']);
   assert.equal(db.playerStats('Spieler12312'), null);
-  assert.equal(db.nameOwner('Spieler12312'), null, 'Namensbindung entfernt');
-  assert.equal(db.nameOwner('spieler4821'), null);
-  assert.ok(db.nameOwner('Felix'), 'echte Namen behalten ihre Bindung');
   assert.equal(db.playerStats('Felix').matches, 1, 'echte Werte unverändert');
   // Partienhistorie bleibt erhalten
   assert.equal(db.recentMatches(10).length, 3);

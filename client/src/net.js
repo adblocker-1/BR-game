@@ -37,11 +37,17 @@ export class Net {
         return;
       }
       const timer = setTimeout(() => resolve({ ok: false, error: 'Zeitüberschreitung beim Beitreten.' }), 6000);
-      this.socket.emit('join', { ...payload, key: deviceKey(), protocol: PROTOCOL_VERSION }, (res) => {
+      this.socket.emit('join', { ...payload, protocol: PROTOCOL_VERSION }, (res) => {
         clearTimeout(timer);
         resolve(res || { ok: false, error: 'Leere Antwort vom Server.' });
       });
     });
+  }
+
+  // Neu verbinden, damit der Server das neue Sitzungs-Cookie sieht (nach An- oder Abmelden)
+  reconnect() {
+    this.socket.disconnect();
+    this.socket.connect();
   }
 
   startNow() {
@@ -115,16 +121,4 @@ export class InputBatcher {
     this.fresh = [];
     this.recent = [];
   }
-}
-
-// Zufälliger Geräteschlüssel: bindet den gewählten Spielernamen an diesen Browser (Ranglistenschutz).
-function deviceKey() {
-  let key = localStorage.getItem('kumo.key');
-  if (!/^[a-f0-9]{32,64}$/.test(key || '')) {
-    const bytes = new Uint8Array(20);
-    crypto.getRandomValues(bytes);
-    key = [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('');
-    localStorage.setItem('kumo.key', key);
-  }
-  return key;
 }

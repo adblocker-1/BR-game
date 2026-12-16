@@ -325,7 +325,8 @@ export class Menu {
     this.onCharacterChange = onCharacterChange;
     this.selected = localStorage.getItem('kumo.char') || CHARACTERS[0].id;
     if (!CHARACTERS.some((c) => c.id === this.selected)) this.selected = CHARACTERS[0].id;
-    $('name-input').value = localStorage.getItem('kumo.name') || '';
+    // Name des angemeldeten Kontos (für „Deine Statistik“), null = Gast
+    this.accountName = null;
     $('code-input').value = localStorage.getItem('kumo.code') || '';
     // Kartenwahl: Bergtal, Kirschhof (schnell), Tokio (groß)
     this.map = getMap(localStorage.getItem('kumo.map')).id;
@@ -428,9 +429,6 @@ export class Menu {
     $('code-input').addEventListener('input', (e) => {
       e.target.value = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '');
     });
-    $('name-input').addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') this.play('single');
-    });
   }
 
   selectMap(id) {
@@ -482,11 +480,9 @@ export class Menu {
   }
 
   values() {
-    const name = $('name-input').value.trim();
     const code = $('code-input').value.trim();
-    localStorage.setItem('kumo.name', name);
     localStorage.setItem('kumo.code', code);
-    return { name, code, character: this.selected, map: this.map, team: this.team, view: this.view };
+    return { code, character: this.selected, map: this.map, team: this.team, view: this.view };
   }
 
   play(mode) {
@@ -529,8 +525,8 @@ export class Menu {
           .map((r) => `<li><b>${escapeHtml(r.name)}</b> <span>· ${r.wins} Siege · ${r.kills} Elim. · ${r.matches} Partien</span></li>`)
           .join('');
       }
-      const name = $('name-input').value.trim();
-      if (name.length >= 2) {
+      const name = this.accountName;
+      if (name) {
         const s = await (await fetch(`/api/stats/${encodeURIComponent(name)}`, { cache: 'no-store' })).json();
         $('my-stats').innerHTML = s.stats
           ? `<p>Deine Statistik (${escapeHtml(s.stats.name)}): ${s.stats.wins} Siege, ${s.stats.kills} Eliminierungen, beste Platzierung #${s.stats.bestPlace ?? '–'}</p>`
@@ -575,7 +571,7 @@ export class LobbyView {
 }
 
 export function showScreen(id) {
-  for (const s of ['menu', 'lobby', 'results']) $(s).classList.toggle('hidden', s !== id);
+  for (const s of ['auth', 'menu', 'lobby', 'results']) $(s).classList.toggle('hidden', s !== id);
 }
 
 // Hat das eigene Team gewonnen? (Solo: man selbst)

@@ -68,9 +68,11 @@
             <div id="team-list" class="map-list team-list" role="radiogroup" aria-label="Modus: Solo, Duo oder Squad"></div>
             <span class="pick-label" aria-hidden="true">Sicht</span>
             <div id="view-list" class="map-list view-list" role="radiogroup" aria-label="Perspektive: 3. oder 1. Person"></div>
-            <label>Spielername
-              <input id="name-input" type="text" maxlength="16" placeholder="Zufälliger Name" autocomplete="off" />
-            </label>
+            <div id="account-box" class="account-box" aria-live="polite">
+              <span id="account-label">Gast:</span> <b id="account-name">…</b>
+              <span id="account-badge" class="account-badge" hidden>Konto</span>
+              <button id="account-action" type="button" class="account-action">Anmelden</button>
+            </div>
             <button id="btn-single"><span>Einzelspieler<small id="single-hint">Gegen KI</small></span><i></i></button>
             <button id="btn-multi"><span>Mehrspieler<small id="multi-hint">Online mit bis zu 50 Spielern</small></span><i></i></button>
             <label class="room">Raumcode
@@ -158,6 +160,36 @@
         <ol id="leaderboard" class="leaderboard"><li class="muted">wird geladen …</li></ol>
         <div id="my-stats" class="muted"></div>
       </dialog>
+    </section>
+
+    <!-- Startbildschirm: Anmelden, Registrieren oder als Gast spielen -->
+    <section id="auth" class="screen hidden" aria-labelledby="auth-title">
+      <div class="auth-logo" aria-hidden="true">
+        <svg viewBox="0 0 76 48"><path fill="currentColor" d="M0 5 28 14 35 32 9 17ZM10 22 31 33 36 42 17 31ZM76 5 48 14 41 32 67 17ZM66 22 45 33 40 42 59 31Z"/><path fill="#ffda74" d="M38 0 45 12 38 29 31 12Z"/></svg>
+        <span>Kumo <em>Royale</em></span>
+      </div>
+      <form id="auth-form" class="auth-card" novalidate>
+        <div id="auth-eyebrow" class="auth-eyebrow">Willkommen zurück</div>
+        <h2 id="auth-title">Kumo Royale</h2>
+        <div class="auth-tabs" role="tablist" aria-label="Anmelden oder registrieren">
+          <button type="button" role="tab" data-auth-tab="login" aria-selected="true">Anmelden</button>
+          <button type="button" role="tab" data-auth-tab="register" aria-selected="false">Registrieren</button>
+        </div>
+        <label>Benutzername
+          <input id="auth-name" name="username" type="text" maxlength="16" autocomplete="username" spellcheck="false" autocapitalize="off" required />
+        </label>
+        <p id="auth-name-error" class="auth-error" role="alert"></p>
+        <label class="auth-pw">Kennwort
+          <input id="auth-pass" name="password" type="password" maxlength="128" autocomplete="current-password" required />
+          <button id="auth-show" type="button" class="auth-eye" aria-pressed="false">zeigen</button>
+        </label>
+        <p id="auth-hint" class="auth-hint" hidden>Mindestens 8 Zeichen. Benutzername 3–16 Zeichen: Buchstaben, Ziffern, _ . -</p>
+        <label id="auth-remember-row" class="auth-check"><input id="auth-remember" type="checkbox" checked /> Angemeldet bleiben (30 Tage)</label>
+        <p id="auth-error" class="auth-error" role="alert"></p>
+        <button id="auth-submit" type="submit" class="auth-go"><span id="auth-submit-text">Anmelden</span><span aria-hidden="true">›</span></button>
+        <div class="auth-or">oder</div>
+        <button id="auth-guest" type="button" class="auth-guest"><span>Als Gast spielen<small>Zufälliger Name, keine Rangliste</small></span><span aria-hidden="true">›</span></button>
+      </form>
     </section>
 
     <!-- Lobby -->
