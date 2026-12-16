@@ -16,7 +16,8 @@ export function detectTouch() {
 }
 
 // Joystick-Auslenkung (x rechts, y unten, Länge ≤ 1) → Bewegungsbits in 8 Richtungen.
-// Fast ganz nach vorn gedrückt wird gesprintet, außer im Gleitflug (dort hieße Shift „sinken“).
+// Fast ganz nach vorn gedrückt wird gesprintet, außer am offenen Schirm (dort hieße Shift „sinken“).
+// Im freien Fall heißt ganz nach vorn: Sturzflug (gliding ist dann false).
 export function stickBits(x, y, gliding = false) {
   const len = Math.hypot(x, y);
   if (len <= DEAD_ZONE) return 0;
@@ -120,7 +121,7 @@ export class TouchControls {
   }
 
   sprinting() {
-    return (stickBits(this.vec.x, this.vec.y, this.context.gliding) & KEY.SPRINT) !== 0;
+    return (stickBits(this.vec.x, this.vec.y, this.context.gliding && !this.context.freefall) & KEY.SPRINT) !== 0;
   }
 
   // ---------- Kamera ----------
@@ -254,7 +255,7 @@ export class TouchControls {
 
   // Tastenbits wie bei der Tastatur
   bits() {
-    let bits = stickBits(this.vec.x, this.vec.y, this.context.gliding);
+    let bits = stickBits(this.vec.x, this.vec.y, this.context.gliding && !this.context.freefall);
     const h = this.held;
     if (h.has('fire') || h.has('fire2') || this.fireLatch) bits |= KEY.FIRE;
     this.fireLatch = false;

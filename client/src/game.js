@@ -1599,7 +1599,9 @@ export class Game {
       // Freier Fall: Höhe über dem Boden, Schirm öffnen
       const h = Math.max(0, Math.round(L.y - groundHeight(this.world, L.x, L.z, L.y)));
       const auto = `öffnet bei ${CHUTE_AUTO_HEIGHT} m · <b>${h} m</b>`;
-      return touch ? `<kbd>Joystick</kbd> Lenken · <kbd>Schirm</kbd> öffnen · ${auto}` : `${key('move')} Lenken · ${key('jump')} Fallschirm öffnen · ${key('sprint')} Sturzflug · ${auto}`;
+      // Am Handy kurz (die Schirm-Taste rechts unten soll den Hinweis auch auf kleinen Handys nicht verdecken)
+      if (touch) return `<b>${h} m</b> · öffnet bei ${CHUTE_AUTO_HEIGHT} m`;
+      return `${key('move')} Lenken · ${key('jump')} Fallschirm öffnen · ${key('sprint')} Sturzflug · ${auto}`;
     }
     if (!this.riding) return touch ? '<kbd>Joystick</kbd> Gleiten · <kbd>Sinken</kbd> schneller landen' : `${key('move')} Gleiten · ${key('sprint')} Schneller sinken`;
     const t = this.serverNow();
