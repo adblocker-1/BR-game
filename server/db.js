@@ -65,7 +65,7 @@ async function loadDriver(log) {
     return (await import('better-sqlite3')).default;
   } catch (err) {
     log.error(`[DB] better-sqlite3 konnte nicht geladen werden (${err.message}). `
-      + 'Statistiken werden NICHT gespeichert. Abhilfe: "npm rebuild better-sqlite3" bzw. Build-Werkzeuge installieren (siehe README).');
+      + 'Statistiken werden NICHT gespeichert. Abhilfe: better-sqlite3 selbst kompilieren (siehe README, Abschnitt Systempakete).');
     return { error: err.message };
   }
 }
