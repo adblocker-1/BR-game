@@ -258,7 +258,17 @@ export class Game {
         if (ground <= WATER_LEVEL + 0.01) near = 0;
         water = 1 - THREE.MathUtils.smoothstep(near, 4, 34);
       }
-      this.ambienceInfo = { water, crossing, crossingX: CROSSING.x, crossingZ: CROSSING.z, height: y - ground };
+      // nächste Brandstelle (verwüstetes Tokio), Höhe zählt mit
+      let fire = 0, fireX = 0, fireZ = 0;
+      if (w.fires?.length) {
+        let best = Infinity;
+        for (const f of w.fires) {
+          const d = Math.hypot(f.x - x, f.z - z, (f.y - y) * 0.6) - f.r;
+          if (d < best) { best = d; fireX = f.x; fireZ = f.z; }
+        }
+        fire = 1 - THREE.MathUtils.smoothstep(best, 1, 26);
+      }
+      this.ambienceInfo = { water, crossing, crossingX: CROSSING.x, crossingZ: CROSSING.z, height: y - ground, fire, fireX, fireZ };
     }
     this.sfx.updateAmbience(dt, this.ambienceInfo);
   }

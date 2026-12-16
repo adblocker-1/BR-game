@@ -855,7 +855,8 @@ export class Sfx {
       wind: loop('lowpass', city ? 380 : 520, 0.4, 0.05),
       water: loop('bandpass', 1100, 0.5, 0),
       hum: city ? loop('lowpass', 220, 0.6, 0.07, true) : null,
-      next: { bird: 1.5, crow: 6, train: 25 + Math.random() * 20, piyo: 0, gust: 0 },
+      roar: city ? loop('bandpass', 420, 0.8, 0, true) : null, // Brausen der Brände (verwüstetes Tokio)
+      next: { bird: 1.5, crow: 6, train: 25 + Math.random() * 20, piyo: 0, gust: 0, crackle: 0 },
       info: null,
     };
   }
@@ -868,7 +869,7 @@ export class Sfx {
     a.bus.gain.cancelScheduledValues(t);
     a.bus.gain.setValueAtTime(a.bus.gain.value, t);
     a.bus.gain.linearRampToValueAtTime(0, t + 0.6);
-    for (const n of [a.wind, a.water, a.hum]) if (n) n.src.stop(t + 0.7);
+    for (const n of [a.wind, a.water, a.hum, a.roar]) if (n) n.src.stop(t + 0.7);
     setTimeout(() => a.bus.disconnect(), 900);
   }
 
@@ -889,6 +890,17 @@ export class Sfx {
     }
     a.water.g.gain.setTargetAtTime(0.07 * info.water * (1 - high), t, 0.4);
     if (a.hum) a.hum.g.gain.setTargetAtTime(0.07 * (1 - high * 0.6), t, 0.5);
+    // Feuer in der Nähe: Brausen und unregelmäßiges Knacken aus Richtung des Brandherds
+    const fire = info.fire || 0;
+    if (a.roar) a.roar.g.gain.setTargetAtTime(0.16 * fire, t, 0.4);
+    if (fire > 0.03) {
+      n.crackle -= dt;
+      if (n.crackle <= 0) {
+        n.crackle = 0.04 + Math.random() * 0.2 / (0.4 + fire);
+        const pan = this.spot(info.fireX ?? 0, info.fireZ ?? 0, 200).pan;
+        this.crackle(a.bus, 0.07 * fire * (0.3 + Math.random() * 0.7), pan);
+      }
+    }
     const life = 1 - high;
     if (life < 0.05) return;
     if (!a.city) {
@@ -921,6 +933,26 @@ export class Sfx {
         this.ambTone(a.bus, 2900, 0.09, g, 'sine', 2300, 0.32, pan);
       }
     }
+  }
+
+  // Ein Knacken im Feuer: sehr kurzer, heller Rauschstoß
+  crackle(bus, gain, pan) {
+    const ctx = this.ctx;
+    const out = this.ambOut(bus, pan, 0.1);
+    const t = ctx.currentTime + Math.random() * 0.02;
+    const src = ctx.createBufferSource();
+    src.buffer = this.white;
+    const f = ctx.createBiquadFilter();
+    f.type = 'bandpass';
+    f.frequency.value = 1800 + Math.random() * 3500;
+    f.Q.value = 1.2;
+    const g = ctx.createGain();
+    const dur = 0.012 + Math.random() * 0.035;
+    g.gain.setValueAtTime(gain, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    src.connect(f).connect(g).connect(out);
+    src.start(t, Math.random() * 0.9);
+    src.stop(t + dur + 0.01);
   }
 
   // Ausgang mit Stereo-Position und etwas Hall (für Vögel, Krähen, Ampel)

@@ -153,7 +153,7 @@ net.on('eliminated', (d) => {
   myPlace = d.place;
   game.onEliminated();
   const SELF_CAUSE = {
-    zone: 'Die Zone hat dich erwischt', fall: 'Zu tief gefallen', bleed: 'Ausgeblutet',
+    zone: 'Die Zone hat dich erwischt', fall: 'Zu tief gefallen', bleed: 'Ausgeblutet', fire: 'Verbrannt',
     rocket: 'Von der eigenen Rakete erwischt', explosion: 'Von einer Explosion erwischt', crash: 'Bei einem Unfall erwischt',
   };
   const reason = d.by ? `Eliminiert von ${d.by}` : SELF_CAUSE[d.cause] || 'Du hast die Partie verlassen';

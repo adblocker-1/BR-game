@@ -67,8 +67,17 @@ export class Minimap {
         ctx.closePath();
         ctx.fill();
         ctx.stroke();
+      } else if (d.type === 'ruin') {
+        // eingestürztes Hochhaus: Stumpf und Schuttberg
+        ctx.fillStyle = '#8a7a68';
+        for (const t of d.tiers || []) ctx.fillRect(tx(t.x - t.hx), tx(t.z - t.hz), t.hx * 2 * s, t.hz * 2 * s);
+        ctx.fillStyle = '#5d4d42';
+        ctx.fillRect(tx(d.x - d.hx), tx(d.z - d.hz), d.hx * 2 * s, d.hz * 2 * s);
+      } else if (d.type === 'debris' || d.type === 'houseRuin') {
+        ctx.fillStyle = d.type === 'debris' ? '#8a7a68' : '#4e4039';
+        ctx.fillRect(tx(d.x - d.hx), tx(d.z - d.hz), d.hx * 2 * s, d.hz * 2 * s);
       } else if (d.type === 'building') {
-        ctx.fillStyle = d.h > 30 ? '#33404f' : '#4b5866';
+        ctx.fillStyle = d.lean ? '#5a4a44' : d.h > 30 ? '#33404f' : '#4b5866';
         ctx.fillRect(tx(d.x - d.hx), tx(d.z - d.hz), d.hx * 2 * s, d.hz * 2 * s);
       } else if (d.type === 'railway') {
         ctx.fillStyle = '#d8d2c4';
@@ -84,6 +93,18 @@ export class Minimap {
         ctx.arc(tx(d.x), tx(d.z), d.r * s, 0, Math.PI * 2);
         ctx.fill();
       }
+    }
+    // Brandstellen als kleine Flammenpunkte
+    for (const f of world.fires || []) {
+      const x = tx(f.x), y = tx(f.z);
+      ctx.fillStyle = '#3a1d12';
+      ctx.beginPath();
+      ctx.arc(x, y, Math.max(3, f.r * s + 1.5), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#ff8a2a';
+      ctx.beginPath();
+      ctx.arc(x, y, Math.max(2, f.r * s), 0, Math.PI * 2);
+      ctx.fill();
     }
     ctx.strokeStyle = '#efd5a2';
     ctx.lineWidth = 4;
@@ -141,6 +162,23 @@ export class Minimap {
     for (let x = H; x >= -H; x -= 8) ctx.lineTo(tx(x), tx(riverZ(x) + RIVER.half + 1));
     ctx.closePath();
     ctx.fill();
+    // Erdspalten und Krater
+    if (world.ruins) {
+      ctx.strokeStyle = '#2a2420';
+      ctx.lineCap = 'round';
+      for (const f of world.ruins.fissures) {
+        ctx.lineWidth = Math.max(1.5, f.w * 2 * s);
+        ctx.beginPath();
+        for (const [x, z] of f.pts) ctx.lineTo(tx(x), tx(z));
+        ctx.stroke();
+      }
+      ctx.fillStyle = '#2a2420';
+      for (const c of world.ruins.craters) {
+        ctx.beginPath();
+        ctx.arc(tx(c.x), tx(c.z), c.r * s, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
   }
 
   // Route des Drachen (Linie über die Karte), solange er fliegt

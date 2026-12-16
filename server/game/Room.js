@@ -18,6 +18,9 @@ import { createDragonRoute, dragonAt, dragonYaw } from '../../shared/dragon.js';
 import { Zone } from './Zone.js';
 import { getMap } from '../../shared/maps.js';
 import { BotBrain } from './Bot.js';
+import { FIRE, fireAt } from '../../shared/ruins.js';
+
+const FIRE_CHUNK = 3;
 import {
   VEHICLE_KINDS, ENTER_RANGE, EXPLOSION_RADIUS, EXPLOSION_DAMAGE, RUNOVER_MIN_SPEED,
   vehicleStats, createVehicle, stepVehicle, vehicleDistance, vehicleLocal, pushOutOfVehicles, rayVehicle,
@@ -544,6 +547,7 @@ export class Room {
         p.zoneAcc = 0;
       }
     }
+    if (this.world.fires?.length) this.tickFires(dt);
 
     this.autoPickups();
     if (this.finale) {
@@ -1273,6 +1277,25 @@ export class Room {
     this.fx.push({ k: 'h', v: v.id, a: attacker ? attacker.id : 0, d: amount, hs: head ? 1 : 0 });
     if (v.brain && attacker) v.brain.onDamaged(attacker);
     if (v.hp <= 0) this.hpDepleted(v, attacker, weaponId);
+  }
+
+  // Brandstellen (verwüstetes Tokio): wer drinsteht, verliert FIRE.dps Lebenspunkte je Sekunde,
+  // in Schüben von FIRE_CHUNK; die Hälfte geht am Schild vorbei.
+  tickFires(dt) {
+    if (this.finale) return;
+    for (const p of this.players.values()) {
+      if (!p.alive || p.gliding) continue;
+      if (!fireAt(this.world, p.x, p.y, p.z)) {
+        p.fireAcc = 0;
+        continue;
+      }
+      p.fireAcc = (p.fireAcc || 0) + FIRE.dps * dt;
+      if (p.fireAcc >= FIRE_CHUNK) {
+        p.fireAcc -= FIRE_CHUNK;
+        this.applyDamage(p, FIRE_CHUNK, null, 'fire', false, 0.5);
+        if (this.state !== 'playing') return;
+      }
+    }
   }
 
   // Harte Landung: Schaden geht am Schild vorbei (Gleiten landet immer sicher, siehe stepPlayer)

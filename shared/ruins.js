@@ -588,12 +588,34 @@ export function finishRuins(placer) {
   }
   // Beute nicht ins Feuer legen
   world.lootSpots = world.lootSpots.filter((s) => !world.fires.some((f) => Math.hypot(s.x - f.x, s.z - f.z) < f.r + 1.2));
+  buildFireGrid(world);
 }
 
-// Steht der Punkt im Feuer? (für Server-Schaden und KI)
+// Raster der Brandstellen (16-m-Zellen), damit die Abfrage je Spieler nur wenige Feuer prüft.
+// Jedes Feuer steht in allen Zellen, die sein Kreis plus FIRE_PAD berührt.
+const FIRE_PAD = 4;
+function buildFireGrid(world) {
+  const grid = new Map();
+  for (const f of world.fires) {
+    const r = f.r + FIRE_PAD;
+    for (let cx = Math.floor((f.x - r) / CELL); cx <= Math.floor((f.x + r) / CELL); cx++) {
+      for (let cz = Math.floor((f.z - r) / CELL); cz <= Math.floor((f.z + r) / CELL); cz++) {
+        const k = cx * 4096 + cz;
+        let list = grid.get(k);
+        if (!list) grid.set(k, (list = []));
+        list.push(f);
+      }
+    }
+  }
+  world.fireGrid = grid;
+}
+
+// Steht der Punkt im Feuer? (für Server-Schaden und KI). pad höchstens FIRE_PAD.
 export function fireAt(world, x, y, z, pad = 0) {
-  for (const f of world.fires || []) {
-    const dx = x - f.x, dz = z - f.z, r = f.r + pad;
+  const list = world.fireGrid ? world.fireGrid.get(Math.floor(x / CELL) * 4096 + Math.floor(z / CELL)) : world.fires;
+  if (!list) return null;
+  for (const f of list) {
+    const dx = x - f.x, dz = z - f.z, r = f.r + Math.min(pad, FIRE_PAD);
     if (dx * dx + dz * dz < r * r && y > f.y - 1.2 && y < f.y + FIRE.height) return f;
   }
   return null;
