@@ -61,8 +61,10 @@ function wheel(parent, r, w, x, y, z) {
 }
 
 export class VehicleModel {
-  constructor(type, id = 0) {
+  // damaged: verwüstete Karte (Tokio) – Lack verrußt, Scheibe gesprungen, Beulen, fehlende Teile (fährt normal)
+  constructor(type, id = 0, { damaged = false } = {}) {
     this.type = type;
+    this.damaged = damaged;
     this.root = new THREE.Group();
     this.body = new THREE.Group(); // Karosserie (neigt sich, federt)
     this.root.add(this.body);
@@ -72,8 +74,10 @@ export class VehicleModel {
     this.lean = 0;
     this.pitch = 0;
     this.color = type === 'moto' ? MOTO_COLORS[id % MOTO_COLORS.length] : CAR_COLORS[(id * 3) % CAR_COLORS.length];
+    if (damaged) this.color = darken(this.color, 0.5);
     if (type === 'moto') this.buildMoto();
     else this.buildCar();
+    if (damaged) this.addDamage(id);
     this.shadow = new THREE.Mesh(shared('shadowGeo', () => new THREE.PlaneGeometry(1, 1)), shadowMaterial());
     this.shadow.rotation.x = -Math.PI / 2;
     this.shadow.scale.set(type === 'moto' ? 1.1 : 2.5, type === 'moto' ? 2.4 : 5, 1);
@@ -112,6 +116,36 @@ export class VehicleModel {
       if (z < 0) this.steerers.push(w.pivot);
     }
     this.wheelRadius = 0.36;
+  }
+
+  addDamage(id) {
+    const b = this.body;
+    const soot = '#2c2420', rust = '#7a4a2c';
+    if (this.type === 'moto') {
+      add(b, box(0.3, 0.02, 0.3), soot, 0, 0.98, -0.18, { outline: 0, cast: false, rz: 0.2 });
+      add(b, box(0.2, 0.02, 0.2), rust, 0.1, 0.94, 0.72, { outline: 0, cast: false });
+      return;
+    }
+    // Rußflecken und Rost auf Haube, Dach und Seiten
+    add(b, box(1.2, 0.02, 1.1), soot, 0.15, 0.94, -1.35, { outline: 0, cast: false, ry: 0.3 });
+    add(b, box(0.8, 0.02, 0.7), rust, -0.3, 1.54, 0.4, { outline: 0, cast: false, ry: -0.4 });
+    for (const sx of [-1, 1]) {
+      add(b, box(0.02, 0.35, 1.2), id % 2 ? soot : rust, sx * 0.91, 0.62, sx * 0.8, { outline: 0, cast: false });
+    }
+    // Beule: eingedrückte Haubenecke, gesprungene Frontscheibe
+    add(b, rbox(0.8, 0.14, 0.9, 0.04), darken(this.color, 0.2), (id % 2 ? 1 : -1) * 0.48, 0.9, -1.55, { rz: (id % 2 ? 1 : -1) * 0.25, rx: 0.15 });
+    add(b, box(1.3, 0.02, 0.5), '#cfd8de', 0, 1.2, -0.82, { outline: 0, cast: false, rx: -0.95, rz: 0.12 });
+    add(b, box(0.02, 0.5, 0.4), '#cfd8de', 0.3, 1.18, -0.8, { outline: 0, cast: false, rz: 0.6, rx: -0.3 });
+    // Heck: Kofferraumdeckel aufgesprungen, Rücklicht kaputt, Ruß am Heck und auf dem Dach
+    add(b, rbox(1.6, 0.1, 0.8, 0.04), darken(this.color, 0.15), 0, 1.08, 1.75, { rx: -0.45 });
+    add(b, box(0.36, 0.14, 0.05), '#15181c', (id % 2 ? 1 : -1) * 0.64, 0.74, 2.13, { outline: 0 });
+    add(b, box(1.5, 0.3, 0.02), soot, 0, 0.62, 2.12, { outline: 0, cast: false });
+    add(b, box(1.2, 0.02, 1.4), soot, -0.1, 1.55, 0.1, { outline: 0, cast: false, ry: 0.5 });
+    // eine Tür fehlt (dunkle Öffnung)
+    add(b, box(0.03, 0.55, 1.0), '#1b1714', (id % 2 ? -1 : 1) * 0.92, 0.78, -0.25, { outline: 0, cast: false });
+    // vordere Stoßstange hängt schief, ein Scheinwerfer kaputt
+    add(b, rbox(1.86, 0.22, 0.2, 0.06), '#2b2e33', 0.1, 0.3, -2.1, { rz: 0.22 });
+    add(b, box(0.4, 0.16, 0.05), '#15181c', (id % 2 ? -1 : 1) * 0.62, 0.72, -2.13, { outline: 0 });
   }
 
   buildMoto() {

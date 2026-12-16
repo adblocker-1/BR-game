@@ -19,7 +19,7 @@ function fmtTime(s) {
 
 const CAUSE_TEXT = {
   zone: 'die Zone', fall: 'einen Sturz', disconnect: 'Verbindungsabbruch', leave: 'Verlassen',
-  car: 'Auto', moto: 'Motorrad', crash: 'einen Unfall', explosion: 'eine Explosion', bleed: 'Ausbluten',
+  car: 'Auto', moto: 'Motorrad', crash: 'einen Unfall', explosion: 'eine Explosion', bleed: 'Ausbluten', fire: 'Feuer',
 };
 
 // Teamfarben (Duo/Squad): eigenes Team grün, Nummern 1–4 im Team mit eigenen Tönen

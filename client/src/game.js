@@ -10,7 +10,7 @@ import { buildWorldMesh } from './scene/worldMesh.js';
 import { CharacterModel } from './scene/characters.js';
 import { Effects, createZoneMesh, createLootMesh, disposeObject } from './scene/effects.js';
 import { createRenderPipeline, setupLights, QUALITY } from './scene/pipeline.js';
-import { applyPaperScene } from './scene/paper.js';
+import { applyPaperScene, applyMapMood } from './scene/paper.js';
 import { Predictor } from './prediction.js';
 import { characterStats } from '../../shared/characters.js';
 import { VEHICLE_KINDS, ENTER_RANGE, vehicleStats, vehicleDistance, rayVehicle } from '../../shared/vehicles.js';
@@ -152,6 +152,7 @@ export class Game {
       const world = createWorld(MENU_SEED);
       const group = buildWorldMesh(world, this.quality);
       this.scene.add(group);
+      applyMapMood(this, world);
       this.menu = { world, group, models: new Map(), t: 0, selected: null, angle:0, drag:0 };
       this.camera.fov = 30;
       this.camera.updateProjectionMatrix();
@@ -265,7 +266,17 @@ export class Game {
         if (ground <= WATER_LEVEL + 0.01) near = 0;
         water = 1 - THREE.MathUtils.smoothstep(near, 4, 34);
       }
-      this.ambienceInfo = { water, crossing, crossingX: CROSSING.x, crossingZ: CROSSING.z, height: y - ground };
+      // nächste Brandstelle (verwüstetes Tokio), Höhe zählt mit
+      let fire = 0, fireX = 0, fireZ = 0;
+      if (w.fires?.length) {
+        let best = Infinity;
+        for (const f of w.fires) {
+          const d = Math.hypot(f.x - x, f.z - z, (f.y - y) * 0.6) - f.r;
+          if (d < best) { best = d; fireX = f.x; fireZ = f.z; }
+        }
+        fire = 1 - THREE.MathUtils.smoothstep(best, 1, 26);
+      }
+      this.ambienceInfo = { water, crossing, crossingX: CROSSING.x, crossingZ: CROSSING.z, height: y - ground, fire, fireX, fireZ };
     }
     this.sfx.updateAmbience(dt, this.ambienceInfo);
   }
@@ -281,6 +292,7 @@ export class Game {
     this.world = createWorld(data.seed, data.map);
     this.worldGroup = buildWorldMesh(this.world, this.quality);
     this.scene.add(this.worldGroup);
+    applyMapMood(this, this.world);
     this.sfx.startAmbience(this.world.map?.kind === 'city' ? 'city' : 'valley');
     this.ambienceT = 0;
     this.ambienceInfo = null;
@@ -420,10 +432,11 @@ export class Game {
 
   // Fahrzeug anlegen (Modell + zuletzt bekannter Zustand aus dem Snapshot)
   addVehicle(id, type, entry) {
-    const model = new VehicleModel(type, id);
+    const damaged = Boolean(this.world?.ruins);
+    const model = new VehicleModel(type, id, { damaged });
     model.root.visible = false;
     this.scene.add(model.root);
-    const v = { id, type, model, entry, hp: entry[6], driver: 0, inView: false, pos: new THREE.Vector3(entry[2], entry[3], entry[4]), h: entry[5], speed: 0, steer: 0, smokeT: 0, dead: false };
+    const v = { id, type, model, entry, hp: entry[6], driver: 0, inView: false, pos: new THREE.Vector3(entry[2], entry[3], entry[4]), h: entry[5], speed: 0, steer: 0, smokeT: 0, dead: false, smolder: damaged && id % 2 === 0 };
     this.vehicles.set(id, v);
     return v;
   }
@@ -1148,10 +1161,11 @@ export class Game {
       m.update(dt, st);
       // Beschädigt: Rauch aus dem Motorraum, stark beschädigt dunkel und dichter
       const frac = v.hp / vehicleStats(v.type).hp;
-      if (frac < 0.45 && d2 < 120 ** 2) {
+      // verwüstete Karte: jedes zweite Fahrzeug qualmt leicht aus dem Motor
+      if ((frac < 0.45 || v.smolder) && d2 < 120 ** 2) {
         v.smokeT -= dt;
         if (v.smokeT <= 0) {
-          v.smokeT = frac < 0.2 ? 0.07 : 0.16;
+          v.smokeT = frac < 0.2 ? 0.07 : frac < 0.45 ? 0.16 : 0.3;
           const fwd = v.type === 'moto' ? 0.2 : 1.5;
           const at = this.tmpV.set(v.pos.x - Math.sin(v.h) * fwd, v.pos.y + (v.type === 'moto' ? 0.8 : 1.1), v.pos.z - Math.cos(v.h) * fwd);
           this.effects.smoke(at, frac < 0.2 ? '#3d3742' : '#77737d', frac < 0.2 ? 1.5 : 1.1, 1.5, 1.8, 0.3);

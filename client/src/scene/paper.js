@@ -240,3 +240,32 @@ export function applyPaperScene(game) {
   game.paperClouds = buildPaperClouds();
   game.scene.add(game.paperSky, game.paperClouds);
 }
+
+// Stimmung je Karte: das verwüstete Tokio liegt unter Rauchdunst (graubrauner Nebel, fahler Himmel,
+// wärmeres, gedämpftes Sonnenlicht). Andere Karten bekommen die Werte aus applyPaperScene zurück.
+const SMOKE_MOOD = { fog: '#d3c6b6', density: 1.05, skyTop: '#c4d0da', skyBottom: '#efdcc4', sun: '#ffd9a8', sunK: 0.88, hemi: '#e9dccb' };
+export function applyMapMood(game, world) {
+  const sky = game.paperSky?.material?.uniforms;
+  if (!game.moodBase) {
+    game.moodBase = {
+      fog: game.scene.fog.color.clone(), density: game.scene.fog.density, sun: game.sun.color.clone(), sunI: game.sun.intensity,
+      hemi: game.hemi.color.clone(), skyTop: sky?.uTop.value.clone(), skyBottom: sky?.uBottom.value.clone(),
+    };
+  }
+  const b = game.moodBase;
+  const smoky = Boolean(world?.ruins);
+  game.scene.fog.color.copy(b.fog);
+  game.scene.fog.density = b.density;
+  game.sun.color.copy(b.sun);
+  game.sun.intensity = b.sunI;
+  game.hemi.color.copy(b.hemi);
+  if (sky) { sky.uTop.value.copy(b.skyTop); sky.uBottom.value.copy(b.skyBottom); }
+  if (!smoky) return;
+  const m = SMOKE_MOOD;
+  game.scene.fog.color.set(m.fog);
+  game.scene.fog.density *= m.density;
+  game.sun.color.set(m.sun);
+  game.sun.intensity *= m.sunK;
+  game.hemi.color.set(m.hemi);
+  if (sky) { sky.uTop.value.set(m.skyTop); sky.uBottom.value.set(m.skyBottom); }
+}

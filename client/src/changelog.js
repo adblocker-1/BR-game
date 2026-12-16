@@ -16,6 +16,16 @@ export const CHANGELOG = [
       { type: 'besser', text: 'Das Startmenü zeigt Karte, Modus und Sicht als kleine Fotos. Das gewählte Foto ist eingeklebt und farbig.' },
       { type: 'besser', text: 'Auf dem Drachen, im freien Fall, am Fallschirm und im Fahrzeug zeigt die Kamera dich von hinten, nach der Landung und beim Aussteigen geht es zurück in die Ich-Sicht.' },
       { type: 'fix', text: 'Beim Zielen ragt die Waffe nicht mehr in Wände oder Gegner hinein, und die Kamera schaut an Wänden nicht mehr hindurch.' },
+    version: '1.17.0',
+    date: '2026-12-16',
+    title: 'Tokio in Trümmern',
+    changes: [
+      { type: 'neu', text: 'Tokio ist verwüstet: Viele Hochhäuser sind eingestürzt und liegen als Schuttberge auf der Straße, andere lehnen schief an ihren Nachbarn. Vielen Türmen fehlen die oberen Stockwerke, abgebrochene Turmstücke liegen quer über den Straßen.' },
+      { type: 'neu', text: 'Der Boden ist an vielen Stellen aufgerissen: lange Spalten und Krater im Asphalt. Man kann hineinlaufen und kommt auch wieder heraus.' },
+      { type: 'neu', text: 'Überall in der Stadt brennt es, aber nicht überall: in Schuttbergen, Autowracks, Bussen, abgestürzten Hubschraubern, auf Dächern und aus Fenstern. Wer im Feuer steht, verliert 12 Lebenspunkte pro Sekunde, das Schild hält nur die Hälfte ab.' },
+      { type: 'neu', text: 'Alle Autos am Straßenrand sind ausgebrannte Wracks, manche liegen auf dem Dach. Die fahrbaren Autos und Motorräder sind verbeult, manche qualmen.' },
+      { type: 'besser', text: 'Rauchschwaden und ein rauchiger Himmel liegen über der Stadt, der Fernsehturm ist abgeknickt. Nahe am Feuer hört man es brausen und knacken.' },
+      { type: 'besser', text: 'Die Minikarte zeigt Trümmer, Erdspalten und Brandstellen. Die KI läuft um Feuer herum und sofort wieder heraus.' },
     ],
   },
   {

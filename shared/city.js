@@ -3,6 +3,7 @@
 // Gebäudehöhen, Farben, Autos und Beute folgen dem Seed. Wird von Server und Client identisch erzeugt.
 import { mulberry32, randRange, randInt, pick } from './rng.js';
 import { WATER_LEVEL } from './constants.js';
+import { initRuins, planFissures, crackHeight, noteTower, ruinTowers, finishRuins, maybeBurnHouse } from './ruins.js';
 
 export const BLOCK = 64; // Abstand der Straßenachsen
 export const STREET_LINES = Array.from({ length: 15 }, (_, i) => (i - 7) * BLOCK); // -448 … 448
@@ -46,7 +47,12 @@ function smoothstep(a, b, x) {
 const FLOOR_START = WATER_LEVEL - 0.05;
 
 // Gelände der Stadt: eben, nur der Fluss liegt tiefer (gleiche Formel im Shader, siehe worldMesh.js)
+// Aufgerissener Boden (Risse, Krater) kommt aus shared/ruins.js dazu; cityRiverHeight ist das Gelände ohne Risse.
 export function cityHeight(world, x, z) {
+  return world.crackGrid ? cityRiverHeight(x, z) + crackHeight(world, x, z) : cityRiverHeight(x, z);
+}
+
+export function cityRiverHeight(x, z) {
   const d = Math.abs(z - riverZ(x));
   if (d >= RIVER.half + RIVER.bank) return 0;
   let v = -RIVER.depth * (1 - smoothstep(RIVER.half, RIVER.half + RIVER.bank, d));
@@ -111,6 +117,10 @@ export function buildCity(placer, rand) {
   const loot = (x, z, kind) => world.lootSpots.push({ x, z, kind });
   world.city = { lines: STREET_LINES, park: PARK, rail: RAIL, tower: TV_TOWER, crossing: CROSSING };
 
+  // Verwüstung: zuerst die Risse im Boden (Autos, Bäume und Brücken weichen ihnen aus)
+  initRuins(world);
+  planFissures(placer, { lines: STREET_LINES, streetWidth, sidewalk: SIDEWALK, riverZ, riverClear: RIVER.half + RIVER.bank + 10, rail: RAIL, park: PARK });
+
   // Hochbahn: Fahrbahn auf Stützen, seitliche Brüstung, zwei abgestellte Züge (Deckung oben)
   {
     const { x, deck, half, top } = RAIL;
@@ -149,7 +159,7 @@ export function buildCity(placer, rand) {
       world.colliders.push({ t: 'b', x: x + s * (deckHalf - 0.15), z, hx: 0.15, hz: rail, h: 1.1, y0: deck + 0.6, type: 'rail' });
       world.colliders.push({ t: 'b', x, z: z + s * (deckHalf - 0.15), hx: rail, hz: 0.15, h: 1.1, y0: deck + 0.6, type: 'rail' });
     }
-    world.decor.push({ type: 'tvtower', x, z, y0: 0, deck, legs, deckHalf });
+    world.decor.push({ type: 'tvtower', x, z, y0: 0, deck, legs, deckHalf, broken: Boolean(world.ruins) });
     for (const [u, v] of [[-3, 0], [3, 1.5]]) addBox(x + u, z + v, 0.65, 0.65, 1.3, { type: 'crate' });
     loot(x, z, 'center');
     world.hotspots.push({ x, z, label: 'Fernsehturm', kind: 'tower' });
@@ -254,8 +264,14 @@ export function buildCity(placer, rand) {
     }
   }
 
+  // Hochhäuser: einige lehnen schief am Nachbarn, andere sind eingestürzt
+  ruinTowers(placer);
+
   // Straßen: parkende Autos, Bäume an den Alleen, Getränkeautomaten
   placeStreetLife(placer, rand);
+
+  // Brandspuren, Autowracks, Feuer
+  finishRuins(placer);
 }
 
 function addTrain(world, x, zc, len, top, color) {
@@ -296,11 +312,13 @@ function placeBlock(placer, rand, x0, x1, z0, z1, downtown) {
       if (Math.min(hx, hz) < 7) h = Math.min(h, 22);
       h = Math.round(h / 3.5) * 3.5 + 1;
       occupy(cx, cz, Math.min(hx, hz));
-      addBox(cx, cz, hx, hz, h, {
+      const extra = {
         type: 'building', style, color: pick(rand, BUILDING_COLORS[style]),
         sign: rand() < (tall ? 0.6 : 0.4) ? pick(rand, SIGN_COLORS) : null,
         signSide: randInt(rand, 0, 3), roofKit: randInt(rand, 0, 3), screen: downtown > 0.75 && rand() < 0.5,
-      });
+      };
+      const c = addBox(cx, cz, hx, hz, h, extra);
+      const rec = noteTower(world, c, world.decor[world.decor.length - 1]);
       // Beute vor dem Eingang (Gehweg) und in der Gasse
       const side = randInt(rand, 0, 3);
       const off = [[hx + 1.6, 0], [-hx - 1.6, 0], [0, hz + 1.6], [0, -hz - 1.6]][side];
@@ -311,7 +329,8 @@ function placeBlock(placer, rand, x0, x1, z0, z1, downtown) {
         const vs = randInt(rand, 0, 3);
         const u = randRange(rand, -0.6, 0.6);
         const [vx, vz, alongX] = [[cx + hx + 0.4, cz + u * hz, false], [cx - hx - 0.4, cz + u * hz, false], [cx + u * hx, cz + hz + 0.4, true], [cx + u * hx, cz - hz - 0.4, true]][vs];
-        addBox(vx, vz, alongX ? 0.5 : 0.4, alongX ? 0.4 : 0.5, 1.9, { type: 'vending', color: pick(rand, ['#e8443a', '#2f7ad6', '#f2f2f2', '#2fae6a']), facing: vs });
+        rec.vend = addBox(vx, vz, alongX ? 0.5 : 0.4, alongX ? 0.4 : 0.5, 1.9, { type: 'vending', color: pick(rand, ['#e8443a', '#2f7ad6', '#f2f2f2', '#2fae6a']), facing: vs });
+        rec.vendDecor = world.decor[world.decor.length - 1];
       }
     }
   }
@@ -331,9 +350,10 @@ function placeOldTown(placer, rand, x0, x1, z0, z1) {
       if (nearRiver(x - hx, x + hx, z - hz, z + hz, RIVER.clear) || nearRail(x - hx, x + hx, 1.5)) continue;
       if (!isFree(x, z, r)) continue;
       occupy(x, z, r);
-      addBox(x, z, hx, hz, randRange(rand, 4.5, 6.5), {
+      const house = addBox(x, z, hx, hz, randRange(rand, 4.5, 6.5), {
         type: 'house', wall: pick(rand, WALL_COLORS), roof: pick(rand, ROOF_COLORS), door: randInt(rand, 0, 3),
       });
+      maybeBurnHouse(world, house, world.decor[world.decor.length - 1]);
       world.lootSpots.push({ x: x + hx + 1.5, z, kind: 'house' });
       if (rand() < 0.5) world.lootSpots.push({ x, z: z - hz - 1.5, kind: 'house' });
       break;
@@ -377,7 +397,8 @@ function placeStreetLife(placer, rand) {
         if (axis === 0 && Math.abs(line - RAIL.x) < 1) continue;
         if (inPark(along[0], along[1], 2)) continue;
         // Parkende Autos am Fahrbahnrand
-        if (rand() < 0.16) {
+        // verwüstet: doppelt so viele (liegengebliebene) Autos
+        if (rand() < (world.ruins ? 0.24 : 0.16)) {
           const s = rand() < 0.5 ? -1 : 1;
           const off = w - 1.4;
           const x = axis === 0 ? line + s * off : t;

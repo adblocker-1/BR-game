@@ -10,7 +10,7 @@ import { toon, canvasTexture } from './toon.js';
 import { WATER_LEVEL } from '../../../shared/constants.js';
 import { CITY_TERRAIN_GLSL } from '../../../shared/city.js';
 import { buildCityGround, addCityDecor, buildCitySkyline, cityGlowMaterials } from './city.js';
-import { buildAmbience } from './ambience.js';
+import { buildAmbience, buildFires } from './ambience.js';
 import { mulberry32 } from '../../../shared/rng.js';
 import { HILL_BASE, HILL_VAR } from '../../../shared/world.js';
 
@@ -306,7 +306,10 @@ export function buildWorldMesh(world, { grass = 60000, reflections = false, terr
   fine.build(group, { castShadow: false, receiveShadow: false });
   // Belebende Details (Vögel, Blüten, Rauch, Enten …) und pulsierende Leuchtschilder in Tokio
   group.add(buildAmbience(world, animated, ambience));
-  if (city) animated.push(...cityGlowMaterials());
+  if (city) {
+    animated.push(...cityGlowMaterials());
+    group.add(buildFires(world, animated, ambience));
+  }
   group.userData.animated = animated;
   group.userData.boundary = boundary;
   return group;
