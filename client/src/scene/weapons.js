@@ -20,6 +20,26 @@ export const BARREL = {
   autoshotgun: [0.035,-0.44,0.04], rifle: [0.04,-0.56,0.02], lmg: [0.045,-0.66,0.024], dmr: [0.04,-0.7,0.02], sniper: [0.04,-0.9,0.022],
   rocket: [0.02,-0.52,0.072],
 };
+// Haltung je Waffe. grip: Mitte des Pistolengriffs auf Höhe der Faust [y, z], halbe Breite a, halbe Tiefe b
+// (für die Fingerlage) und Neigung des Griffs nach hinten (rad). fore: Stelle für die Stützhand
+// [x, y, z], Querschnitt a×b und Achse des umfassten Teils ('z' = Handschutz entlang des Laufs,
+// 'y' = senkrechter Griff; bei Pistole und Revolver umfasst sie die Schusshand).
+// Langwaffen: Arm näher am Körper (pose = Änderung an Schulter x, Schulter z, Ellbogen) und linke Schulter
+// vorgedreht (blade, rad), damit die Stützhand den Handschutz erreicht.
+const LONG = { pose: [-1.2, -0.6, 1.5], blade: -0.6 };
+export const HOLD = {
+  pistol: { grip: [-0.052, 0.024, 0.024, 0.031, 0.24], fore: { at: [-0.05, -0.06, 0.03], a: 0.03, b: 0.036, axis: 'y' } },
+  revolver: { grip: [-0.064, 0.034, 0.024, 0.027, 0.24], fore: { at: [-0.05, -0.07, 0.04], a: 0.03, b: 0.034, axis: 'y' } },
+  smg: { ...LONG, grip: [-0.042, 0.05, 0.024, 0.022, 0.23], fore: { at: [0, 0.03, -0.28], a: 0.038, b: 0.03, axis: 'z' } },
+  shotgun: { ...LONG, grip: [-0.02, 0.215, 0.026, 0.03, 0.9], fore: { at: [0, -0.006, -0.17], a: 0.036, b: 0.038, axis: 'z' } },
+  autoshotgun: { ...LONG, grip: [-0.075, 0.15, 0.025, 0.02, 0.25], fore: { at: [0, 0.035, -0.25], a: 0.036, b: 0.036, axis: 'z' } },
+  rifle: { ...LONG, grip: [-0.075, 0.09, 0.023, 0.02, 0.25], fore: { at: [0, 0.045, -0.26], a: 0.038, b: 0.038, axis: 'z' } },
+  lmg: { ...LONG, grip: [-0.08, 0.12, 0.025, 0.02, 0.25], fore: { at: [0, 0.035, -0.25], a: 0.042, b: 0.042, axis: 'z' } },
+  dmr: { ...LONG, grip: [-0.068, 0.1, 0.029, 0.034, 0.14], fore: { at: [0, 0.008, -0.24], a: 0.031, b: 0.032, axis: 'z' } },
+  sniper: { ...LONG, grip: [-0.08, 0.095, 0.031, 0.032, 0.1], fore: { at: [0, 0.0, -0.24], a: 0.033, b: 0.034, axis: 'z' } },
+  rocket: { ...LONG, grip: [-0.075, 0.0, 0.025, 0.024, -0.04], fore: { at: [0, -0.08, -0.297], a: 0.023, b: 0.022, axis: 'y' } },
+};
+
 // Lackierte Flanke mit Sternmotiv: [Abstand zur Mitte, Höhe, Lage entlang des Laufs, Größe]
 const FLANK = {
   pistol: [0.03,0.041,-0.09,0.6], revolver: [0.026,0.032,0.01,0.45], smg: [0.036,0.04,-0.08,0.75],
@@ -194,9 +214,9 @@ const MODELS = {
     part(g,slab([[0.02,0.03],[-0.06,0.03],[-0.06,0.054,0.004],[0.02,0.054,0.004]],0.06,{x:0.002}),'#26283a');
     barrel(g,'#2f3040',0.035,-0.1,-0.745,0.019,{bore:0.7});
     part(g,tube([[0,-0.1],[0.016,-0.1],[0.016,-0.64],[0.019,-0.646],[0.019,-0.67],[0.012,-0.675],[0,-0.675]],12),'#2f3040',0,-0.008,0);
-    for (const z of [-0.2,-0.62]) part(g,slab([[z+0.01,0.03],[z-0.01,0.03],[z-0.01,-0.004],[z+0.01,-0.004]],0.026),'#2f3040');
-    part(g,tube([[0.024,-0.22],[0.031,-0.23],[0.032,-0.45],[0.026,-0.46]],14).scale(1,1.12,1),wood,0,-0.006,0);
-    for (let i=0;i<7;i++) part(g,tube([[0.033,-0.255-0.026*i],[0.033,-0.263-0.026*i]],14).scale(1,1.12,1),'#6a4129',0,-0.006,0);
+    for (const z of [-0.43,-0.62]) part(g,slab([[z+0.01,0.03],[z-0.01,0.03],[z-0.01,-0.004],[z+0.01,-0.004]],0.026),'#2f3040');
+    part(g,tube([[0.024,-0.14],[0.031,-0.15],[0.032,-0.37],[0.026,-0.38]],14).scale(1,1.12,1),wood,0,-0.006,0);
+    for (let i=0;i<7;i++) part(g,tube([[0.033,-0.175-0.026*i],[0.033,-0.183-0.026*i]],14).scale(1,1.12,1),'#6a4129',0,-0.006,0);
     guard(g,metal,0.03,0.1,-0.03,0.045,0.026);
     part(g,slab([[0.165,0.05],[0.21,0.04,0.02],[0.53,0.055],[0.56,0.06,0.006],[0.565,-0.11,0.006],[0.53,-0.115],[0.27,-0.04,0.05],[0.21,-0.075,0.02],[0.17,-0.068,0.01],[0.165,-0.03]],0.052),wood);
     part(g,slab([[0.56,0.06,0.006],[0.585,0.062,0.008],[0.59,-0.115,0.008],[0.565,-0.112]],0.056),'#22232e');
