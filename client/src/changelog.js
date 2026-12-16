@@ -6,6 +6,17 @@
 
 export const CHANGELOG = [
   {
+    version: '1.22.0',
+    date: '2026-12-16',
+    title: 'Flüssigeres Spiel bei viel Betrieb',
+    changes: [
+      { type: 'fix', text: 'Bei weniger als 30 FPS oder kurzen Hängern gingen Bewegungen verloren, die Figur wurde dann zurückgezogen. Eingaben werden jetzt pro Bild gesammelt gesendet und zur Sicherheit wiederholt.' },
+      { type: 'besser', text: 'Gegner laufen gleichmäßiger: Der Puffer passt sich dem Netz an (kürzer bei gutem Netz, länger bei Schwankungen), und kommt ein Paket zu spät, werden Bewegungen kurz weitergerechnet statt anzuhalten.' },
+      { type: 'neu', text: 'Neue Anzeige „Ping anzeigen“ (Grafik › Bild): Ping, Schwankung der Pakete und aktueller Puffer.' },
+      { type: 'besser', text: 'Kleinere Datenpakete: Ausgeschiedene werden nach kurzer Zeit nicht mehr mitgeschickt (in vollen Tokio-Runden etwa halb so viele Daten).' },
+    ],
+  },
+  {
     version: '1.21.0',
     date: '2026-12-16',
     title: 'Realistische 4K-Texturen',

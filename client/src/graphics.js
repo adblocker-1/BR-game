@@ -69,13 +69,13 @@ export const PRESETS = {
 export const PRESET_ORDER = ['low', 'medium', 'high', 'ultra'];
 
 // Persönliche Vorlieben, die keine Voreinstellung ändert
-export const PERSONAL_DEFAULTS = { fov: 70, fpsLimit: 0, showFps: false, shake: 100, speedlines: true };
+export const PERSONAL_DEFAULTS = { fov: 70, fpsLimit: 0, showFps: false, showNet: false, shake: 100, speedlines: true };
 
 // Welche Werte die Welt neu aufbauen (Gras, Gelände, Spiegelung, belebte Details, Rauch)
 export const WORLD_KEYS = ['grass', 'terrain', 'textures', 'reflections', 'particles', 'ambience'];
 
 const RANGES = { resolution: [50, 100], viewRange: [40, 100], fov: [60, 100], shake: [0, 100] };
-const BOOLS = ['contactShadows', 'reflections', 'bloom', 'showFps', 'speedlines'];
+const BOOLS = ['contactShadows', 'reflections', 'bloom', 'showFps', 'showNet', 'speedlines'];
 const CHOICES = { antialias: 'antialias', shadows: 'shadows', grass: 'grass', terrain: 'terrain', textures: 'textures', figures: 'figures', particles: 'amount', ambience: 'amount', fpsLimit: 'fpsLimit' };
 
 export function defaultSettings(preset = 'high') {

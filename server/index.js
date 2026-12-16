@@ -7,7 +7,7 @@ import { Server } from 'socket.io';
 import { config } from './config.js';
 import { openDatabase } from './db.js';
 import { RoomManager } from './game/RoomManager.js';
-import { sanitizeInput, sanitizeName } from './game/validation.js';
+import { sanitizeInput, sanitizeInputBatch, sanitizeName } from './game/validation.js';
 import { resolveClientIp, originAllowed, securityHeaders, createRateLimiter } from './security.js';
 import { GAME_NAME, PROTOCOL_VERSION } from '../shared/constants.js';
 
@@ -149,6 +149,20 @@ io.on('connection', (socket) => {
     } catch (err) {
       log.error(`[Socket] input-Fehler: ${err.message}`);
     }
+  });
+
+  // Ab Protokoll 13: alle Eingaben eines Bilds gesammelt (siehe client/src/net.js)
+  socket.on('inputs', (payload) => {
+    try {
+      for (const input of sanitizeInputBatch(payload)) manager.input(socket, input);
+    } catch (err) {
+      log.error(`[Socket] inputs-Fehler: ${err.message}`);
+    }
+  });
+
+  // Ping-Messung des Clients: sofort bestätigen
+  socket.on('netPing', (ack) => {
+    if (typeof ack === 'function') ack();
   });
 
   socket.on('startNow', (ack) => {

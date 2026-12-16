@@ -157,12 +157,12 @@ export class Hud {
       : `${teams} ${teams === 1 ? 'Team' : 'Teams'} · ${alive} von ${total} übrig · ${kills} K. o.`);
   }
 
-  // FPS-Anzeige oben links (null = aus)
-  setFps(fps) {
+  // Leistungsanzeige oben (FPS, Ping, Schwankung); null = aus
+  setPerf(text) {
     const el = $('fps');
     if (!el) return;
-    el.hidden = fps == null;
-    if (fps != null) el.textContent = `${fps} FPS`;
+    el.hidden = text == null;
+    if (text != null) el.textContent = text;
   }
 
   setSpeedLines(on) {
