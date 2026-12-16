@@ -996,12 +996,14 @@ export class Room {
     p.x += -d.dz * side;
     p.z += d.dx * side;
     p.y = d.y - 3;
-    // Ein Teil des Flugtempos bleibt erhalten, dann bremst der Gleitschirm auf Gleittempo
+    // Ein Teil des Flugtempos bleibt erhalten; erst freier Fall, der Schirm öffnet später (stepPlayer)
     p.vx = d.dx * d.speed * 0.45;
     p.vz = d.dz * d.speed * 0.45;
     p.vy = 0;
     p.riding = false;
     p.gliding = true;
+    p.chute = false;
+    p.jumpHeld = true; // die Absprungtaste öffnet den Schirm nicht gleich mit
     p.onGround = false;
     p.brain?.onDismount();
     this.fx.push({ k: 'j', s: p.id });
@@ -1600,6 +1602,7 @@ export class Room {
       if (p.vehicle) flags |= FLAG.DRIVE;
       if (p.downed) flags |= FLAG.DOWN;
       if (p.reviving) flags |= FLAG.REVIVE;
+      if (p.gliding && p.chute === false && !p.riding) flags |= FLAG.FREEFALL;
       const slot = p.slots[p.active];
       entries.set(p.id, [p.id, r2(p.x), r2(p.y), r2(p.z), r3(p.yaw), r3(p.pitch), Math.max(0, Math.ceil(p.hp)), Math.ceil(p.armor), flags, weaponIndex(slot ? slot.w : 'blade'), p.kills, slot ? slot.r : 0]);
       // Für alle Spieler: nur Status und Eliminierungen (für Übersicht und Killfeed), keine Position
@@ -1637,7 +1640,7 @@ export class Room {
         s: viewer.lastSeq,
         x: r3(viewer.x), y: r3(viewer.y), z: r3(viewer.z), vx: r3(viewer.vx), vz: r3(viewer.vz), vy: r3(viewer.vy),
         g: viewer.onGround ? 1 : 0,
-        gl: viewer.gliding ? 1 : 0,
+        gl: viewer.gliding ? (viewer.chute === false ? 2 : 1) : 0, // 2 = freier Fall (Schirm noch zu)
         // Für den Abgleich der Vorhersage: [Ducktaste gehalten, geduckt, rutscht, Slidezeit, Abklingzeit, klettert, Sprungtaste gehalten, Luftsprünge]
         // Index 8: niedergeschlagen (kriecht)
         mv: [viewer.crouchHeld ? 1 : 0, viewer.crouching ? 1 : 0, viewer.sliding ? 1 : 0, r3(viewer.slideT || 0), r3(viewer.slideCd || 0), viewer.climbing ? 1 : 0, viewer.jumpHeld ? 1 : 0, viewer.airJumps || 0, viewer.downed ? 1 : 0],

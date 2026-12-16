@@ -219,9 +219,9 @@ export class TouchControls {
 
   // Spielzustand für die passenden Tasten: Drache, Gleitflug, Boden, Aufnehmen möglich
   // useLabel: Beschriftung der Aufnehmen-Taste („Nehmen“ oder „Helfen“ zum Wiederbeleben); downed: niedergeschlagen (nur kriechen)
-  setContext({ riding, gliding, canUse, alive, canScope = false, scoped = false, driving = false, canDrive = false, useLabel = 'Nehmen', downed = false }) {
+  setContext({ riding, gliding, freefall = false, canUse, alive, canScope = false, scoped = false, driving = false, canDrive = false, useLabel = 'Nehmen', downed = false }) {
     const c = this.context;
-    if (c.riding === riding && c.gliding === gliding && c.canUse === canUse && c.alive === alive && c.canScope === canScope && c.scoped === scoped
+    if (c.riding === riding && c.gliding === gliding && c.freefall === freefall && c.canUse === canUse && c.alive === alive && c.canScope === canScope && c.scoped === scoped
       && c.driving === driving && c.canDrive === canDrive && c.useLabel === useLabel && c.downed === downed) return;
     c.useLabel = useLabel;
     c.downed = downed;
@@ -235,6 +235,7 @@ export class TouchControls {
     c.canDrive = canDrive;
     c.riding = riding;
     c.gliding = gliding;
+    c.freefall = freefall;
     c.canUse = canUse;
     c.alive = alive;
     c.canScope = canScope;
@@ -244,6 +245,7 @@ export class TouchControls {
     this.aimBtn?.classList.toggle('on', scoped);
     cl.toggle('riding', riding);
     cl.toggle('gliding', gliding && !riding);
+    cl.toggle('freefall', freefall && gliding && !riding); // freier Fall: Sprungtaste öffnet den Fallschirm
     cl.toggle('can-use', !!canUse);
     cl.toggle('dead', !alive);
     cl.toggle('driving', driving && alive);
