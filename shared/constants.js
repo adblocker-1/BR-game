@@ -2,7 +2,7 @@
 // Änderungen hier wirken auf Simulation (Server) und Vorhersage (Client) gleichermaßen.
 
 export const GAME_NAME = 'Kumo Royale';
-export const PROTOCOL_VERSION = 11; // 11: Panzerfaust (Raketen-Effekte rl/rx, Waffenindex 10)
+export const PROTOCOL_VERSION = 12; // 12: Freier Fall vor dem Fallschirm (gl = 2, FLAG.FREEFALL)
 
 // Simulation
 export const TICK_RATE = 30; // Server-Simulationsschritte pro Sekunde
@@ -42,7 +42,15 @@ export const FALL_DAMAGE_PER_M = 4.5; // LP je Meter über der sicheren Höhe (�
 // Klettern: gegen eine Gebäudewand oder einen Turm laufen (vorwärts gedrückt halten)
 export const CLIMB_SPEED = 3.4;
 export const GRAVITY = 22;
-export const GLIDE_FALL_SPEED = 7;
+// Absprung vom Drachen: erst freier Fall (schnell nach unten, wenig Strecke), dann der Fallschirm
+// (weit, aber langsam). Der Schirm öffnet per Sprungtaste oder von selbst CHUTE_AUTO_HEIGHT über dem Boden.
+// Werte sind Startannahmen ohne Playtest.
+export const FREEFALL_SPEED = 22; // m/s nach unten (Endgeschwindigkeit im freien Fall)
+export const FREEFALL_DIVE_SPEED = 32; // m/s mit Sprint (Kopf voraus)
+export const FREEFALL_MOVE_SPEED = 9; // m/s seitlich lenken im freien Fall
+export const CHUTE_AUTO_HEIGHT = 20; // m über dem Boden öffnet der Schirm automatisch
+export const CHUTE_BRAKE = 30; // m/s² Abbremsen beim Öffnen (von 22 auf 5,5 m/s in gut einer halben Sekunde)
+export const GLIDE_FALL_SPEED = 5.5; // m/s Sinken am offenen Schirm
 export const GLIDE_SPEED = 14;
 export const PICKUP_RANGE = 2.6;
 export const HEADSHOT_HEIGHT = 1.45; // Treffer oberhalb dieser Höhe (über den Füßen) zählen als Kopftreffer
@@ -99,6 +107,7 @@ export const FLAG = Object.freeze({
   DRIVE: 512, // sitzt in einem Fahrzeug
   DOWN: 1024, // niedergeschlagen (nur Duo/Squad): kriecht, kann nicht kämpfen
   REVIVE: 2048, // belebt gerade jemanden aus dem eigenen Team wieder
+  FREEFALL: 4096, // nach dem Absprung im freien Fall (Schirm noch zu, zusammen mit GLIDING)
 });
 
 // Teams: Solo (1), Duo (2), Squad (4). Teammitglieder können sich nicht verletzen.

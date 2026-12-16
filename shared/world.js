@@ -9,6 +9,7 @@ import { mulberry32, randRange, randInt, pick } from './rng.js';
 import {
   ARENA_HALF, PLAYER_RADIUS, PLAYER_HEIGHT, STEP_HEIGHT, KEY, WATER_LEVEL,
   WALK_SPEED, SPRINT_SPEED, AIR_ACCELERATION, JUMP_SPEED, CLIMB_SPEED, GRAVITY, GLIDE_FALL_SPEED, GLIDE_SPEED,
+  FREEFALL_SPEED, FREEFALL_DIVE_SPEED, FREEFALL_MOVE_SPEED, CHUTE_AUTO_HEIGHT, CHUTE_BRAKE,
   EYE_HEIGHT, SHOULDER_OFFSET, CROUCH_HEIGHT, CROUCH_EYE_HEIGHT, CROUCH_SPEED, SLIDE_MIN_SPEED,
   SLIDE_BOOST_SPEED, SLIDE_FRICTION, SLIDE_SLOPE_GRAVITY, SLIDE_END_SPEED, SLIDE_MAX_TIME, SLIDE_COOLDOWN, SLIDE_STEER,
   AIR_JUMPS, AIR_JUMP_SPEED, FALL_SAFE_HEIGHT, FALL_DAMAGE_PER_M, DOWN_SPEED, DOWN_HEIGHT, DOWN_EYE_HEIGHT,
@@ -717,6 +718,10 @@ export function groundHeight(world, x, z, y) {
  * die Richtung lässt sich dabei neu wählen. Boden und Klettern geben den Sprung zurück.
  * Fallschaden: s.fallTop merkt sich den höchsten Punkt in der Luft; bei der Landung steht die Fallhöhe
  * in s.fallDrop (nur in diesem Schritt > 0). Den Schaden rechnet der Server aus (fallDamage).
+ *
+ * Absprung (s.gliding): mit s.chute === false fällt man frei (schnell, wenig seitliche Strecke, Sprint =
+ * Kopf voraus). Ein neuer Druck auf die Sprungtaste oder CHUTE_AUTO_HEIGHT über dem Boden öffnet den
+ * Fallschirm (s.chute = true): sanft abbremsen, dann weit und langsam gleiten. Gelandet wird immer sicher.
  */
 export function stepPlayer(world, s, keys, yaw, dt) {
   // Niedergeschlagen: nur kriechen (kein Springen, Sprinten, Klettern oder Slide)
@@ -739,6 +744,11 @@ export function stepPlayer(world, s, keys, yaw, dt) {
   s.jumpHeld = jumpKey;
   s.fallDrop = 0;
 
+  // Freier Fall: Schirm öffnen (Sprungtaste neu gedrückt oder zu nah am Boden)
+  if (s.gliding && s.chute === false
+    && (jumpEdge || s.y - groundHeight(world, s.x, s.z, s.y) <= CHUTE_AUTO_HEIGHT)) s.chute = true;
+  const freefall = s.gliding && s.chute === false;
+
   // Ducken und Slide-Beginn (nur am Boden; ein neuer Slide braucht einen neuen Tastendruck)
   const crouchKey = (keys & KEY.CROUCH) !== 0 && !s.gliding;
   const crouchEdge = crouchKey && !s.crouchHeld;
@@ -760,7 +770,7 @@ export function stepPlayer(world, s, keys, yaw, dt) {
   // Figuren-Attribute (shared/characters.js): fehlen sie, gelten die Standardwerte
   const st = s.stats;
   const run = st ? st.speed : 1;
-  const speed = s.gliding ? GLIDE_SPEED * (st ? st.glide : 1) : s.downed ? DOWN_SPEED : (s.crouching ? CROUCH_SPEED : sprint ? SPRINT_SPEED : WALK_SPEED) * run;
+  const speed = s.gliding ? (freefall ? FREEFALL_MOVE_SPEED : GLIDE_SPEED) * (st ? st.glide : 1) : s.downed ? DOWN_SPEED : (s.crouching ? CROUCH_SPEED : sprint ? SPRINT_SPEED : WALK_SPEED) * run;
   const climbSpeed = CLIMB_SPEED * (st ? st.climb : 1);
   if (len > 0) {
     mx = (mx / len) * speed;
@@ -780,7 +790,7 @@ export function stepPlayer(world, s, keys, yaw, dt) {
     const ux = s.vx ?? 0, uz = s.vz ?? 0;
     const dx = mx - ux, dz = mz - uz;
     const braking = !len || ux * mx + uz * mz < 0;
-    const acceleration = s.gliding ? 24 : s.onGround ? (braking ? 74 : 52) : (len ? AIR_ACCELERATION : 1.8);
+    const acceleration = freefall ? 14 : s.gliding ? 24 : s.onGround ? (braking ? 74 : 52) : (len ? AIR_ACCELERATION : 1.8);
     const fraction = Math.min(1, acceleration * dt / Math.max(1e-8, Math.hypot(dx, dz)));
     s.vx = (ux + dx * fraction) * drag;
     s.vz = (uz + dz * fraction) * drag;
@@ -790,10 +800,15 @@ export function stepPlayer(world, s, keys, yaw, dt) {
   s.z += s.vz * dt;
   const freeX = s.x, freeZ = s.z;
 
-  if (s.gliding) {
+  if (freefall) {
+    // Freier Fall: beschleunigen bis zur Endgeschwindigkeit, mit Sprint Kopf voraus noch schneller
+    const maxFall = (keys & KEY.SPRINT) ? FREEFALL_DIVE_SPEED : FREEFALL_SPEED;
+    s.vy = s.vy < -maxFall ? Math.min(-maxFall, s.vy + GRAVITY * dt) : Math.max(s.vy - GRAVITY * dt, -maxFall);
+  } else if (s.gliding) {
     // Shift beim Gleiten: schneller sinken (Sturzflug)
     const maxFall = (keys & KEY.SPRINT) ? GLIDE_FALL_SPEED * 2.6 : GLIDE_FALL_SPEED;
-    s.vy = Math.max(s.vy - GRAVITY * 0.5 * dt, -maxFall);
+    // Gerade geöffnet: der Schirm bremst den freien Fall gleichmäßig ab (kein Ruck)
+    s.vy = s.vy < -maxFall ? Math.min(-maxFall, s.vy + CHUTE_BRAKE * dt) : Math.max(s.vy - GRAVITY * 0.5 * dt, -maxFall);
   } else if (s.climbing) {
     // Klettern: gleichmäßig nach oben, solange vorwärts gedrückt wird; Springen stößt sich ab
     if (keys & KEY.JUMP) {
@@ -890,6 +905,7 @@ export function stepPlayer(world, s, keys, yaw, dt) {
     s.airJumps = 0;
     s.onGround = true;
     s.gliding = false;
+    s.chute = undefined;
   } else if (s.onGround && s.vy <= 0 && s.y - g < 0.45) {
     s.y = g;
     s.vy = 0;

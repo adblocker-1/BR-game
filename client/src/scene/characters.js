@@ -10,6 +10,9 @@ import { mesh, addOutline, toon, getSoftGradientMap, canvasTexture, lighten, dar
 import { createWeaponMesh, HOLD } from './weapons.js';
 import { getCharacter } from '../../../shared/characters.js';
 import { WEAPON_IDS } from '../../../shared/weapons.js';
+import { FREEFALL_SPEED } from '../../../shared/constants.js';
+
+const CHUTE_OPEN_TIME = 0.7; // Sekunden, bis der Fallschirm ganz offen ist
 
 const HEAD_R = 0.128;
 const RIM = 0.28;
@@ -1214,7 +1217,11 @@ export class CharacterModel {
       this.leftWrist.quaternion.identity();
       this.armFk = null;
     }
-    this.glider.visible = !!s.gliding && s.alive;
+    // Absprung: erst freier Fall (Schirm zu), dann klappt der Fallschirm aus dem Rucksack auf
+    const freefall = !!s.gliding && !!s.freefall && s.alive;
+    this.freeK = THREE.MathUtils.damp(this.freeK ?? 0, freefall ? 1 : 0, 5, dt);
+    this.chuteT = s.gliding && !freefall ? Math.min(1, (this.chuteT ?? 1) + dt / CHUTE_OPEN_TIME) : 0;
+    this.glider.visible = !!s.gliding && !freefall && s.alive;
     this.idleT += dt;
     this.blinkT -= dt;
     if (this.blinkT <= 0) this.blinkT = 2.3 + Math.random()*3.8;
@@ -1329,9 +1336,14 @@ export class CharacterModel {
     this.drive = THREE.MathUtils.damp(this.drive, drive, 7, dt);
     const impulse = grounded ? drive - this.drive : 0;
     if (s.gliding) {
+      // Öffnen: der Schirm schießt nach oben, entfaltet sich in die Breite und federt nach
+      const k = this.chuteT;
+      const out = 1 - (1 - k) ** 3;
+      const spread = k >= 1 ? 1 : 1 + 2.4 * (k - 1) ** 3 + 1.4 * (k - 1) ** 2; // leicht über 1 (Nachfedern)
       this.glider.rotation.z = 0.33 * this.turn - mr * 0.22 + 0.04 * Math.sin(this.idleT * 2);
-      this.glider.rotation.x = -0.07 * mf + 0.045 * Math.cos(this.idleT * 2.4);
-      this.glider.scale.y = 1 + 0.035 * Math.sin(this.idleT * 3);
+      this.glider.rotation.x = -0.07 * mf + 0.045 * Math.cos(this.idleT * 2.4) + 0.5 * (1 - out);
+      this.glider.position.y = 0.9 + 0.8 * out;
+      this.glider.scale.set(0.12 + 0.88 * spread, (0.3 + 0.7 * out) * (1 + 0.035 * Math.sin(this.idleT * 3)), 0.5 + 0.5 * out);
     }
 
     // Landung erkennen (federt in den Knien ab)
@@ -1369,6 +1381,15 @@ export class CharacterModel {
       hipRx = 0.75 - c * 0.45;
       kneeL = -1.25 - Math.max(0, c) * 0.5;
       kneeR = -1.25 - Math.max(0, -c) * 0.5;
+    } else if (freefall) {
+      // Freier Fall, Bauch nach unten: Beine leicht gespreizt, Unterschenkel angewinkelt, flattern im Fahrtwind
+      const flutter = Math.sin(this.idleT * 9) * 0.04;
+      hipLx = -0.25 + flutter;
+      hipRx = -0.25 - flutter;
+      hipLz = -0.22;
+      hipRz = 0.22;
+      kneeL = -1.0;
+      kneeR = -1.0;
     } else if (s.gliding) {
       const swayG = Math.sin(this.idleT * 1.4) * 0.07;
       hipLx = -0.22 + swayG;
@@ -1488,7 +1509,12 @@ export class CharacterModel {
       + (flinch > 0 ? Math.sin(this.hitT * 70) * 0.012 : 0);
     const roll = grounded ? this.turn * amp * 0.19 - mr * 0.14 * amp + sn * 0.03 * amp : s.gliding ? this.glider.rotation.z * 0.45 : 0;
     this.body.rotation.z = lerp(this.body.rotation.z, roll, dt * 8);
-    this.body.rotation.x = lerp(this.body.rotation.x, s.gliding ? -0.16 - Math.min(0.2, speed * 0.015) : 0, dt * 5);
+    // Freier Fall: Bauch zum Boden, im Sturzflug (Sprint) mehr Kopf voraus; der Körper dreht um die Hüfte
+    const dive = clamp01((-vy - FREEFALL_SPEED - 1) / 8);
+    const glidePitch = s.gliding ? -0.16 - Math.min(0.2, speed * 0.015) : 0;
+    this.body.rotation.x = lerp(this.body.rotation.x, lerp(glidePitch, -1.3 - 0.45 * dive + 0.12 * mf, this.freeK), dt * 5);
+    this.body.position.y += 0.95 * this.freeK;
+    this.body.position.z = 0.8 * this.freeK; // Körpermitte über dem Standpunkt
 
     if (grounded && s.heightAt && !riding && this.slideK < 0.5) followSlope(this,s.heightAt,cs,amp,land);
 
@@ -1576,6 +1602,13 @@ export class CharacterModel {
       shR = { x: Math.PI - 0.55 - c * 0.45, z: 0.22 };
       elL = 0.55 - c * 0.4;
       elR = 0.55 + c * 0.4;
+    } else if (freefall) {
+      // Freier Fall: Arme seitlich ausgebreitet, Ellbogen gebeugt (Hände auf Kopfhöhe), lenken neigt
+      const steer = mr * 0.25;
+      shL = { x: 0.75 + steer, z: -1.45 };
+      shR = { x: 0.75 - steer, z: 1.45 };
+      elL = 1.1;
+      elR = 1.1;
     } else if (s.gliding) {
       shL = { x: Math.PI - 0.15, z: -0.35 };
       shR = { x: Math.PI - 0.15, z: 0.35 };

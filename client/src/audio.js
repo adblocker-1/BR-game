@@ -630,6 +630,16 @@ export class Sfx {
     this.layerNoise(out, t, { dur: 0.6, f: 600, f2: 1800, q: 1.2, gain: 0.12, attack: 0.15 });
   }
 
+  // Fallschirm öffnet: Stoff knallt auf (kurzer, tiefer Schlag), danach flattert er kurz im Wind
+  chuteOpen() {
+    const v = this.voice(1, 0.9, 0.1);
+    if (!v) return;
+    const { out, t } = v;
+    this.layerNoise(out, t, { dur: 0.22, type: 'bandpass', f: 420, f2: 140, q: 1.1, gain: 0.55, attack: 0.008 });
+    this.layerTone(out, t, { f: 92, f2: 55, dur: 0.2, gain: 0.35, type: 'sine', attack: 0.005 });
+    this.layerNoise(out, t + 0.12, { dur: 0.7, f: 900, f2: 380, q: 2.2, gain: 0.12, attack: 0.08 });
+  }
+
   // Drachenruf zu Beginn des Flugs: tiefes, rauhes Grollen mit Vibrato
   roar(spot = 1) {
     const v = this.voice(spot, 1.6, 0.5);
