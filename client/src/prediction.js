@@ -75,7 +75,7 @@ export class Predictor {
   // Rückgabe: true, wenn das der erste Zustand war.
   reconcile(me, replay = true) {
     if (!this.state) {
-      this.state = { x: me.x, y: me.y, z: me.z, vx: me.vx, vz: me.vz, vy: me.vy, onGround: !!me.g, gliding: !!me.gl, stats: this.stats, drive: null };
+      this.state = { x: me.x, y: me.y, z: me.z, vx: me.vx, vz: me.vz, vy: me.vy, onGround: !!me.g, gliding: !!me.gl, chute: me.gl === 2 ? false : undefined, stats: this.stats, drive: null };
       applyStance(this.state, me);
       applyDrive(this.state, me);
       this.pending = this.pending.filter((p) => p.s > me.s);
@@ -96,6 +96,7 @@ export class Predictor {
     L.vy = me.vy;
     L.onGround = !!me.g;
     L.gliding = !!me.gl;
+    L.chute = me.gl === 2 ? false : undefined; // 2 = freier Fall, der Schirm ist noch zu
     applyStance(L, me);
     applyDrive(L, me);
     this.pending = this.pending.filter((p) => p.s > me.s);

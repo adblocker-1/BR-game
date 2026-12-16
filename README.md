@@ -48,13 +48,13 @@ Interpolation anderer Spieler               • Matchmaking/Lobbys (RoomManager)
 - **Licht und Wasser.** Auf „Hoch“ berechnet das Spiel Kontaktschatten aus dem Tiefenbild. In Ufernähe rendert eine zweite Kamera die Spiegelung mit 512 × 288 Pixeln. Das erhöht die GPU-Last. In der Ferne, im Gleitflug und auf „Mittel“ oder „Niedrig“ wird eine Himmelsreflexion berechnet. Auf „Niedrig“ entfallen zusätzlich Wildblumen, Grashalme, Schilf, dynamische Schlagschatten und Bloom.
 - **Bewegung.** Die Figuren beschleunigen und bremsen, behalten beim Sprung Schwung und können in der Luft begrenzt lenken. Die Knie federn je nach Fallgeschwindigkeit ab. Auf dem Gelände passen sich die Füße der Hangneigung an. Im seichten Wasser hinterlassen Schritte Wellenringe.
 - **Animationen (prozedural, ohne Animationsdateien):** Schrittfrequenz nach Strecke, bewegliche Fußgelenke, seitliche Gewichtsverlagerung, richtungsabhängiger Lauf (vorwärts, rückwärts, seitwärts) mit Kurvenneigung und Abbremsbewegung, Sprint, Sprung, Fall und abfedernde Landung, Gleitflug mit schwenkendem Drachenflügel und weichem Kameraübergang bei der Landung, Anschlag mit Rückstoß, getragene Waffe im Sprint, Nahkampfschwung in wechselnder Richtung, Waffenwechsel, Trefferreaktion, Umfallen beim Ausscheiden; dazu mitschwingende Haare/Schals, Kameraerschütterung, weiteres Sichtfeld bei Tempo, Staub bei Landung und Sprint, Funkeln beim Aufsammeln
-- **Handy und Tablet:** Auf Touch-Geräten erscheint automatisch eine Touch-Steuerung. Links ist ein Joystick (ganz nach vorn geschoben = sprinten), rechts dreht ein Wischen die Kamera. Dazu gibt es Tasten für Feuern (halten und ziehen = gleichzeitig zielen), Springen bzw. Abspringen, Ducken/Slide bzw. Sinken im Gleitflug und Aufnehmen. Die Waffenfelder lassen sich antippen. Gespielt wird im Querformat; im Hochformat erscheint ein Drehhinweis. Touch-Geräte starten auf Grafikstufe „Niedrig“. Über „Zum Startbildschirm hinzufügen“ läuft das Spiel als Vollbild-App. In den Einstellungen lässt sich die Steuerung auch fest auf Touch oder Maus & Tastatur stellen.
+- **Handy und Tablet:** Auf Touch-Geräten erscheint automatisch eine Touch-Steuerung. Links ist ein Joystick (ganz nach vorn geschoben = sprinten), rechts dreht ein Wischen die Kamera. Dazu gibt es Tasten für Feuern (halten und ziehen = gleichzeitig zielen), Springen bzw. Abspringen bzw. Fallschirm öffnen („Schirm“), Ducken/Slide bzw. Sinken im Gleitflug und Aufnehmen. Die Waffenfelder lassen sich antippen. Gespielt wird im Querformat; im Hochformat erscheint ein Drehhinweis. Touch-Geräte starten auf Grafikstufe „Niedrig“. Über „Zum Startbildschirm hinzufügen“ läuft das Spiel als Vollbild-App. In den Einstellungen lässt sich die Steuerung auch fest auf Touch oder Maus & Tastatur stellen.
 - **Charakterstudio.** Wähle eine von sechs Figuren und ziehe mit gedrückter Maustaste nach links oder rechts. Alternativ dreht „Drehen“ die Figur um 90 Grad. Bei fokussierter 3D-Ansicht drehen die Pfeiltasten in kleineren Schritten. „Porträt“, „Ganzkörper“ und „Standard“ wechseln die Perspektive. Auf „Hoch“ bleibt die Figur scharf, während die Landschaft dahinter weichgezeichnet wird.
 - **Animation.** Beim Laufen und bei Treffern reagieren Augenbrauen, Wangen und Kiefer auf die Bewegung. Schals und Umhänge folgen dem Luftstrom und schwingen nach Richtungswechseln aus.
 - **Startmenü.** Ein leerer Name ergibt automatisch einen Namen wie `Spieler1234`. Für private Mehrspielerpartien zuerst den Raumcode eintragen. Unter „Einstellungen“ findest du die Mausgeschwindigkeit, die Grafikstufe und die Steuerung. Die Rangliste öffnet sich über das Pokalsymbol.
 - Lobby mit Spielerliste, Countdown und Hinweis, wenn keine anderen Menschen verbunden sind (auch im HUD während der Partie)
 - **Orientierung:** Der gelbe Pfeil dreht sich relativ zur Kamera. Er zeigt zum nächsten weißen Ring und gibt die Entfernung bis zum Rand in Metern an. Außerhalb des aktuellen Rings hat der Rückweg in die sichere Zone Vorrang. Nach dem Schließen des letzten Rings gibt es keinen sicheren Ort mehr.
-- **Drachenflug und Absprung:** Alle starten auf dem Rücken eines Wolkendrachen, der auf einer zufälligen Route in 92 m Höhe über die Karte fliegt (gestrichelte Linie auf der Minikarte). Sobald er das Spielfeld erreicht (nach gut 3 Sekunden), lässt sich mit der Leertaste abspringen; wer bis 25 m vor dem gegenüberliegenden Kartenrand sitzen bleibt, wird automatisch abgeworfen. Das HUD zeigt den Countdown. Danach gleitet man (WASD steuern, Shift = schneller sinken). Gleitende sind geschützt.
+- **Drachenflug und Absprung:** Alle starten auf dem Rücken eines Wolkendrachen, der auf einer zufälligen Route in 92 m Höhe über die Karte fliegt (gestrichelte Linie auf der Minikarte). Sobald er das Spielfeld erreicht (nach gut 3 Sekunden), lässt sich mit der Leertaste abspringen; wer bis 25 m vor dem gegenüberliegenden Kartenrand sitzen bleibt, wird automatisch abgeworfen. Das HUD zeigt den Countdown. Danach fällt man erst frei (WASD lenken, Shift = Sturzflug): schnell unten, aber wenig Strecke. Die Leertaste öffnet den Fallschirm, spätestens 20 m über dem Boden (oder einem Dach) geht er von selbst auf. Am offenen Schirm gleitet man weit und sinkt langsam (Shift = schneller sinken). Gelandet wird immer ohne Fallschaden. Wer in der Luft ist, ist geschützt.
 - **Klettern:** Gegen die Wand eines Hauses, einer Mauer, einer Kiste oder an ein Turmbein laufen (W halten) – die Figur klettert hoch und steigt oben auf das Dach oder die Plattform. Springen stößt sich von der Wand ab. Innenwände, Möbel und Bäume sind nicht kletterbar.
 - **Hotspots, Hügel und Deckung:** Acht benannte Hotspots mit besserer Beute liegen auf der Karte (auf der Minikarte als Stern): Burgruinen auf einem Hügel, Märkte mit Ständen, Steinbrüche mit Felsen und Lager mit Zelten und Heuballen. Dazu kommen 16 Hügel, rund 70 Deckungsnester aus Mauerecken, Kisten und Heu sowie mehr Kisten und Mauern im Gelände.
 - **Papier-Look (Einstellungen → Design):** Die Welt wirkt wie eine Papierbühne: helle Farben, Pappwolken an Fäden, eine Papiersonne. Die Figuren sind flache Papierfiguren mit weißem Schnittrand, die sich zur Kamera drehen. Das Anime-Design bleibt wählbar.
@@ -506,10 +506,10 @@ Im Browser:
 
 | Taste | Aktion |
 |---|---|
-| `W` `A` `S` `D` | Bewegen (beim Absprung: gleiten) |
+| `W` `A` `S` `D` | Bewegen (beim Absprung: lenken bzw. gleiten) |
 | Maus | Kamera/Zielen (nach Klick ins Bild, Pointer Lock) |
-| `Shift` | Sprinten (beim Absprung: schneller sinken) |
-| `Leertaste` | Springen (Kisten und Mauern sind überspringbar); auf dem Drachen: abspringen |
+| `Shift` | Sprinten (beim Absprung: Sturzflug bzw. schneller sinken) |
+| `Leertaste` | Springen (Kisten und Mauern sind überspringbar); auf dem Drachen: abspringen; im freien Fall: Fallschirm öffnen |
 | `C` | Ducken (gedrückt halten); im Sprint: Slide |
 | Linksklick | Angreifen/Schießen (gedrückt halten = Dauerfeuer im Takt der Waffe) |
 | `1` `2` `3` / Mausrad | Waffe wählen (1 = Energieklinge) |
@@ -523,10 +523,10 @@ Im Browser:
 
 | Geste/Taste | Aktion |
 |---|---|
-| Linker Daumen (Joystick) | Laufen; ganz nach vorn = sprinten; im Gleitflug lenken |
+| Linker Daumen (Joystick) | Laufen; ganz nach vorn = sprinten; im freien Fall lenken (ganz nach vorn = Sturzflug), am Schirm gleiten |
 | Rechter Daumen wischen | Kamera/Zielen |
 | Feuertaste (rechts groß, links klein) | Angreifen/Schießen; auf der rechten Taste ziehen = gleichzeitig zielen |
-| ⤒ Springen | Springen; auf dem Drachen: Abspringen |
+| ⤒ Springen | Springen; auf dem Drachen: Abspringen; im freien Fall: „Schirm“ öffnet den Fallschirm |
 | ⤓ Ducken | Ducken (halten); im Sprint: Slide; im Gleitflug: Sinken |
 | Nehmen | Waffe aufnehmen/tauschen (erscheint neben einer Waffe) |
 | Einsteigen / Aussteigen | Erscheint neben einem Fahrzeug; am Steuer: Joystick hoch = Gas, runter = Bremse, seitlich = lenken, ⤒ = Bremse |

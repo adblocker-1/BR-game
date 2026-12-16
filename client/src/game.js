@@ -1,7 +1,7 @@
 // Spielansicht: Three.js-Szene, Client-Vorhersage mit Server-Abgleich, Interpolation, Kamera, Effekte.
 import * as THREE from 'three';
 import { createWorld, groundHeight, reachableLoot, aimPivot, aimDirection, raycastWorld } from '../../shared/world.js';
-import { TICK_DT, FLAG, WATER_LEVEL, PICKUP_RANGE, KEY, MAX_PITCH, DOWN_HP, DOWN_BLEED, REVIVE_RANGE } from '../../shared/constants.js';
+import { TICK_DT, FLAG, WATER_LEVEL, PICKUP_RANGE, KEY, MAX_PITCH, DOWN_HP, DOWN_BLEED, REVIVE_RANGE, CHUTE_AUTO_HEIGHT } from '../../shared/constants.js';
 import { WEAPON_IDS, RARITY_COLORS, weaponStats, weaponLabel, addBloom, decayBloom, spreadFactor, aimSpreadFactor } from '../../shared/weapons.js';
 import { dragonAt, dragonYaw } from '../../shared/dragon.js';
 import { DragonModel } from './scene/dragon.js';
@@ -1213,6 +1213,7 @@ export class Game {
     for (const p of this.players.values()) {
       const m = p.model;
       let gliding;
+      let freefall = false;
       let grounded;
       let sprint;
       let crouch = false;
@@ -1233,6 +1234,13 @@ export class Game {
         p.yaw = riding ? dragonYaw(this.dragonRoute) : this.input.yaw;
         p.pitch = this.input.pitch;
         gliding = this.local.gliding && !riding;
+        freefall = gliding && this.local.chute === false;
+        // Fallschirm geht auf (Taste oder automatisch): Ruck, Geräusch
+        if (p.freefallSeen && !freefall && gliding) {
+          this.sfx.chuteOpen();
+          this.trauma = Math.min(1, this.trauma + 0.3);
+        }
+        p.freefallSeen = freefall;
         grounded = this.local.onGround;
         sprint = !!this.local.sprinting;
         crouch = !!this.local.crouching;
@@ -1278,6 +1286,7 @@ export class Game {
         p.pitch = s.pitch;
         p.weapon = s.weapon;
         gliding = (s.flags & FLAG.GLIDING) !== 0;
+        freefall = gliding && (s.flags & FLAG.FREEFALL) !== 0;
         grounded = (s.flags & FLAG.GROUND) !== 0;
         sprint = (s.flags & FLAG.SPRINT) !== 0;
         crouch = (s.flags & FLAG.CROUCH) !== 0;
@@ -1380,7 +1389,7 @@ export class Game {
       const distant = p.id !== this.myId && camD2 > 55 ** 2;
       const [lodNear, lodFar] = this.quality.lod || [22, 60];
       m.setLod(camD2 > lodFar ** 2 ? 2 : camD2 > lodNear ** 2 ? 1 : 0);
-      m.update(dt, { distant, heightAt:this.world.heightAt, speed: riding ? 0 : p.speed, moveF: p.moveF, moveR: p.moveR, vy: riding ? 0 : p.vy, grounded: grounded || riding, gliding, alive: p.alive, pitch: p.pitch, sprint, crouch, slide, riding, climb, downed: downed && p.alive });
+      m.update(dt, { distant, heightAt:this.world.heightAt, speed: riding ? 0 : p.speed, moveF: p.moveF, moveR: p.moveR, vy: riding ? 0 : p.vy, grounded: grounded || riding, gliding, freefall, alive: p.alive, pitch: p.pitch, sprint, crouch, slide, riding, climb, downed: downed && p.alive });
       p.downed = downed && p.alive;
       if (m.nameTag) {
         const d = p.pos.distanceTo(this.camera.position);
@@ -1399,12 +1408,14 @@ export class Game {
   updateCamera(dt) {
     let target = null;
     let gliding = false;
+    let freefall = false;
     let riding = false;
     if (this.myAlive) {
       const me = this.players.get(this.myId);
       if (me && this.local) {
         target = me.pos;
         gliding = this.local.gliding;
+        freefall = gliding && this.local.chute === false && !this.riding;
       }
       riding = this.riding;
     } else {
@@ -1437,7 +1448,7 @@ export class Game {
       : aimPivot(riding ? { x: target.x, y: target.y + 0.6, z: target.z } : this.myAlive && this.local ? { ...this.local, x: target.x, y: target.y, z: target.z } : target, yaw);
     const dir = aimDirection(yaw, pitch);
     // Sanft vom Drachen zum Gleitflug und zur Schulter wechseln. Kollisionen sofort berücksichtigen.
-    const desired = drive ? (drive.type === 'moto' ? 5.8 : 7.8) : riding ? 17 : gliding ? 7.5 : this.myAlive ? CAM_DIST : 6;
+    const desired = drive ? (drive.type === 'moto' ? 5.8 : 7.8) : riding ? 17 : freefall ? 6.5 : gliding ? 7.5 : this.myAlive ? CAM_DIST : 6;
     this.followDistance = THREE.MathUtils.damp(this.followDistance, desired, 6, dt);
     let dist = this.followDistance;
     const t = raycastWorld(this.world, piv.x, piv.y, piv.z, -dir.x, -dir.y, -dir.z, dist + 0.3);
@@ -1479,7 +1490,7 @@ export class Game {
     }
     const speed = this.myAlive && this.local ? Math.hypot(this.local.vx,this.local.vz) : 0;
     const sliding = this.myAlive && !!this.local?.sliding;
-    const fovTarget = 70 + (drive ? 12 * THREE.MathUtils.smoothstep(speed, 8, 30) : riding ? 6 : gliding ? 9 : sliding ? 10 : 6*THREE.MathUtils.smoothstep(speed,6,9.5));
+    const fovTarget = 70 + (drive ? 12 * THREE.MathUtils.smoothstep(speed, 8, 30) : riding ? 6 : freefall ? 9 + 5 * THREE.MathUtils.smoothstep(-this.local.vy, 8, 30) : gliding ? 9 : sliding ? 10 : 6*THREE.MathUtils.smoothstep(speed,6,9.5));
     this.fovNow += (fovTarget - this.fovNow) * Math.min(1, dt * 5);
     const fov = this.scopeT > 0 ? THREE.MathUtils.lerp(this.fovNow, 70 / this.scopeZoom, this.scopeT) : this.fovNow;
     if (Math.abs(this.camera.fov - fov) > 0.05) {
@@ -1662,6 +1673,15 @@ export class Game {
       const name = id === 'move' ? this.input.binds.moveLabel() : this.input.binds.label(id);
       return `<kbd>${name.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c])}</kbd>`;
     };
+    const L = this.local;
+    if (!this.riding && L?.gliding && L.chute === false) {
+      // Freier Fall: Höhe über dem Boden, Schirm öffnen
+      const h = Math.max(0, Math.round(L.y - groundHeight(this.world, L.x, L.z, L.y)));
+      const auto = `öffnet bei ${CHUTE_AUTO_HEIGHT} m · <b>${h} m</b>`;
+      // Am Handy kurz (die Schirm-Taste rechts unten soll den Hinweis auch auf kleinen Handys nicht verdecken)
+      if (touch) return `<b>${h} m</b> · öffnet bei ${CHUTE_AUTO_HEIGHT} m`;
+      return `${key('move')} Lenken · ${key('jump')} Fallschirm öffnen · ${key('sprint')} Sturzflug · ${auto}`;
+    }
     if (!this.riding) return touch ? '<kbd>Joystick</kbd> Gleiten · <kbd>Sinken</kbd> schneller landen' : `${key('move')} Gleiten · ${key('sprint')} Schneller sinken`;
     const t = this.serverNow();
     const r = this.dragonRoute;
@@ -1754,7 +1774,7 @@ export class Game {
     hud.setGlideTip(this.glideTip());
     hud.setPrompt(prompt);
     this.input.touch?.setContext({
-      riding: this.riding, gliding: !!(this.myAlive && this.local?.gliding), canUse, alive: this.myAlive && !this.ended, ...this.scopeState,
+      riding: this.riding, gliding: !!(this.myAlive && this.local?.gliding), freefall: !!(this.myAlive && this.local?.gliding && this.local.chute === false), canUse, alive: this.myAlive && !this.ended, ...this.scopeState,
       driving: !!drive, canDrive: !!near, useLabel: reviveMate ? 'Helfen' : 'Nehmen', downed,
     });
 

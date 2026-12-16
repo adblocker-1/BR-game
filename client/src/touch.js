@@ -16,7 +16,8 @@ export function detectTouch() {
 }
 
 // Joystick-Auslenkung (x rechts, y unten, Länge ≤ 1) → Bewegungsbits in 8 Richtungen.
-// Fast ganz nach vorn gedrückt wird gesprintet, außer im Gleitflug (dort hieße Shift „sinken“).
+// Fast ganz nach vorn gedrückt wird gesprintet, außer am offenen Schirm (dort hieße Shift „sinken“).
+// Im freien Fall heißt ganz nach vorn: Sturzflug (gliding ist dann false).
 export function stickBits(x, y, gliding = false) {
   const len = Math.hypot(x, y);
   if (len <= DEAD_ZONE) return 0;
@@ -120,7 +121,7 @@ export class TouchControls {
   }
 
   sprinting() {
-    return (stickBits(this.vec.x, this.vec.y, this.context.gliding) & KEY.SPRINT) !== 0;
+    return (stickBits(this.vec.x, this.vec.y, this.context.gliding && !this.context.freefall) & KEY.SPRINT) !== 0;
   }
 
   // ---------- Kamera ----------
@@ -219,9 +220,9 @@ export class TouchControls {
 
   // Spielzustand für die passenden Tasten: Drache, Gleitflug, Boden, Aufnehmen möglich
   // useLabel: Beschriftung der Aufnehmen-Taste („Nehmen“ oder „Helfen“ zum Wiederbeleben); downed: niedergeschlagen (nur kriechen)
-  setContext({ riding, gliding, canUse, alive, canScope = false, scoped = false, driving = false, canDrive = false, useLabel = 'Nehmen', downed = false }) {
+  setContext({ riding, gliding, freefall = false, canUse, alive, canScope = false, scoped = false, driving = false, canDrive = false, useLabel = 'Nehmen', downed = false }) {
     const c = this.context;
-    if (c.riding === riding && c.gliding === gliding && c.canUse === canUse && c.alive === alive && c.canScope === canScope && c.scoped === scoped
+    if (c.riding === riding && c.gliding === gliding && c.freefall === freefall && c.canUse === canUse && c.alive === alive && c.canScope === canScope && c.scoped === scoped
       && c.driving === driving && c.canDrive === canDrive && c.useLabel === useLabel && c.downed === downed) return;
     c.useLabel = useLabel;
     c.downed = downed;
@@ -235,6 +236,7 @@ export class TouchControls {
     c.canDrive = canDrive;
     c.riding = riding;
     c.gliding = gliding;
+    c.freefall = freefall;
     c.canUse = canUse;
     c.alive = alive;
     c.canScope = canScope;
@@ -244,6 +246,7 @@ export class TouchControls {
     this.aimBtn?.classList.toggle('on', scoped);
     cl.toggle('riding', riding);
     cl.toggle('gliding', gliding && !riding);
+    cl.toggle('freefall', freefall && gliding && !riding); // freier Fall: Sprungtaste öffnet den Fallschirm
     cl.toggle('can-use', !!canUse);
     cl.toggle('dead', !alive);
     cl.toggle('driving', driving && alive);
@@ -252,7 +255,7 @@ export class TouchControls {
 
   // Tastenbits wie bei der Tastatur
   bits() {
-    let bits = stickBits(this.vec.x, this.vec.y, this.context.gliding);
+    let bits = stickBits(this.vec.x, this.vec.y, this.context.gliding && !this.context.freefall);
     const h = this.held;
     if (h.has('fire') || h.has('fire2') || this.fireLatch) bits |= KEY.FIRE;
     this.fireLatch = false;

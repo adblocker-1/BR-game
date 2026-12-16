@@ -145,7 +145,7 @@ body.paper #touch-ui .tbtn { color: var(--ink); background: var(--paper-bg); bor
 body.paper #touch-ui .t-fire, body.paper #touch-ui .t-fire2 { color: var(--stamp); border-color: var(--stamp); }
 body.paper #touch-ui .t-aim.on { background: var(--note); color: var(--stamp); border-color: var(--stamp); }
 body.paper #touch-ui .tbtn.down { background: var(--note); transform: scale(.9) rotate(-4deg); }
-body.paper #touch-ui.riding .t-jump { background: linear-gradient(transparent 20%, #ffd95acc 20% 80%, transparent 80%), var(--paper-bg); color: var(--ink); }
+body.paper #touch-ui:is(.riding, .freefall) .t-jump { background: linear-gradient(transparent 20%, #ffd95acc 20% 80%, transparent 80%), var(--paper-bg); color: var(--ink); }
 body.paper #touch-ui .touch-top button { color: var(--ink); background: var(--paper-bg); border: 1.5px solid var(--ink); border-radius: 2px; }
 body.paper #touch-ui .joy { border: 2px dashed var(--ink); background: #f4ecd955; }
 body.paper #touch-ui .joy i { background: var(--paper-bg); border: 2px solid var(--ink); }
