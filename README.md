@@ -233,7 +233,7 @@ Getestet mit Node.js 22 LTS (mindestens **22.12**) unter Ubuntu 22.04/24.04 und 
 
 ```bash
 # 1) Systempakete (curl/gnupg für das Node-Repository; build-essential + python3 nur als Rückfall,
-#    falls better-sqlite3 kompiliert werden muss; rsync/git zum Kopieren)
+#    falls better-sqlite3 selbst kompiliert werden muss; rsync/git zum Kopieren)
 sudo apt-get update
 sudo apt-get install -y ca-certificates curl gnupg build-essential python3 git rsync
 
@@ -296,8 +296,8 @@ In der Produktion wird **kein** Vite-Server benötigt. Das gebaute Frontend verb
 
 - **Datei:** standardmäßig `data/kumo-royale.db` im Projektordner (bei der systemd-Variante `/opt/kumo-royale/data/kumo-royale.db`), änderbar über `DB_PATH`. Ordner und Tabellen werden beim Start automatisch angelegt. Daneben entstehen `-wal`/`-shm`-Dateien (WAL-Modus).
 - **Kein separater SQL-Server nötig:** SQLite ist eine eingebettete Datenbank in einer Datei. Die Bibliothek `better-sqlite3` bringt SQLite selbst mit.
-- **Systempakete:** Für Linux x64/arm64 (glibc) und Node 22 lädt `npm ci` fertig kompilierte Binärdateien herunter, dafür werden keine weiteren Pakete benötigt. Nur wenn kein passendes Binary verfügbar ist (exotische Architektur, ältere glibc, kein Internetzugang zu GitHub beim Installieren), wird aus dem Quelltext kompiliert. Dafür braucht man `build-essential` (gcc/g++/make) und `python3`:
-  `sudo apt-get install -y build-essential python3 && npm rebuild better-sqlite3`
+- **Systempakete:** `better-sqlite3` (ab Version 13) bringt fertig kompilierte Binärdateien für Linux x64/arm64 (glibc ab 2.34, also z. B. Ubuntu 22.04+ und Debian 12+, sowie musl/Alpine), Windows und macOS direkt im npm-Paket mit. `npm ci` lädt nichts nach und kompiliert nichts, dafür werden keine weiteren Pakete benötigt. Nur auf anderen Systemen (exotische Architektur, ältere glibc) muss man selbst kompilieren. Dafür braucht man `build-essential` (gcc/g++/make) und `python3`:
+  `sudo apt-get install -y build-essential python3 && (cd node_modules/better-sqlite3 && npx --yes node-gyp rebuild --release --force_build=1)`
 - **Tabellen:** `matches` (jede abgeschlossene Partie), `match_players` (Platzierung, Eliminierungen, Schaden je Teilnehmer inkl. KI), `player_stats` (Summen je menschlichem Spielernamen), `name_owners` (welcher Geräteschlüssel-Hash einen Namen besitzt; Spiele fremder Geräte unter diesem Namen zählen nicht für die Bestenliste).
 - **Ausfall:** Kann die Bibliothek nicht geladen oder die Datei nicht geöffnet werden, startet der Server trotzdem. Er protokolliert `[DB] … Statistiken werden NICHT gespeichert`, `/api/health` meldet `"db": false`, und das Menü zeigt „Datenbank nicht verfügbar“. Spielen bleibt uneingeschränkt möglich.
 - Optional ansehen: `sudo apt-get install -y sqlite3 && sqlite3 data/kumo-royale.db 'SELECT * FROM player_stats;'`

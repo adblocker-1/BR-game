@@ -1,6 +1,6 @@
 {
   "name": "kumo-royale",
-  "version": "1.18.0",
+  "version": "1.18.1",
   "description": "Kumo Royale – ein anime-inspiriertes 3D-Battle-Royale für den Browser (Three.js, Socket.IO, SQLite)",
   "private": true,
   "type": "module",
@@ -18,7 +18,7 @@
     "check": "npm run build && npm test"
   },
   "dependencies": {
-    "better-sqlite3": "^12.4.1",
+    "better-sqlite3": "^13.2.0",
     "express": "^5.1.0",
     "socket.io": "^4.8.1",
     "socket.io-client": "^4.8.1",

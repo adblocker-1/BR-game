@@ -6,6 +6,14 @@
 
 export const CHANGELOG = [
   {
+    version: '1.18.1',
+    date: '2026-12-16',
+    title: 'Aufgeräumte Installation',
+    changes: [
+      { type: 'besser', text: 'Die Datenbank für die Rangliste nutzt eine neuere Version. Bei der Installation auf dem Server erscheint keine Warnung mehr wegen eines veralteten Hilfspakets, und es werden weniger Pakete installiert.' },
+    ],
+  },
+  {
     version: '1.18.0',
     date: '2026-12-16',
     title: 'Ich-Perspektive als eigener Modus',
