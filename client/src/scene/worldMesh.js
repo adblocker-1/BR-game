@@ -174,7 +174,7 @@ function roofMaterial(color) {
 
 // ---------- Hauptaufbau ----------
 
-export function buildWorldMesh(world, { grass = 60000, reflections = false, terrainStep = 1.5, ambience = 1 } = {}) {
+export function buildWorldMesh(world, { grass = 60000, reflections = false, terrainStep = 1.5, ambience = 1, particles = 1 } = {}) {
   const group = new THREE.Group();
   const rand = mulberry32(world.seed ^ 0xabcdef);
   // Gebäude und Hindernisse in 300-m-Kacheln, kleine Details ohne Schattenwurf in 150-m-Kacheln bis 160 m
@@ -308,7 +308,7 @@ export function buildWorldMesh(world, { grass = 60000, reflections = false, terr
   group.add(buildAmbience(world, animated, ambience));
   if (city) {
     animated.push(...cityGlowMaterials());
-    group.add(buildFires(world, animated, ambience));
+    group.add(buildFires(world, animated, particles));
   }
   group.userData.animated = animated;
   group.userData.boundary = boundary;

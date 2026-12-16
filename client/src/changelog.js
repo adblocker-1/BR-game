@@ -6,6 +6,16 @@
 
 export const CHANGELOG = [
   {
+    version: '1.20.0',
+    date: '2026-12-16',
+    title: 'Neues Grafik-Menü',
+    changes: [
+      { type: 'neu', text: 'Die Einstellungen haben jetzt Reiter: Allgemein, Grafik, Ton und Tasten.' },
+      { type: 'neu', text: 'Grafik lässt sich einzeln einstellen: Auflösungsskala, Kantenglättung, Sichtfeld, FPS-Limit, FPS-Anzeige, Schatten, Kontaktschatten, Wasserspiegelung, Leuchten, Sichtweite, Gras & Pflanzen, Gelände- und Figurendetail, Partikel & Rauch, belebte Karte, Bildschirmwackeln und Bewegungslinien.' },
+      { type: 'neu', text: 'Voreinstellungen Niedrig, Mittel, Hoch und neu Ultra (schärfere Schatten). Wer einzelne Werte ändert, sieht „Eigene“. Deine bisherige Grafikstufe wird übernommen.' },
+    ],
+  },
+  {
     version: '1.19.0',
     date: '2026-12-16',
     title: 'Nur noch PC',

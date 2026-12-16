@@ -4,6 +4,7 @@ import { WEAPONS, WEAPON_IDS, RARITY_COLORS, RARITY_NAMES, weaponStats } from '.
 import { MAX_HP, MAX_ARMOR, TEAM_SIZES, DOWN_HP } from '../../shared/constants.js';
 import { MAPS, getMap } from '../../shared/maps.js';
 import { sanitizeTeamSize, teamModeName, teamPlayerCount } from '../../shared/teams.js';
+import { mountSettingsTabs, mountGraphicsPanel } from './settingsUi.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -154,6 +155,14 @@ export class Hud {
     this.set('alive-info', teams === null
       ? `${alive} von ${total} übrig · ${kills} K. o.`
       : `${teams} ${teams === 1 ? 'Team' : 'Teams'} · ${alive} von ${total} übrig · ${kills} K. o.`);
+  }
+
+  // FPS-Anzeige oben links (null = aus)
+  setFps(fps) {
+    const el = $('fps');
+    if (!el) return;
+    el.hidden = fps == null;
+    if (fps != null) el.textContent = `${fps} FPS`;
   }
 
   setSpeedLines(on) {
@@ -311,7 +320,7 @@ export class Hud {
 }
 
 export class Menu {
-  constructor({ onPlay, onCharacterChange, onInspect, onSensitivity, onQuality, quality }) {
+  constructor({ onPlay, onCharacterChange, onInspect, onSensitivity, getGraphics, onGraphics }) {
     this.onPlay = onPlay;
     this.onCharacterChange = onCharacterChange;
     this.selected = localStorage.getItem('kumo.char') || CHARACTERS[0].id;
@@ -411,9 +420,8 @@ export class Menu {
       onSensitivity(Number(sens.value));
     });
 
-    const qualityInput = $('quality-input');
-    qualityInput.value = quality || 'high';
-    qualityInput.addEventListener('change', () => onQuality?.(qualityInput.value));
+    mountSettingsTabs($('settings'));
+    mountGraphicsPanel({ root: $('gfx-options'), presets: document.querySelector('#settings .gfx-presets'), reset: $('gfx-reset'), get: getGraphics, onChange: onGraphics });
 
     $('btn-single').addEventListener('click', () => this.play('single'));
     $('btn-multi').addEventListener('click', () => this.play('multi'));

@@ -46,16 +46,6 @@ class ViewLayerPass extends Pass {
 }
 
 
-export const QUALITY = {
-  high: { label: 'Hoch', pixelRatio: 2, shadows: 2048, reflections: true, bloom: true, grass: 110000, lod: [24, 65], terrainStep: 1.75, lootRange: [145, 55], viewRange: 1, ambience: 1 },
-  medium: { label: 'Mittel', pixelRatio: 1.25, shadows: 1024, bloom: true, grass: 45000, lod: [18, 50], terrainStep: 2.5, lootRange: [120, 45], viewRange: 0.8, ambience: 0.7 },
-  low: { label: 'Niedrig', pixelRatio: 1, shadows: 0, bloom: false, grass: 0, lod: [12, 38], terrainStep: 3.5, lootRange: [95, 35], viewRange: 0.5, ambience: 0.4 },
-};
-
-export function getQuality(name) {
-  return QUALITY[name] || QUALITY.high;
-}
-
 export function setupLights(scene) {
   // Dunst: 50 % Sicht bei ~250 m (große Karte: beim Absprung sollen Ziele erkennbar bleiben)
   scene.fog = new THREE.FogExp2('#b0c9e6', 0.0034);
@@ -84,29 +74,32 @@ export function setupLights(scene) {
 }
 
 /**
- * Erstellt die Render-Pipeline. Bei niedriger Qualität wird direkt gerendert.
+ * Erstellt die Render-Pipeline aus den Grafik-Einstellungen (graphics.js -> renderQuality).
+ * Ohne Leuchten, Kontaktschatten und Kantenglättung wird direkt gerendert (schnellster Weg).
  */
-export function createRenderPipeline(renderer, scene, camera, qualityName) {
-  const q = getQuality(qualityName);
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, q.pixelRatio));
+export function createRenderPipeline(renderer, scene, camera, q) {
+  // Auflösungsskala: Anteil der Bildschirmauflösung (hochauflösende Bildschirme höchstens doppelt)
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2) * q.resolution);
   renderer.shadowMap.enabled = q.shadows > 0;
   renderer.shadowMap.type = THREE.PCFShadowMap;
   let composer = null;
   let bloom = null;
   let paper = null;
-  if (q.bloom) {
+  if (q.bloom || q.contactShadows || q.antialias === 'smaa') {
     composer = new EffectComposer(renderer);
     composer.addPass(new RenderPass(scene, camera));
-    if (qualityName === 'high') composer.addPass(contactPass(composer, camera));
+    if (q.contactShadows) composer.addPass(contactPass(composer, camera));
     composer.addPass(new ViewLayerPass(scene, camera));
-    const size = renderer.getSize(new THREE.Vector2());
-    bloom = new UnrealBloomPass(new THREE.Vector2(size.x / 2, size.y / 2), 0.23, 0.46, 1.04);
-    composer.addPass(bloom);
+    if (q.bloom) {
+      const size = renderer.getSize(new THREE.Vector2());
+      bloom = new UnrealBloomPass(new THREE.Vector2(size.x / 2, size.y / 2), 0.23, 0.46, 1.04);
+      composer.addPass(bloom);
+    }
     // Farbkorrektur mit feiner Papierstruktur
     paper = new ShaderPass(PaperShader);
     composer.addPass(paper);
     composer.addPass(new OutputPass());
-    if (qualityName === 'high') composer.addPass(new SMAAPass());
+    if (q.antialias === 'smaa') composer.addPass(new SMAAPass());
   }
   return {
     quality: q,

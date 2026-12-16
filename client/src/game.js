@@ -9,7 +9,8 @@ import { createViewModel } from './scene/viewmodel.js';
 import { buildWorldMesh } from './scene/worldMesh.js';
 import { CharacterModel } from './scene/characters.js';
 import { Effects, createZoneMesh, createLootMesh, disposeObject } from './scene/effects.js';
-import { createRenderPipeline, setupLights, QUALITY } from './scene/pipeline.js';
+import { createRenderPipeline, setupLights } from './scene/pipeline.js';
+import { loadSettings, saveSettings, renderQuality, frameGate, WORLD_KEYS, PRESET_KEYS } from './graphics.js';
 import { applyPaperScene, applyMapMood } from './scene/paper.js';
 import { Predictor } from './prediction.js';
 import { characterStats } from '../../shared/characters.js';
@@ -88,8 +89,10 @@ export class Game {
     this.rockets = new RocketView(this.scene, this.effects);
     this.menu = null;
     this.joining = false;
-    const savedQuality = localStorage.getItem('kumo.quality');
-    this.qualityName = QUALITY[savedQuality] ? savedQuality : 'high';
+    this.graphics = loadSettings();
+    this.lastDraw = 0;
+    this.fpsFrames = 0;
+    this.fpsSince = 0;
     this.applyQuality();
 
     this.tmpV = new THREE.Vector3();
@@ -111,10 +114,16 @@ export class Game {
     this.camera.updateProjectionMatrix();
   }
 
+  // Sichtfeld aus den Grafik-Einstellungen (Grad, vertikal)
+  get baseFov() {
+    return this.graphics.fov;
+  }
+
   applyQuality() {
     this.pipeline?.dispose();
-    this.pipeline = createRenderPipeline(this.renderer, this.scene, this.camera, this.qualityName);
-    this.quality = this.pipeline.quality;
+    this.quality = renderQuality(this.graphics);
+    this.pipeline = createRenderPipeline(this.renderer, this.scene, this.camera, this.quality);
+    this.effects.amount = this.quality.particles;
     const size = this.quality.shadows || 512;
     this.sun.castShadow = this.quality.shadows > 0;
     if (this.sun.shadow.mapSize.x !== size) {
@@ -132,15 +141,27 @@ export class Game {
     for (const m of this.menu?.models.values() ?? []) m.paperFacing(cam);
   }
 
-  setQuality(name) {
-    if (!QUALITY[name] || name === this.qualityName) return;
-    this.qualityName = name;
-    localStorage.setItem('kumo.quality', name);
-    this.applyQuality();
-    if (this.menu) {
-      const selected = this.menu.selected;
-      this.hideMenuScene();
-      this.showMenuScene(selected);
+  // Neue Grafik-Einstellungen übernehmen. Pipeline nur neu, wenn sich Bildwerte ändern;
+  // die Menüwelt wird (verzögert) neu gebaut, wenn Gras, Gelände, Spiegelung oder Details sich ändern.
+  setGraphics(next) {
+    const prev = this.graphics;
+    this.graphics = next;
+    saveSettings(next);
+    const changed = (keys) => keys.some((k) => prev[k] !== next[k]);
+    if (changed(PRESET_KEYS)) this.applyQuality();
+    if (changed(WORLD_KEYS) && this.menu && !this.active) {
+      clearTimeout(this.rebuildTimer);
+      this.rebuildTimer = setTimeout(() => {
+        if (!this.menu || this.active) return;
+        const selected = this.menu.selected;
+        this.hideMenuScene();
+        this.showMenuScene(selected);
+      }, 350);
+    }
+    if (!next.showFps) {
+      this.hud.setFps?.(null);
+      this.fpsFrames = 0;
+      this.fpsSince = 0;
     }
   }
 
@@ -187,7 +208,7 @@ export class Game {
     this.disposeWorldGroup(this.menu.group);
     this.menu = null;
     this.camera.userData.focusDistance = 0;
-    this.camera.fov = 70;
+    this.camera.fov = this.baseFov;
     this.camera.updateProjectionMatrix();
   }
 
@@ -280,6 +301,19 @@ export class Game {
     this.sfx.updateAmbience(dt, this.ambienceInfo);
   }
 
+  // Bilder pro Sekunde zählen und zweimal pro Sekunde anzeigen (nur wenn eingeschaltet)
+  countFps(now) {
+    if (!this.graphics.showFps) return;
+    this.fpsFrames++;
+    if (!this.fpsSince) this.fpsSince = now;
+    const span = now - this.fpsSince;
+    if (span >= 500) {
+      this.hud.setFps?.(Math.round((this.fpsFrames * 1000) / span));
+      this.fpsFrames = 0;
+      this.fpsSince = now;
+    }
+  }
+
   // ---------- Partie starten/beenden ----------
 
   start(data) {
@@ -366,7 +400,7 @@ export class Game {
     this.lastHp = 100;
     this.lastLootCount = 0;
     this.trauma = 0;
-    this.fovNow = 70;
+    this.fovNow = this.baseFov;
     this.followDistance = 7.5;
     this.camDist = 7.5;
     this.viewDist = 7.5;
@@ -985,6 +1019,11 @@ export class Game {
 
   frame(now) {
     requestAnimationFrame((t) => this.frame(t));
+    // FPS-Limit: Bilder auslassen, bis der Abstand reicht
+    const draw = frameGate(now, this.lastDraw, this.graphics.fpsLimit);
+    if (draw < 0) return;
+    this.lastDraw = draw;
+    this.countFps(now);
     // Der erste Frame-Zeitstempel kann vor dem Ende der Initialisierung liegen.
     const dt = THREE.MathUtils.clamp((now - this.last) / 1000, 0, 0.25);
     this.last = now;
@@ -1479,7 +1518,7 @@ export class Game {
     this.camera.rotation.set(pitch, yaw, 0, 'YXZ');
     // Kamera-Feedback: kurze Erschütterung (klingt schnell ab) und weiteres Sichtfeld bei Tempo
     if (this.trauma > 0) {
-      const tq = this.trauma * this.trauma;
+      const tq = this.trauma * this.trauma * (this.graphics.shake / 100);
       const t = this.time * 38;
       this.camera.rotation.x += Math.sin(t * 1.3) * 0.012 * tq;
       this.camera.rotation.y += Math.sin(t * 1.7 + 1.3) * 0.012 * tq;
@@ -1488,16 +1527,16 @@ export class Game {
     }
     const speed = this.myAlive && this.local ? Math.hypot(this.local.vx,this.local.vz) : 0;
     const sliding = this.myAlive && !!this.local?.sliding;
-    const fovTarget = 70 + (drive ? 12 * THREE.MathUtils.smoothstep(speed, 8, 30) : riding ? 6 : freefall ? 9 + 5 * THREE.MathUtils.smoothstep(-this.local.vy, 8, 30) : gliding ? 9 : sliding ? 10 : 6*THREE.MathUtils.smoothstep(speed,6,9.5));
+    const fovTarget = this.baseFov + (drive ? 12 * THREE.MathUtils.smoothstep(speed, 8, 30) : riding ? 6 : freefall ? 9 + 5 * THREE.MathUtils.smoothstep(-this.local.vy, 8, 30) : gliding ? 9 : sliding ? 10 : 6*THREE.MathUtils.smoothstep(speed,6,9.5));
     this.fovNow += (fovTarget - this.fovNow) * Math.min(1, dt * 5);
-    const fov = this.scopeT > 0 ? THREE.MathUtils.lerp(this.fovNow, 70 / this.scopeZoom, this.scopeT) : this.fovNow;
+    const fov = this.scopeT > 0 ? THREE.MathUtils.lerp(this.fovNow, this.baseFov / this.scopeZoom, this.scopeT) : this.fovNow;
     if (Math.abs(this.camera.fov - fov) > 0.05) {
       this.camera.fov = fov;
       this.camera.updateProjectionMatrix();
     }
     this.updateViewModel(dt, fov);
     // Umsehen im Zielfernrohr so verlangsamen, dass es sich gleich schnell anfühlt wie ohne
-    this.input.lookScale = Math.min(1, fov / 70);
+    this.input.lookScale = Math.min(1, fov / this.baseFov);
     // In der Lichtebene auf ganze Schattenpixel einrasten. Das stabilisiert
     // ruhende Kanten, wenn sich die Kamera langsam bewegt.
     const center = this.sun.target.position.copy(target);
@@ -1610,7 +1649,7 @@ export class Game {
     sw.x = THREE.MathUtils.damp(THREE.MathUtils.clamp(sw.x + dy * 0.6, -0.06, 0.06), 0, 9, dt);
     sw.y = THREE.MathUtils.damp(THREE.MathUtils.clamp(sw.y - dp * 0.6, -0.05, 0.05), 0, 9, dt);
     // Gleich groß auf dem Bildschirm, egal wie stark gezoomt wird: Waffe mit dem Zoom um die Kamera skalieren
-    const k = Math.tan(THREE.MathUtils.degToRad(35)) / Math.tan(THREE.MathUtils.degToRad(fov / 2));
+    const k = Math.tan(THREE.MathUtils.degToRad(this.baseFov / 2)) / Math.tan(THREE.MathUtils.degToRad(fov / 2));
     const e = aimable ? THREE.MathUtils.smoothstep(this.scopeT, 0.25, 1) : 0;
     const free = 1 - e; // Hüfthaltung: wippt und schwingt nach, im Visier ruhig
     const walk = free * (grounded ? THREE.MathUtils.smoothstep(speed, 0.5, 6) : 0);
@@ -1706,7 +1745,7 @@ export class Game {
       document.getElementById('crosshair')?.style.setProperty('--gap', `${gap}px`);
     }
     const drive = this.myAlive && !this.ended ? this.local?.drive : null;
-    hud.setSpeedLines(this.myAlive && !!this.local && (this.local.sprinting || this.local.gliding || this.local.sliding || (!!drive && Math.abs(drive.speed) > 18)));
+    hud.setSpeedLines(this.graphics.speedlines && this.myAlive && !!this.local && (this.local.sprinting || this.local.gliding || this.local.sliding || (!!drive && Math.abs(drive.speed) > 18)));
     hud.setZone(this.zone);
     hud.setAlive(this.aliveCount, this.total, selfP ? selfP.kills : 0, this.teamSize > 1 ? this.aliveTeams : null);
     this.updateTeamHud(me);

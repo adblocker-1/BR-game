@@ -10,6 +10,7 @@ const UP = new THREE.Vector3(0, 1, 0);
 export class Effects {
   constructor(scene) {
     this.scene = scene;
+    this.amount = 1; // Menge an Funken, Staub und Rauch (Grafik-Einstellung „Partikel & Rauch“)
     this.tracers = [];
     this.sparks = [];
     this.flashes = [];
@@ -101,6 +102,7 @@ export class Effects {
 
   // Staubwölkchen am Boden, die sich ausbreiten und verblassen
   dust(pos, count = 6, color = '#f3ead6', spread = 1) {
+    count = this.scaled(count);
     for (let i = 0; i < count; i++) {
       const m = this.take('puff', () => new THREE.Sprite(new THREE.SpriteMaterial({ map: this.puffTex, transparent: true, depthWrite: false })));
       m.material.color.set(color);
@@ -158,11 +160,17 @@ export class Effects {
     }
     this.impact(pos, '#ffb347', Math.round(18 * size));
     this.impact(pos, '#ff5e3a', Math.round(10 * size));
-    for (let i = 0; i < Math.round(16 * size); i++) this.smoke(pos, i % 3 ? '#2f2a35' : '#4a4550', 3.4 * size, 2.8, 3.2, 2.2 * size);
+    for (let i = 0; i < this.scaled(Math.round(16 * size)); i++) this.smoke(pos, i % 3 ? '#2f2a35' : '#4a4550', 3.4 * size, 2.8, 3.2, 2.2 * size);
     this.dust(pos, 10, '#d9cbb0', 2.6 * size);
   }
 
+  // Anzahl je nach Einstellung, mindestens ein Teilchen
+  scaled(count) {
+    return count > 0 ? Math.max(1, Math.round(count * this.amount)) : 0;
+  }
+
   impact(pos, color = '#ffe08a', count = 6) {
+    count = this.scaled(count);
     for (let i = 0; i < count; i++) {
       const m = this.take('spark', () => new THREE.Mesh(this.sparkGeo, new THREE.MeshBasicMaterial({ transparent: true })));
       m.material.color.set(color);
