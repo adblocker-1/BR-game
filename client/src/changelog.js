@@ -6,6 +6,16 @@
 
 export const CHANGELOG = [
   {
+    version: '1.14.0',
+    date: '2026-12-16',
+    title: 'Echte Waffenformen',
+    changes: [
+      { type: 'besser', text: 'Alle Schusswaffen haben neue Modelle statt Blöcken: runde Läufe mit Mündungsbremse, schräge Griffe, gebogene Magazine, Abzugsbügel, Schäfte mit Aussparung, echte Zielfernrohre. Dazu Details wie Revolvertrommel, Pumpgriff, Trommelmagazin, Zweibein und Munitionskasten.' },
+      { type: 'besser', text: 'Farben, Seltenheitsfarbe, Sternmotiv und Leuchtringe bleiben. Der legendäre Kristall sitzt jetzt auf dem Sternmotiv der Flanke.' },
+      { type: 'fix', text: 'Das Mündungsfeuer kommt jetzt genau aus dem Lauf, in der Ich-Sicht wie bei anderen Figuren.' },
+    ],
+  },
+  {
     version: '1.13.0',
     date: '2026-12-15',
     title: 'Legendäre Panzerfaust',

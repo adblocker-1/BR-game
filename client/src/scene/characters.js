@@ -1009,7 +1009,7 @@ export class CharacterModel {
     const m = this.weaponMeshes.get((WEAPON_IDS[this.currentWeapon & 15] || 'blade') + (this.currentWeapon >> 4));
     this.root.updateMatrixWorld(true);
     if (!m) return this.root.getWorldPosition(target).add(new THREE.Vector3(0, 1.4, 0));
-    return m.localToWorld(target.set(0, 0.03, -0.6));
+    return m.localToWorld(m.userData.muzzle ? target.copy(m.userData.muzzle) : target.set(0, 0.03, -0.6));
   }
 
   /**
