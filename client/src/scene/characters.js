@@ -663,6 +663,19 @@ const _v9 = new THREE.Vector3(), _v10 = new THREE.Vector3(), _v11 = new THREE.Ve
 const _q1 = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _q3 = new THREE.Quaternion();
 const _e1 = new THREE.Euler();
 
+// Unterarm wie an der Figur (Ärmelsaum, Haut oder Stoff), für die Arme in der Ich-Sicht. Der Ellbogen liegt
+// im Ursprung, der Unterarm läuft nach unten (−y) bis zum Handgelenk bei y = −0,253.
+export function forearm(def, side) {
+  const c = def.colors;
+  const elbow = new THREE.Group();
+  const scrap = new THREE.Group(); // Oberarmärmel wird nicht gebraucht
+  const sleeve = sleeves(def, scrap, elbow, side);
+  scrap.traverse((o) => o.geometry?.dispose());
+  const mat = sleeve === c.skin ? toon(c.skin, { soft: true }) : toon(sleeve, { rim: RIM });
+  elbow.add(mesh(limb('forearm', 0.046, 0.034, 0.27), mat, { outline: LINE }));
+  return elbow;
+}
+
 export class CharacterModel {
   constructor(characterId, { name = '', isBot = false, nameTag = true } = {}) {
     this.def = getCharacter(characterId);

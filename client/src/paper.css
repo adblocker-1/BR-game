@@ -265,3 +265,45 @@ body.paper #hud #vehicle-panel {
   font-family: var(--type); font-weight: 700; box-shadow: 2px 4px 0 #2a211833, 0 10px 18px #1a10062e; transform: translateX(-50%) rotate(1deg);
 }
 body.paper #touch-ui .t-vehicle { border-color: var(--ink); color: var(--ink); background: linear-gradient(transparent 20%, #9fe4ffaa 20% 80%, transparent 80%), var(--paper-bg); }
+
+/* Startzettel mit Fotos: Karte, Modus und Sicht als kleine Polaroids wie die Figuren links. Das gewählte Foto
+   ist farbig, rot umrandet und mit Klebeband festgeklebt; die anderen sind blasser. Das große Kartenbild
+   entfällt (die Karten haben jetzt selbst Fotos). */
+body.paper .launch .stage { display: none; }
+body.paper .launch .pick-label {
+  display: block; margin: 0 0 -6px 2px; font: 800 10px var(--type); letter-spacing: .14em; text-transform: uppercase; color: var(--ink-2);
+}
+body.paper .launch .pick-label:first-child { margin-top: 6px; }
+body.paper #menu .match-options .map-list { gap: 10px; padding: 2px 3px; }
+body.paper #menu .match-options .view-list { grid-template-columns: repeat(2, 1fr); gap: 14px; }
+body.paper #menu .match-options .map-list .map-card {
+  all: unset; box-sizing: border-box; display: block; position: relative; cursor: pointer;
+  background: #fffdf6; padding: 4px 4px 0; box-shadow: 2px 3px 0 #2a211840;
+  transform: rotate(-1.5deg); filter: grayscale(.7) opacity(.78); transition: transform .15s, filter .15s;
+}
+body.paper #menu .match-options .map-list .map-card:nth-child(2) { transform: rotate(1.2deg); }
+body.paper #menu .match-options .map-list .map-card:nth-child(3) { transform: rotate(-.6deg); }
+body.paper #menu .match-options .map-list .map-card:hover { filter: grayscale(.3); }
+body.paper #menu .match-options .map-list .map-card:focus-visible { outline: 2px dashed var(--stamp); outline-offset: 3px; }
+body.paper #menu .match-options .map-list .map-card img {
+  display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; background: #d8cbae;
+}
+body.paper #menu .match-options .map-list .map-card b {
+  display: block; text-align: center; font: italic 800 13px/1.25 var(--serif); color: var(--ink); padding-top: 3px;
+}
+body.paper #menu .match-options .map-list .map-card small {
+  display: block; text-align: center; font: 500 9px/1.3 var(--type); color: var(--ink-2); margin: 0; padding-bottom: 4px;
+}
+body.paper #menu .match-options .view-list .map-card b { font-size: 15px; }
+body.paper #menu .match-options .view-list .map-card small { font-size: 10px; }
+body.paper #menu .match-options .map-list .map-card[aria-checked="true"] {
+  filter: none; transform: rotate(-1deg) scale(1.05); z-index: 1;
+  box-shadow: 0 0 0 2px var(--stamp), 3px 5px 0 #2a211855;
+}
+body.paper #menu .match-options .map-list .map-card[aria-checked="true"]::before {
+  content: ''; position: absolute; top: -8px; left: 50%; z-index: 2; width: 46px; height: 15px;
+  background: var(--tape, #f3dc8b); opacity: .92; transform: translateX(-50%) rotate(-4deg);
+}
+@media (max-height: 640px) and (min-width: 761px) {
+  body.paper #menu .match-options .map-list .map-card small { display: none; }
+}

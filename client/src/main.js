@@ -54,7 +54,7 @@ async function play(mode, values) {
   menu.setBusy(true);
   // Während des Beitritts den Hauptthread für die Serverantwort freihalten.
   game.joining = true;
-  const res = await net.join({ mode, name: values.name, character: values.character, code: values.code, map: values.map, team: values.team });
+  const res = await net.join({ mode, name: values.name, character: values.character, code: values.code, map: values.map, team: values.team, view: values.view });
   game.joining = false;
   menu.setBusy(false);
   if (phase !== 'joining') return;
@@ -126,14 +126,16 @@ net.on('matchStart', (data) => {
   game.start(data);
   const bots = data.players.filter((p) => p.bot).length;
   const team = data.team || 1;
+  let notice;
   if (team > 1) {
     // Duo/Squad: Teamgröße, Zahl der Teams und KI im eigenen Team
     const mine = data.players.find((p) => p.id === data.you)?.team;
     const mateBots = data.players.filter((p) => p.team === mine && p.bot).length;
-    hud.setAiNotice(`${teamModeName(team)} · ${data.teams} Teams à ${team}${mateBots ? ` · ${mateBots} KI im Team` : ''}`);
-  } else if (data.mode === 'single') hud.setAiNotice(`Solo · ${bots} KI-Gegner`);
-  else if (data.humans <= 1) hud.setAiNotice(`Nur KI-Gegner · ${bots} Bots`);
-  else hud.setAiNotice(`${data.humans} Menschen · ${bots} KI-Gegner`);
+    notice = `${teamModeName(team)} · ${data.teams} Teams à ${team}${mateBots ? ` · ${mateBots} KI im Team` : ''}`;
+  } else if (data.mode === 'single') notice = `Solo · ${bots} KI-Gegner`;
+  else if (data.humans <= 1) notice = `Nur KI-Gegner · ${bots} Bots`;
+  else notice = `${data.humans} Menschen · ${bots} KI-Gegner`;
+  hud.setAiNotice(data.view === 'first' ? `${notice} · 1. Person` : notice);
   updateLockOverlay();
 });
 

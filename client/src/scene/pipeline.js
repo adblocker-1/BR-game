@@ -8,7 +8,43 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { SMAAPass } from 'three/examples/jsm/postprocessing/SMAAPass.js';
+import { Pass } from 'three/examples/jsm/postprocessing/Pass.js';
 import { PaperShader } from './paper.js';
+import { VIEW_LAYER } from './viewmodel.js';
+
+// Waffe und Hände in der Ich-Sicht (Ebene VIEW_LAYER) nach der Welt zeichnen, mit frischer Tiefe:
+// so ragt die Waffe nie in Wände oder Gegner hinein. Schatten werden dafür nicht neu berechnet.
+function drawViewLayer(renderer, scene, camera) {
+  const mask = camera.layers.mask;
+  const autoClear = renderer.autoClear;
+  const shadows = renderer.shadowMap.autoUpdate;
+  const bg = scene.background;
+  camera.layers.set(VIEW_LAYER);
+  renderer.autoClear = false;
+  renderer.shadowMap.autoUpdate = false;
+  scene.background = null;
+  renderer.clearDepth();
+  renderer.render(scene, camera);
+  scene.background = bg;
+  renderer.shadowMap.autoUpdate = shadows;
+  renderer.autoClear = autoClear;
+  camera.layers.mask = mask;
+}
+
+class ViewLayerPass extends Pass {
+  constructor(scene, camera) {
+    super();
+    this.scene = scene;
+    this.camera = camera;
+    this.needsSwap = false;
+  }
+
+  render(renderer, writeBuffer, readBuffer) {
+    renderer.setRenderTarget(this.renderToScreen ? null : readBuffer);
+    drawViewLayer(renderer, this.scene, this.camera);
+  }
+}
+
 
 export const QUALITY = {
   high: { label: 'Hoch', pixelRatio: 2, shadows: 2048, reflections: true, bloom: true, grass: 110000, lod: [24, 65], terrainStep: 1.75, lootRange: [145, 55], viewRange: 1, ambience: 1 },
@@ -42,6 +78,8 @@ export function setupLights(scene) {
   scene.add(bounce);
   scene.add(sun);
   scene.add(sun.target);
+  // Dieselben Lichter beleuchten auch Waffe und Hände in der Ich-Sicht
+  for (const l of [hemi, sun, bounce]) l.layers.enable(VIEW_LAYER);
   return { hemi, sun };
 }
 
@@ -60,6 +98,7 @@ export function createRenderPipeline(renderer, scene, camera, qualityName) {
     composer = new EffectComposer(renderer);
     composer.addPass(new RenderPass(scene, camera));
     if (qualityName === 'high') composer.addPass(contactPass(composer, camera));
+    composer.addPass(new ViewLayerPass(scene, camera));
     const size = renderer.getSize(new THREE.Vector2());
     bloom = new UnrealBloomPass(new THREE.Vector2(size.x / 2, size.y / 2), 0.23, 0.46, 1.04);
     composer.addPass(bloom);
@@ -82,7 +121,10 @@ export function createRenderPipeline(renderer, scene, camera, qualityName) {
     render() {
       if (paper) paper.uniforms.uTime.value = performance.now() / 1000;
       if (composer) composer.render();
-      else renderer.render(scene, camera);
+      else {
+        renderer.render(scene, camera);
+        drawViewLayer(renderer, scene, camera);
+      }
     },
     dispose() {
       for (const pass of composer?.passes ?? []) pass.dispose();

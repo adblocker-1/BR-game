@@ -78,3 +78,4 @@ body.touch #revive-panel .bar.rv { width: 160px; }
 @media (max-height: 430px) {
   #hud .team-panel li .st { display: none; }
 }
+

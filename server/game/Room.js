@@ -6,6 +6,7 @@ import {
   DOWN_HP, DOWN_BLEED, REVIVE_SECONDS, REVIVE_RANGE, REVIVE_HP,
 } from '../../shared/constants.js';
 import { sanitizeTeamSize, teamForIndex } from '../../shared/teams.js';
+import { sanitizeView } from '../../shared/view.js';
 import { CHARACTER_IDS, BOT_NAMES, characterStats } from '../../shared/characters.js';
 import { WEAPON_IDS, weaponIndex, weaponStats, clampRarity, BASE_WEAPONS, damageAtDistance, addBloom, decayBloom, spreadFactor, aimSpreadFactor, ammoFromBox, capAmmo } from '../../shared/weapons.js';
 import { ROCKET, createRocket, rocketStep, rocketWorldHit, rocketAdvance, impactPoint, splashFactor } from '../../shared/rocket.js';
@@ -71,6 +72,7 @@ export class Room {
    * @param {string} [opts.map] Karten-ID aus shared/maps.js (Standard: Bergtal)
    * @param {boolean} [opts.fillBots]
    * @param {number} [opts.teamSize] 1 = Solo, 2 = Duo, 4 = Squad
+   * @param {string} [opts.view] 'third' = Schulterkamera, 'first' = nur Ich-Perspektive (für alle in der Partie)
    */
   constructor(opts) {
     this.id = opts.id;
@@ -83,6 +85,7 @@ export class Room {
     this.log = opts.log || console;
     this.fillBots = opts.fillBots !== false;
     this.teamSize = sanitizeTeamSize(opts.teamSize ?? 1);
+    this.view = sanitizeView(opts.view);
     this.teams = new Map(); // Team-Nummer -> Mitglieder (ab Partiestart)
     this.teamCount = 0;
     this.seed = (opts.seed ?? Math.floor(Math.random() * 2 ** 31)) >>> 0;
@@ -235,6 +238,7 @@ export class Room {
       mode: this.mode,
       map: this.map.id,
       team: this.teamSize,
+      view: this.view,
       state: this.state,
       countdown: Math.ceil(this.countdown),
       lobbyTimer: Math.ceil(Math.max(0, this.lobbyTimer)),
@@ -365,6 +369,7 @@ export class Room {
         max: this.maxPlayers,
         team: this.teamSize,
         teams: this.teamCount,
+        view: this.view,
       });
     }
     this.log.info?.(`[Raum ${this.id}] Partie gestartet: ${humanCount} Mensch(en), ${this.players.size - humanCount} KI`);
