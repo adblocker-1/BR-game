@@ -666,14 +666,14 @@ function warningLights(ctx) {
   const { world, rand } = ctx;
   const a = [];
   for (const d of world.decor) {
-    if (d.type !== 'building' || d.h < 34) continue;
+    if (d.type !== 'building' || d.h < 34 || d.lean || d.sheared) continue; // schiefe Hochhäuser: kein Licht
     const top = d.y0 + d.h + 1.0;
     const phase = rand();
     for (const [sx, sz] of [[1, 1], [-1, -1]]) a.push(d.x + sx * d.hx, top, d.z + sz * d.hz, phase);
   }
   const t = TV_TOWER;
   // Fernsehturm (Maße wie client/src/scene/city.js -> addTvTower): Antennenspitze und Kanzelrand
-  a.push(t.x, 95, t.z, 0.5);
+  if (!world.ruins) a.push(t.x, 95, t.z, 0.5); // verwüstet: Spitze abgeknickt, Licht aus
   for (const s of [-1, 1]) a.push(t.x + s * 4.4, 58.6, t.z, 0.25), a.push(t.x, 58.6, t.z + s * 4.4, 0.25);
   if (!a.length) return;
   const geo = instanced(new THREE.PlaneGeometry(1, 1), a.length / 4, { aA: [4, new Float32Array(a)] });

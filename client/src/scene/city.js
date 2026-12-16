@@ -602,7 +602,8 @@ function addBuilding(b, fine, d, helpers) {
   b.add(facadeBox(hx * 2, bodyH, hz * 2), mat(x, y0 + shop + bodyH / 2, z), toon(burnt ? darker(d.color, 0.8) : d.color, { map: facadeTexture(d.style, burnt) }));
   // Gesims über dem Laden und Dachrand
   fine.add(new THREE.BoxGeometry(hx * 2 + 0.5, 0.25, hz * 2 + 0.5), mat(x, y0 + shop, z), '#7b7670');
-  b.add(new THREE.BoxGeometry(hx * 2 + 0.3, 0.4, hz * 2 + 0.3), mat(x, top - 0.1, z), '#6f6b66');
+  b.add(new THREE.BoxGeometry(hx * 2 + 0.3, 0.4, hz * 2 + 0.3), mat(x, top - 0.1, z), d.sheared ? '#4a423c' : '#6f6b66');
+  if (d.sheared) { addShearedTop(b, fine, d, mat, top); return; }
   for (const s of [-1, 1]) {
     b.add(new THREE.BoxGeometry(hx * 2 + 0.3, 0.9, 0.3), mat(x, top + 0.45, z + s * hz), '#8b8680');
     b.add(new THREE.BoxGeometry(0.3, 0.9, hz * 2 + 0.3), mat(x + s * hx, top + 0.45, z), '#8b8680');
@@ -640,6 +641,43 @@ function addBuilding(b, fine, d, helpers) {
     const ry = fx ? (sgn > 0 ? Math.PI / 2 : -Math.PI / 2) : (sgn > 0 ? 0 : Math.PI);
     b.add(withSeed(geo, (Math.abs(Math.sin(x * 4.1 + z * 7.7)) * 9187.31) % 1), mat(px, top - sh / 2 - 2, pz, 0, ry, 0), glowMaterial('screen'));
     b.add(new THREE.BoxGeometry(fx ? 0.2 : sw + 0.6, sh + 0.6, fx ? sw + 0.6 : 0.2), mat(px - (fx ? sgn * 0.2 : 0), top - sh / 2 - 2, pz - (fx ? 0 : sgn * 0.2)), '#22252b');
+  }
+}
+
+// Abgerissene obere Stockwerke: zackige Wandreste, Stützen mit Bewehrung, Deckenplatten und Schutt
+function addShearedTop(b, fine, d, mat, top) {
+  const rand = mulberry32(d.sheared.seed >>> 0);
+  const { x, z, hx, hz } = d;
+  const wall = darker(d.color, 0.62);
+  for (const s of d.sheared.stubs) {
+    b.add(new THREE.BoxGeometry(s.hx * 2, s.h, s.hz * 2), mat(s.x, top + s.h / 2, s.z), wall);
+    // abgebrochene, schräge Kante oben
+    fine.add(new THREE.BoxGeometry(s.hx * 2 * 0.8, 0.9, s.hz * 2 * 0.8), mat(s.x, top + s.h + 0.2, s.z, (rand() - 0.5) * 0.7, 0, (rand() - 0.5) * 0.7), wall);
+    for (let k = 0; k < 3; k++) fine.add(new THREE.BoxGeometry(0.07, 1.2 + rand() * 1.4, 0.07), mat(s.x + (rand() - 0.5) * s.hx * 1.5, top + s.h + 0.6, s.z + (rand() - 0.5) * s.hz * 1.5, (rand() - 0.5) * 0.9, 0, (rand() - 0.5) * 0.9), '#3b2c25');
+  }
+  // niedrige, ausgefranste Brüstung an den übrigen Kanten
+  for (const [ax, sgn] of [['x', 1], ['x', -1], ['z', 1], ['z', -1]]) {
+    const len = ax === 'x' ? hz * 2 : hx * 2;
+    let u = -len / 2;
+    while (u < len / 2 - 0.5) {
+      const w = 1 + rand() * 3;
+      const h = rand() < 0.35 ? 0 : 0.3 + rand() * 1.4;
+      if (h > 0) {
+        const cx = ax === 'x' ? x + sgn * hx : x + u + w / 2;
+        const cz = ax === 'x' ? z + u + w / 2 : z + sgn * hz;
+        fine.add(new THREE.BoxGeometry(ax === 'x' ? 0.3 : w, h, ax === 'x' ? w : 0.3), mat(cx, top + h / 2, cz), wall);
+      }
+      u += w;
+    }
+  }
+  // schräg liegende Deckenplatten und Schutt auf dem Dach
+  for (let i = 0; i < 3; i++) {
+    const px = x + (rand() - 0.5) * hx * 1.2, pz = z + (rand() - 0.5) * hz * 1.2;
+    b.add(new THREE.BoxGeometry(2.5 + rand() * 3, 0.35, 2 + rand() * 3), mat(px, top + 0.6, pz, (rand() - 0.5) * 0.5, rand() * TAU, (rand() - 0.5) * 0.5), '#6d655d');
+  }
+  for (let i = 0; i < 14; i++) {
+    const px = x + (rand() - 0.5) * hx * 1.7, pz = z + (rand() - 0.5) * hz * 1.7;
+    fine.add(new THREE.BoxGeometry(0.5 + rand() * 1.1, 0.3 + rand() * 0.6, 0.5 + rand()), mat(px, top + 0.3, pz, rand(), rand() * TAU, rand()), rand() < 0.5 ? RUBBLE[0] : wall);
   }
 }
 
@@ -751,19 +789,25 @@ function addTrain(b, fine, d, { mat }) {
 }
 
 // Fernsehturm: Stahlgerüst in Rot und Weiß, Plattform in 24 m, Spitze bei 92 m
+const BEND_Y = 64; // verwüstet: oberhalb davon ist die Turmspitze abgeknickt
 function addTvTower(b, fine, d, { mat }) {
   const { x, z, deck, legs, deckHalf } = d;
   const red = '#ec5a2c', white = '#f3efe6';
+  const bend = d.broken ? new THREE.Matrix4().makeTranslation(x, BEND_Y, z)
+    .multiply(new THREE.Matrix4().makeRotationAxis(new THREE.Vector3(1, 0, 0.6).normalize(), 0.75))
+    .multiply(new THREE.Matrix4().makeTranslation(-x, -BEND_Y, -z)) : null;
   const beam = (a, c, w, color, batch = b) => {
     const dir = new THREE.Vector3().subVectors(c, a);
     const len = dir.length();
-    const m = new THREE.Matrix4().compose(
+    let m = new THREE.Matrix4().compose(
       new THREE.Vector3().addVectors(a, c).multiplyScalar(0.5),
       new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize()),
       new THREE.Vector3(1, 1, 1),
     );
+    if (bend && Math.min(a.y, c.y) >= BEND_Y - 0.01) m = bend.clone().multiply(m);
     batch.add(new THREE.BoxGeometry(w, len, w), m, color);
   };
+  const tip = (m) => (bend ? bend.clone().multiply(m) : m);
   // Radius des Gerüsts über der Höhe: unten fast senkrecht (passt zu den kletterbaren Beinen), oben schlank
   const radius = (y) => (y <= deck ? legs - (legs - 9) * (y / deck) : 6.2 - 5 * ((y - deck) / (78 - deck)) ** 0.8);
   const levels = [0, 8, 16, deck, 34, 44, 54, 64, 72, 78];
@@ -796,9 +840,11 @@ function addTvTower(b, fine, d, { mat }) {
   // Obere Kanzel (nur Kulisse) und Antenne
   b.add(new THREE.CylinderGeometry(4.2, 3.6, 4, 12), mat(x, 56, z), white);
   b.add(new THREE.CylinderGeometry(4.4, 4.4, 0.4, 12), mat(x, 58.2, z), red);
-  b.add(new THREE.CylinderGeometry(0.35, 0.7, 16, 8), mat(x, 86, z), red);
-  for (let i = 0; i < 4; i++) b.add(new THREE.CylinderGeometry(0.75, 0.75, 1, 8), mat(x, 80 + i * 3.5, z), i % 2 ? red : white);
-  fine.add(new THREE.SphereGeometry(0.5, 10, 8), mat(x, 94.3, z), new THREE.MeshBasicMaterial({ color: '#ff3b30' }));
+  b.add(new THREE.CylinderGeometry(0.35, 0.7, 16, 8), tip(mat(x, 86, z)), red);
+  for (let i = 0; i < 4; i++) b.add(new THREE.CylinderGeometry(0.75, 0.75, 1, 8), tip(mat(x, 80 + i * 3.5, z)), i % 2 ? red : white);
+  fine.add(new THREE.SphereGeometry(0.5, 10, 8), tip(mat(x, 94.3, z)), new THREE.MeshBasicMaterial({ color: d.broken ? '#3a2a26' : '#ff3b30' }));
+  // Knickstelle: verbogene Streben
+  if (bend) for (let i = 0; i < 6; i++) fine.add(new THREE.BoxGeometry(0.25, 3, 0.25), mat(x + Math.cos(i) * 1.8, BEND_Y + 0.5, z + Math.sin(i) * 1.8, Math.sin(i * 3) * 0.9, 0, Math.cos(i * 5) * 0.9), i % 2 ? red : '#5a4034');
 }
 
 // ---------- Ruinen ----------
@@ -865,6 +911,7 @@ function addRuin(b, fine, d, { mat }) {
   }
   // Schuttberg
   for (const t of d.tiers) addRubble(b, fine, t, color, rand, mat);
+  if (d.section) addSection(b, fine, d, d.section, facade, rand, mat);
   // abgestürzte Fassadenplatte flach auf dem Schutt der Fallseite
   const main = d.tiers[d.mainTier];
   const along = d.fall < 2 ? 'z' : 'x';
@@ -873,6 +920,63 @@ function addRuin(b, fine, d, { mat }) {
   // Fassadenseite nach oben: die Platte liegt auf der Seite
   const tilt = 0.12 + rand() * 0.1;
   b.add(geo, mat(main.x, main.y0 + main.h + 0.35, main.z, along === 'x' ? tilt : 0, (rand() - 0.5) * 0.4, along === 'z' ? tilt : 0), facade);
+}
+
+// Abgebrochenes Turmstück, das quer über Schutt und Straße liegt (Kollision: shared/ruins.js, vier Stufen)
+function addSection(b, fine, d, sec, facade, rand, mat) {
+  const fdx = [1, -1, 0, 0][d.fall], fdz = [0, 0, 1, -1][d.fall];
+  const { nx, nz, Ls, ws, T, hNear, y0 } = sec;
+  const a = Math.atan2(hNear, Ls);
+  const cx = nx + fdx * Ls / 2, cz = nz + fdz * Ls / 2, cy = y0 + hNear / 2 + T / 2;
+  if (fdz) b.add(facadeBox(ws, Ls, T), mat(cx, cy, cz, fdz * (Math.PI / 2 + a), 0, 0), facade);
+  else b.add(facadeBox(T, Ls, ws), mat(cx, cy, cz, 0, 0, -fdx * (Math.PI / 2 + a)), facade);
+  // gezackte Bruchkante am Ende und Brocken drumherum
+  const ex = nx + fdx * Ls, ez = nz + fdz * Ls;
+  for (let i = 0; i < 8; i++) {
+    const u = (rand() - 0.5) * ws;
+    b.add(new THREE.BoxGeometry(1 + rand() * 1.6, 0.8 + rand() * 1.4, 1 + rand() * 1.6), mat(ex + (fdz ? u : fdx * rand() * 1.5), y0 + rand() * T * 0.8, ez + (fdx ? u : fdz * rand() * 1.5), rand(), rand() * 6, rand()), RUBBLE[Math.floor(rand() * RUBBLE.length)]);
+    fine.add(new THREE.BoxGeometry(0.06, 1.6, 0.06), mat(ex + (fdz ? u : 0), y0 + T * (0.2 + rand() * 0.6), ez + (fdx ? u : 0), fdz * 1.2 + (rand() - 0.5), 0, -fdx * 1.2 + (rand() - 0.5)), '#5a4034');
+  }
+}
+
+// Ausgebrannter Bus (längs oder quer, manchmal auf der Seite)
+function addBus(b, fine, d, { mat }) {
+  const rand = mulberry32(d.seed >>> 0);
+  const L = 11, W = 2.6, H = 3.1;
+  const ry = d.alongX ? Math.PI / 2 : 0;
+  const base = mat(d.x, d.y0 + 0.35, d.z, 0, ry + (rand() - 0.5) * 0.06, 0);
+  if (d.side) base.multiply(new THREE.Matrix4().makeRotationZ(Math.PI / 2).setPosition(H / 2 - 0.05, W / 2, 0));
+  const part = (geo, px, py, pz, color, rx = 0, rz = 0) => b.add(geo, base.clone().multiply(new THREE.Matrix4().compose(new THREE.Vector3(px, py, pz), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, 0, rz)), new THREE.Vector3(1, 1, 1))), color);
+  const paint = darker(d.color, 0.34);
+  part(new THREE.BoxGeometry(W, 1.3, L), 0, 0.95, 0, paint);
+  // Rußflecken und verbrannte Stellen an beiden Seiten
+  for (let i = 0; i < 7; i++) {
+    const s = rand() < 0.5 ? -1 : 1;
+    part(new THREE.BoxGeometry(0.06, 0.6 + rand() * 0.9, 1 + rand() * 2.6), s * (W / 2 + 0.02), 0.9 + rand() * 0.9, (rand() - 0.5) * (L - 2), rand() < 0.6 ? '#1b1715' : '#3b2a22');
+  }
+  part(new THREE.BoxGeometry(W - 0.1, 1.1, L - 0.4), 0, 2.15, 0, '#1a1614');
+  part(new THREE.BoxGeometry(W, 0.25, L), 0, H - 0.1, 0, '#4a3e37', 0.02, 0);
+  for (let i = -4; i <= 4; i++) part(new THREE.BoxGeometry(W + 0.04, 1.1, 0.16), 0, 2.15, i * 1.2, paint);
+  part(new THREE.BoxGeometry(W * 0.9, 0.5, 2.5), 0.1, H + 0.15, -2 + rand() * 3, '#3a302b', 0.2, 0.1);
+  for (const z of [-3.6, 3.6]) for (const s of [-1, 1]) part(new THREE.CylinderGeometry(0.45, 0.45, 0.3, 10), s * 1.15, 0.45, z, '#2a2624', 0, Math.PI / 2);
+}
+
+// Abgestürzter Hubschrauber auf einem Dach
+function addHeli(b, fine, d, { mat }) {
+  const rand = mulberry32(d.seed >>> 0);
+  const base = mat(d.x, d.y0, d.z, 0, d.yaw, d.roll);
+  const part = (geo, px, py, pz, color, rx = 0, ry = 0, rz = 0, batch = b) => batch.add(geo, base.clone().multiply(new THREE.Matrix4().compose(new THREE.Vector3(px, py, pz), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)), new THREE.Vector3(1, 1, 1))), color);
+  part(new THREE.BoxGeometry(3.6, 1.7, 1.9), 0, 1.15, 0, '#3e4a3a');
+  part(new THREE.BoxGeometry(1.2, 1.2, 1.7), -2.1, 1.0, 0, '#1d1a18', 0, 0, -0.3);
+  part(new THREE.BoxGeometry(4.2, 0.45, 0.45), 3.6, 1.5, 0, '#3e4a3a', 0, 0.3, 0.15);
+  part(new THREE.BoxGeometry(0.3, 1.3, 0.8), 5.6, 2.0, 0.5, '#3e4a3a', 0.2, 0.3, 0.2);
+  for (const s of [-1, 1]) part(new THREE.BoxGeometry(3.8, 0.12, 0.12), -0.2, 0.15, s * 0.95, '#2b2b2b');
+  part(new THREE.CylinderGeometry(0.2, 0.2, 0.5, 8), 0, 2.2, 0, '#2b2b2b');
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * TAU + rand() * 0.3;
+    part(new THREE.BoxGeometry(4.2, 0.08, 0.35), Math.cos(a) * 2.1, 2.4 - (rand() * 0.8), Math.sin(a) * 2.1, '#262626', (rand() - 0.5) * 0.6, -a, -0.25 - rand() * 0.4, fine);
+  }
+  part(new THREE.BoxGeometry(3.4, 0.05, 1.7), 0, 2.01, 0, '#2c2420');
 }
 
 // Hochgedrückte Asphaltplatten an den Rissrändern, Brocken in den Kratern
@@ -945,6 +1049,8 @@ function addHouseRuin(b, fine, d, { mat }) {
 export function addCityDecor(b, fine, d, helpers) {
   switch (d.type) {
     case 'houseRuin': addHouseRuin(b, fine, d, helpers); break;
+    case 'bus': addBus(b, fine, d, helpers); break;
+    case 'heli': addHeli(b, fine, d, helpers); break;
     case 'debris': addRubble(b, fine, d, '#8d877e', mulberry32(d.seed >>> 0), helpers.mat); break;
     case 'ruin': addRuin(b, fine, d, helpers); break;
     case 'cracks': addCracks(b, fine, d, helpers); break;

@@ -159,7 +159,7 @@ export function buildCity(placer, rand) {
       world.colliders.push({ t: 'b', x: x + s * (deckHalf - 0.15), z, hx: 0.15, hz: rail, h: 1.1, y0: deck + 0.6, type: 'rail' });
       world.colliders.push({ t: 'b', x, z: z + s * (deckHalf - 0.15), hx: rail, hz: 0.15, h: 1.1, y0: deck + 0.6, type: 'rail' });
     }
-    world.decor.push({ type: 'tvtower', x, z, y0: 0, deck, legs, deckHalf });
+    world.decor.push({ type: 'tvtower', x, z, y0: 0, deck, legs, deckHalf, broken: Boolean(world.ruins) });
     for (const [u, v] of [[-3, 0], [3, 1.5]]) addBox(x + u, z + v, 0.65, 0.65, 1.3, { type: 'crate' });
     loot(x, z, 'center');
     world.hotspots.push({ x, z, label: 'Fernsehturm', kind: 'tower' });
