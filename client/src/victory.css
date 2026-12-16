@@ -19,17 +19,13 @@
 }
 body.slowmo #slowmo { display: block; }
 body.slowmo #game { filter: sepia(.35) saturate(.75) contrast(1.05); transition: filter .4s; }
-/* Auf dem Handy liegen oben Pause/Übersicht: Streifen schmaler, Hinweis links über dem Joystick-Bereich frei lassen */
-body.touch #slowmo i { height: 5vh; min-height: 16px; }
-/* Rechts unten liegt auf dem Handy der Feuerknopf: dort reichen Streifen und Farbton */
-body.touch #slowmo span { display: none; }
 @keyframes slowmo-in { from { transform: translateY(var(--from, -100%)); } }
 @keyframes slowmo-blink { from { opacity: .55; } to { opacity: 1; } }
 
 /* ---------- Siegesbild ---------- */
 #victory {
   position: fixed; inset: 0; z-index: 30; display: flex; align-items: center; justify-content: center;
-  padding: max(16px, env(safe-area-inset-top, 0px)) max(20px, env(safe-area-inset-right, 0px)) max(16px, env(safe-area-inset-bottom, 0px)) max(20px, env(safe-area-inset-left, 0px));
+  padding: 16px 20px;
   overflow: hidden auto; color: var(--ink);
   background:
     radial-gradient(ellipse at 50% 45%, transparent 55%, #7a5a2a40 100%),
@@ -130,14 +126,7 @@ body.touch #slowmo span { display: none; }
   to { transform: translateY(115vh) translateX(-20px) rotate(420deg); }
 }
 
-/* Schmale Fenster und Hochformat: untereinander */
-@media (max-width: 760px) and (orientation: portrait) {
-  .v-sheet { grid-template-columns: 1fr; }
-  .v-text { align-items: center; text-align: center; }
-  .v-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .v-buttons { justify-content: center; }
-}
-/* Handy quer (wenig Höhe): kleinere Abstände, Knöpfe kompakt */
+/* Niedrige Fenster: kleinere Abstände, Knöpfe kompakt */
 @media (max-height: 520px) {
   .v-stats { gap: 6px; }
   .v-stats li { padding: 4px 8px; }

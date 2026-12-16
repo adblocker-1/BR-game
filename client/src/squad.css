@@ -62,19 +62,7 @@ body.paper #hud .bar.hp.downed div, #hud .bar.hp.downed div { background: repeat
 /* Siegesbild: mehrere Namen kleiner */
 #victory .v-name.team { font-size: clamp(1rem, 3.4vw, 1.9rem); line-height: 1.2; }
 
-/* Handy: Team-Übersicht schmaler, Hinweis höher (über den Tasten) */
-/* Handy: eine Zeile je Person (Punkt, Name, Balken), damit die Liste nicht in den Joystick ragt */
-/* Oben zwischen Pause-/Übersichtstasten und Minikarte (links sitzt auf dem Handy die zweite Feuertaste) */
-body.touch #hud .team-panel { position: fixed; top: calc(6px + env(safe-area-inset-top, 0px)); left: calc(50% + 56px); width: min(168px, calc(50vw - 172px)); gap: 2px; }
-body.touch #hud .team-panel li { font-size: .62rem; padding: 1px 5px; grid-template-columns: 8px 58px 1fr; grid-template-rows: auto; column-gap: 5px; border-left-width: 4px; }
-body.touch #hud .team-panel li i { width: 8px; height: 8px; border-width: 1px; }
-body.touch #hud .team-panel li .st { display: none; }
-body.touch #hud .team-panel li .tb { grid-column: auto; height: 6px; }
-body.touch #revive-panel { top: 56%; min-width: 0; font-size: .8rem; }
-/* Beim Wiederbeleben braucht man die Waffenfelder nicht (Schießen bricht ab): Platz für den Fortschritt */
-body.touch #hud:has(#revive-panel:not(.hidden)) .hud-br { display: none; }
-body.touch #revive-panel .bar.rv { width: 160px; }
-#touch-ui.downed :is(.t-fire, .t-fire2, .t-jump, .t-crouch, .t-aim, .t-vehicle) { display: none; }
+/* Niedrige Fenster: Team-Übersicht ohne Statuszeile */
 @media (max-height: 430px) {
   #hud .team-panel li .st { display: none; }
 }

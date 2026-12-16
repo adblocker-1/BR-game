@@ -88,9 +88,8 @@ export class Game {
     this.rockets = new RocketView(this.scene, this.effects);
     this.menu = null;
     this.joining = false;
-    // Handys und Tablets starten auf „Niedrig“, solange nichts anderes gespeichert ist
     const savedQuality = localStorage.getItem('kumo.quality');
-    this.qualityName = QUALITY[savedQuality] ? savedQuality : input.touchMode ? 'low' : 'high';
+    this.qualityName = QUALITY[savedQuality] ? savedQuality : 'high';
     this.applyQuality();
 
     this.tmpV = new THREE.Vector3();
@@ -564,9 +563,7 @@ export class Game {
       if (!this.driveHinted) {
         this.driveHinted = true;
         const b = this.input.binds;
-        this.hud.toast(this.input.touchMode
-          ? 'Joystick hoch = Gas, runter = Bremse/Rückwärts, seitlich = lenken · „Bremse“ = Handbremse'
-          : `${b.label('fwd')} Gas · ${b.label('back')} Bremse/Rückwärts · ${b.label('left')}/${b.label('right')} lenken · ${b.label('jump')} Handbremse · ${b.label('vehicle')} aussteigen`);
+        this.hud.toast(`${b.label('fwd')} Gas · ${b.label('back')} Bremse/Rückwärts · ${b.label('left')}/${b.label('right')} lenken · ${b.label('jump')} Handbremse · ${b.label('vehicle')} aussteigen`);
       }
     }
   }
@@ -596,7 +593,6 @@ export class Game {
       if (v && f.i > 6) this.effects.impact(this.tmpV.set(f.x, v.pos.y + 0.7, f.z), '#ffe08a', Math.min(12, Math.round(f.i / 2)));
       if (mine) {
         this.trauma = Math.min(1, this.trauma + Math.min(0.6, f.i / 30));
-        this.input.vibrate(Math.min(90, 20 + f.i * 3));
       }
       return;
     }
@@ -608,7 +604,6 @@ export class Game {
       const vol = this.volumeAt(f.x, f.z, 160);
       this.sfx.explosion(this.sfx.spot(f.x, f.z, 200));
       this.trauma = Math.min(1, this.trauma + 0.9 * vol * vol);
-      if (vol > 0.6) this.input.vibrate(120);
       if (v) {
         v.dead = true;
         v.model.dispose();
@@ -675,13 +670,11 @@ export class Game {
       if (f.v === this.myId) {
         this.hud.damageFlash();
         this.sfx.hurt();
-        this.input.vibrate(f.d >= 30 ? 70 : 35);
         this.trauma = Math.min(1, this.trauma + 0.3 + Math.min(0.4, f.d / 120));
       }
       if (f.a === this.myId && v) {
         this.hud.hitmarker(!!f.hs);
         this.sfx.hit(!!f.hs);
-        this.input.vibrate(f.hs ? 18 : 10);
         const sp = this.tmpV.copy(v.pos).add(new THREE.Vector3((Math.random() - 0.5) * 0.6, 2.1, 0)).project(this.camera);
         if (sp.z < 1) this.hud.damageNumber((sp.x * 0.5 + 0.5) * window.innerWidth, (-sp.y * 0.5 + 0.5) * window.innerHeight, f.d, !!f.hs);
       }
@@ -710,20 +703,18 @@ export class Game {
     const vol = this.volumeAt(f.x, f.z, 150);
     this.sfx.explosion(this.sfx.spot(f.x, f.z, 200, 0.85, f.y));
     this.trauma = Math.min(1, this.trauma + 0.7 * vol * vol);
-    if (vol > 0.7) this.input.vibrate(90);
   }
 
   // Teams: niedergeschlagen (dn), Wiederbeleben beginnt (rs) bzw. geschafft (rv)
   handleTeamFx(f) {
     const p = this.players.get(f.s);
     const name = p ? p.name : '';
-    const useKey = this.input.touchMode ? '„Helfen“' : this.input.binds.label('use');
+    const useKey = this.input.binds.label('use');
     if (f.k === 'dn') {
       if (p && (p.inView || f.s === this.myId)) this.effects.dust(p.pos, 8, '#efe3c8', 0.9);
       if (f.s === this.myId) {
         this.sfx.knocked();
         this.trauma = Math.min(1, this.trauma + 0.6);
-        this.input.vibrate(120);
         this.input.mouseDown = false;
         this.hud.center('Niedergeschlagen!', 'Kriech zu deinem Team – es kann dich wiederbeleben', 3200);
       } else if (this.mates.has(f.s)) {
@@ -966,7 +957,6 @@ export class Game {
       me?.model.recoil();
       this.sfx.shot(id);
       this.trauma = Math.min(1, this.trauma + TRAUMA.rocket);
-      this.input.vibrate(40);
       return;
     }
     let t = raycastWorld(this.world, piv.x, piv.y, piv.z, dir.x, dir.y, dir.z, W.range);
@@ -1519,13 +1509,12 @@ export class Game {
     this.sun.position.copy(center).add(sunOffset);
   }
 
-  // Zielen mit Schusswaffen (Rechtsklick bzw. Touch-Knopf): Zoom und Visier je Waffe, nicht im Sprint, Slide,
+  // Zielen mit Schusswaffen (Rechtsklick): Zoom und Visier je Waffe, nicht im Sprint, Slide,
   // Gleitflug, auf dem Drachen oder im Fahrzeug. Zielfernrohr (Falkenauge, Präzisionsgewehr): Blick durchs Glas.
   updateScope(dt, gliding, riding) {
     const held = this.myAlive && !this.ended ? this.me?.sl[this.activeSlot] : null;
     const W = held ? weaponStats(WEAPON_IDS[held[0]], held[2]) : null;
     const canScope = !!(W?.aim && this.local && !gliding && !riding && !this.local.downed);
-    if (!canScope) this.input.aimToggle = false;
     const want = canScope && this.input.aiming && !this.local.sprinting && !this.local.sliding;
     if (want) {
       this.scopeZoom = W.aim.zoom;
@@ -1559,7 +1548,7 @@ export class Game {
     // Einmal pro Partie erklären, wie das Zielen geht
     if (canScope && !this.scopeHinted) {
       this.scopeHinted = true;
-      this.hud.toast(this.input.touchMode ? 'Zielen: Knopf „Zielen“ antippen (weniger Streuung)' : `Zielen: ${this.input.binds.label('aim')} gedrückt halten (weniger Streuung)`);
+      this.hud.toast(`Zielen: ${this.input.binds.label('aim')} gedrückt halten (weniger Streuung)`);
     }
   }
 
@@ -1675,7 +1664,6 @@ export class Game {
 
   // Hinweis unten in der Mitte: auf dem Drachen Absprung-Countdown, sonst Gleitsteuerung
   glideTip() {
-    const touch = this.input.touchMode;
     const key = (id) => {
       const name = id === 'move' ? this.input.binds.moveLabel() : this.input.binds.label(id);
       return `<kbd>${name.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c])}</kbd>`;
@@ -1685,16 +1673,14 @@ export class Game {
       // Freier Fall: Höhe über dem Boden, Schirm öffnen
       const h = Math.max(0, Math.round(L.y - groundHeight(this.world, L.x, L.z, L.y)));
       const auto = `öffnet bei ${CHUTE_AUTO_HEIGHT} m · <b>${h} m</b>`;
-      // Am Handy kurz (die Schirm-Taste rechts unten soll den Hinweis auch auf kleinen Handys nicht verdecken)
-      if (touch) return `<b>${h} m</b> · öffnet bei ${CHUTE_AUTO_HEIGHT} m`;
       return `${key('move')} Lenken · ${key('jump')} Fallschirm öffnen · ${key('sprint')} Sturzflug · ${auto}`;
     }
-    if (!this.riding) return touch ? '<kbd>Joystick</kbd> Gleiten · <kbd>Sinken</kbd> schneller landen' : `${key('move')} Gleiten · ${key('sprint')} Schneller sinken`;
+    if (!this.riding) return `${key('move')} Gleiten · ${key('sprint')} Schneller sinken`;
     const t = this.serverNow();
     const r = this.dragonRoute;
     if (t < r.open) return `Der Wolkendrache fliegt über ${this.world?.map?.kind === 'city' ? 'die Stadt' : 'das Tal'} · Absprung in ${Math.ceil(r.open - t)} s`;
     const auto = `automatisch in ${Math.max(0, Math.ceil(r.forced - t))} s`;
-    return touch ? `<kbd>Abspringen</kbd> tippen · Wischen zum Umsehen · ${auto}` : `${key('jump')} Abspringen · <kbd>Maus</kbd> Umsehen · ${auto}`;
+    return `${key('jump')} Abspringen · <kbd>Maus</kbd> Umsehen · ${auto}`;
   }
 
   updateHud() {
@@ -1727,12 +1713,10 @@ export class Game {
 
     // Hinweis zum Aufnehmen von Waffen
     let prompt = null;
-    let canUse = false;
     const reviveMate = this.myAlive && !this.ended && this.local && !downed && !drive && !this.local.gliding && !me?.rv ? this.nearestDownedMate() : null;
     if (reviveMate) {
       // Wiederbeleben hat Vorrang vor dem Aufnehmen (gleiche Taste)
-      prompt = `${this.input.touchMode ? '' : `[${this.input.binds.label('use')}] `}Wiederbeleben: ${reviveMate.name}`;
-      canUse = true;
+      prompt = `[${this.input.binds.label('use')}] Wiederbeleben: ${reviveMate.name}`;
       hud.setPromptColor('#5ff2a0');
     } else if (this.myAlive && this.local && !this.local.gliding && !drive && !downed && me) {
       let best = null;
@@ -1751,8 +1735,7 @@ export class Game {
         const label = weaponLabel(best.w, best.r);
         const own = me.sl.find((s) => s && WEAPON_IDS[s[0]] === best.w);
         const full = me.sl.every(Boolean);
-        const key = this.input.touchMode ? '' : `[${this.input.binds.label('use')}] `;
-        canUse = !own;
+        const key = `[${this.input.binds.label('use')}] `;
         const swap = me.sl[this.activeSlot >= 1 ? this.activeSlot : 1];
         prompt = own ? (best.r > (own[2] || 0) ? `${label}: wird automatisch aufgewertet` : `${label}: Munition wird automatisch aufgenommen`)
           : full ? `${key}${label} aufnehmen (tauscht ${weaponLabel(WEAPON_IDS[swap[0]], swap[2])})`
@@ -1762,7 +1745,7 @@ export class Game {
     }
     // Fahrzeug: Einsteigen anbieten bzw. am Steuer Zustand und Tempo zeigen
     const near = !drive && !downed && this.myAlive && !this.ended && this.local && !this.local.gliding && !this.riding ? this.nearestVehicle() : null;
-    const key = (id) => (this.input.touchMode ? '' : `[${this.input.binds.label(id)}] `);
+    const key = (id) => `[${this.input.binds.label(id)}] `;
     if (near && !prompt) {
       prompt = `${key('vehicle')}Einsteigen: ${vehicleStats(near.type).name}`;
       hud.setPromptColor('#9fe4ff');
@@ -1774,21 +1757,17 @@ export class Game {
         name: T.name,
         hp: v ? v.hp / T.hp : 1,
         kmh: Math.round(Math.abs(drive.speed) * 3.6),
-        hint: this.input.touchMode ? '' : `<kbd>${escapeKey(this.input.binds.label('vehicle'))}</kbd> Aussteigen`,
+        hint: `<kbd>${escapeKey(this.input.binds.label('vehicle'))}</kbd> Aussteigen`,
       });
     } else hud.setVehicle(null);
     hud.setGliding(!!(this.myAlive && this.local?.gliding));
     hud.setGlideTip(this.glideTip());
     hud.setPrompt(prompt);
-    this.input.touch?.setContext({
-      riding: this.riding, gliding: !!(this.myAlive && this.local?.gliding), freefall: !!(this.myAlive && this.local?.gliding && this.local.chute === false), canUse, alive: this.myAlive && !this.ended, ...this.scopeState,
-      driving: !!drive, canDrive: !!near, useLabel: reviveMate ? 'Helfen' : 'Nehmen', downed,
-    });
 
     if (!this.myAlive && !this.ended) {
       const s = this.players.get(this.spectateId);
       const teamText = this.mates.has(this.spectateId) ? ' (dein Team)' : '';
-      hud.setSpectate(s && s.alive ? `Du schaust ${s.name}${teamText} zu · ${this.input.touchMode ? 'Tippen' : 'Klick'}: nächster Spieler` : 'Zuschauermodus');
+      hud.setSpectate(s && s.alive ? `Du schaust ${s.name}${teamText} zu · Klick: nächster Spieler` : 'Zuschauermodus');
     } else {
       hud.setSpectate(null);
     }
