@@ -16,6 +16,9 @@ export const CHANGELOG = [
       { type: 'besser', text: 'Das Startmenü zeigt Karte, Modus und Sicht als kleine Fotos. Das gewählte Foto ist eingeklebt und farbig.' },
       { type: 'besser', text: 'Auf dem Drachen, im freien Fall, am Fallschirm und im Fahrzeug zeigt die Kamera dich von hinten, nach der Landung und beim Aussteigen geht es zurück in die Ich-Sicht.' },
       { type: 'fix', text: 'Beim Zielen ragt die Waffe nicht mehr in Wände oder Gegner hinein, und die Kamera schaut an Wänden nicht mehr hindurch.' },
+    ],
+  },
+  {
     version: '1.17.0',
     date: '2026-12-16',
     title: 'Tokio in Trümmern',
