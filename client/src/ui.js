@@ -343,8 +343,22 @@ export class Menu {
       b.addEventListener('click', () => this.selectTeam(size));
       $('team-list').append(b);
     }
+    // Perspektive: eigener Spielmodus, in der Partie nicht umschaltbar (alle Teilnehmer spielen gleich)
+    this.view = localStorage.getItem('kumo.view') === 'first' ? 'first' : 'third';
+    const views = [['third', '3. Person', 'Schulterkamera'], ['first', '1. Person', 'Nur Ich-Sicht']];
+    for (const [id, name, sub] of views) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'map-card view-card';
+      b.dataset.view = id;
+      b.setAttribute('role', 'radio');
+      b.innerHTML = `<b>${name}</b><small>${sub}</small>`;
+      b.addEventListener('click', () => this.selectView(id));
+      $('view-list').append(b);
+    }
     this.selectMap(this.map);
     this.selectTeam(this.team);
+    this.selectView(this.view);
     const list = $('char-list');
     for (const c of CHARACTERS) {
       const b = document.createElement('button');
@@ -429,6 +443,14 @@ export class Menu {
     this.updateHints();
   }
 
+  selectView(id) {
+    this.view = id === 'first' ? 'first' : 'third';
+    localStorage.setItem('kumo.view', this.view);
+    for (const el of document.querySelectorAll('#view-list .view-card')) el.setAttribute('aria-checked', el.dataset.view === this.view);
+    $('map-stage').dataset.view = this.view;
+    this.updateHints();
+  }
+
   // Untertitel der Startknöpfe passend zu Karte und Modus
   updateHints() {
     if (!this.team) return;
@@ -436,6 +458,7 @@ export class Menu {
     const n = teamPlayerCount(m.maxPlayers, this.team);
     $('multi-hint').textContent = this.team === 1 ? `Online mit bis zu ${n} Spielern` : `${n / this.team} Teams à ${this.team} · KI füllt auf`;
     $('single-hint').textContent = this.team === 1 ? 'Gegen KI' : `Mit KI-Team gegen ${n / this.team - 1} Teams`;
+
   }
 
   select(id) {
@@ -455,7 +478,7 @@ export class Menu {
     const code = $('code-input').value.trim();
     localStorage.setItem('kumo.name', name);
     localStorage.setItem('kumo.code', code);
-    return { name, code, character: this.selected, map: this.map, team: this.team };
+    return { name, code, character: this.selected, map: this.map, team: this.team, view: this.view };
   }
 
   play(mode) {

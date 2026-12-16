@@ -68,6 +68,7 @@
           <div class="match-options">
             <div id="map-list" class="map-list" role="radiogroup" aria-label="Karte"></div>
             <div id="team-list" class="map-list team-list" role="radiogroup" aria-label="Modus: Solo, Duo oder Squad"></div>
+            <div id="view-list" class="map-list view-list" role="radiogroup" aria-label="Perspektive"></div>
             <label>Spielername
               <input id="name-input" type="text" maxlength="16" placeholder="Zufälliger Name" autocomplete="off" />
             </label>
@@ -87,13 +88,6 @@
               <span>Empfindlichkeit</span>
               <input id="sens-input" type="range" min="0.3" max="2.5" step="0.1" />
               <output id="sens-out"></output>
-            </label>
-            <label class="field inline">
-              <span>Kamera</span>
-              <select id="view-input">
-                <option value="third">Schulterkamera (3. Person)</option>
-                <option value="first">Ich-Perspektive (1. Person)</option>
-              </select>
             </label>
             <label class="field inline">
               <span>Grafik</span>
@@ -250,7 +244,6 @@
         </button>
         <div class="touch-top">
           <button id="t-pause" aria-label="Pause"><svg viewBox="0 0 24 24"><path d="M8 5V19M16 5V19"/></svg></button>
-          <button id="t-view" aria-label="Ich-Perspektive an oder aus"><svg viewBox="0 0 24 24"><path d="M2 12C5 6.5 19 6.5 22 12C19 17.5 5 17.5 2 12Z"/><circle cx="12" cy="12" r="3"/></svg></button>
           <button id="t-board" aria-label="Teilnehmerübersicht"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2 20C3 14 15 14 16 20M15 4.5A3.5 3.5 0 0 1 15 11.5M18 14C20 15 21.5 17 22 20"/></svg></button>
         </div>
       </div>

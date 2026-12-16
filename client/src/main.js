@@ -271,25 +271,6 @@ $('slots').addEventListener('pointerdown', (e) => {
 // Früher gab es eine Design-Auswahl; „Paperwork“ ist jetzt das einzige Design.
 localStorage.removeItem('kumo.theme');
 
-// Kamera: Schulterkamera oder Ich-Perspektive (Einstellungen, Taste V, Touch-Knopf oben)
-const viewSelect = $('view-input');
-const showView = () => {
-  viewSelect.value = game.firstPerson ? 'first' : 'third';
-  $('t-view').classList.toggle('active', game.firstPerson);
-};
-viewSelect.addEventListener('change', () => game.setFirstPerson(viewSelect.value === 'first'));
-game.onViewChange = showView;
-showView();
-input.on('view', () => {
-  if (phase !== 'playing') return;
-  game.setFirstPerson(!game.firstPerson);
-  hud.toast(`${game.firstPerson ? 'Ich-Perspektive' : 'Schulterkamera'} (${input.binds.label('view')})`);
-});
-$('t-view').addEventListener('click', () => {
-  game.setFirstPerson(!game.firstPerson);
-  hud.toast(game.firstPerson ? 'Ich-Perspektive' : 'Schulterkamera');
-});
-
 const touchSelect = $('touch-input');
 touchSelect.value = input.touchPref;
 touchSelect.addEventListener('change', () => input.setTouchPref(touchSelect.value));
