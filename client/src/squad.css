@@ -79,12 +79,3 @@ body.touch #revive-panel .bar.rv { width: 160px; }
   #hud .team-panel li .st { display: none; }
 }
 
-/* Perspektive (3. oder 1. Person) als eigene Zeile unter der Moduswahl: zwei Karten */
-.view-list { grid-template-columns: repeat(2, 1fr) !important; margin-top: -2px; }
-/* Stempel auf dem Kartenbild, wenn die Ich-Perspektive gewählt ist */
-#map-stage[data-view="first"]::after {
-  content: '1. Person'; position: absolute; top: 10px; right: 12px; z-index: 2; padding: 3px 9px;
-  font: 800 13px/1.2 var(--type, monospace); letter-spacing: .08em; text-transform: uppercase;
-  color: var(--stamp, #c8372d); border: 2.5px solid currentColor; border-radius: 4px; background: #f4ecd9d9;
-  transform: rotate(6deg); box-shadow: 1px 2px 0 #2a211833;
-}

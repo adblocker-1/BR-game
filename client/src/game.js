@@ -79,8 +79,7 @@ export class Game {
     this.camera.rotation.order = 'YXZ';
     this.scene.add(this.camera); // Kinder der Kamera (Waffe in der Ich-Sicht) werden mitgezeichnet
     this.viewModel = null;
-    // Ich-Perspektive (Taste V, Einstellungen, Touch-Knopf); gespeichert im Browser
-    this.firstPerson = localStorage.getItem('kumo.view') === 'first';
+    this.firstPerson = false; // Ich-Perspektive: kommt mit dem Partiestart vom Server (Modus „1. Person“)
     const lights = setupLights(this.scene);
     this.sun = lights.sun;
     this.hemi = lights.hemi;
@@ -292,6 +291,8 @@ export class Game {
     this.total = data.players.length;
     // Teams (Duo/Squad): eigenes Team mit Farben, Markierungen und Übersicht
     this.teamSize = data.team || 1;
+    // Perspektive gilt für die ganze Partie (eigener Modus, nicht umschaltbar)
+    this.firstPerson = data.view === 'first';
     this.teamCount = data.teams || data.players.length;
     this.aliveTeams = this.teamCount;
     this.myTeam = data.players.find((p) => p.id === this.myId)?.team ?? 0;
@@ -367,7 +368,7 @@ export class Game {
     this.vmSprint = 0;
     this.vmBob = 0;
     this.vmSway = { x: 0, y: 0, yaw: null, pitch: 0 };
-    this.fpT = this.firstPerson ? 1 : 0; // 0 = Schulterkamera, 1 = Ich-Perspektive
+    this.fpT = 0; // 0 = Schulterkamera, 1 = Ich-Perspektive (Start auf dem Drachen: Schulterkamera)
     this.scopeShown = -1;
     this.sightShown = '';
     // Drachenflug zum Start (Route aus dem Server, Position aus der Partiezeit)
@@ -867,13 +868,6 @@ export class Game {
     this.prediction.timeScale = 1;
     this.photoWanted = true; // nächstes Bild als „Foto“ für das Siegesbild festhalten
     this.input.exitLock();
-  }
-
-  // Ich-Perspektive an/aus (bleibt für die nächsten Partien gespeichert)
-  setFirstPerson(on) {
-    this.firstPerson = !!on;
-    localStorage.setItem('kumo.view', on ? 'first' : 'third');
-    this.onViewChange?.();
   }
 
   // Liefert das zuletzt festgehaltene Bild (JPEG-Data-URL) oder null
@@ -1621,13 +1615,12 @@ export class Game {
     const bobY = -Math.abs(Math.cos(this.vmBob)) * 0.012 * walk;
     const run = this.vmSprint * free;
     if (vm.id === 'blade') {
-      // Klinge rechts unten, Spitze nach vorn oben; Hieb quer durchs Bild
+      // Klinge rechts unten, Spitze nach vorn oben; Hieb schräg von rechts oben quer durchs Bild
       const sv = this.vmSwing > 0 ? Math.sin((1 - this.vmSwing) * Math.PI) : 0;
-      const dir = me?.model.swingDir || 1;
-      vm.group.position.set(0.24 + bobX - sw.x * 0.5 - sv * 0.22 * dir, -0.3 + bobY - sw.y * 0.5 - run * 0.04 + sv * 0.08, -0.5 + sv * 0.1)
+      vm.group.position.set(0.24 + bobX - sw.x * 0.5 - sv * 0.34, -0.3 + bobY - sw.y * 0.5 - run * 0.04 + sv * 0.06, -0.5 - sv * 0.05)
         .multiplyScalar(k);
       vm.group.scale.setScalar(k);
-      vm.group.rotation.set(0.25 - run * 0.4 - sv * 0.6, 0.35 + sv * 1.2 * dir, -0.25 - sv * 0.5 * dir);
+      vm.group.rotation.set(0.25 - run * 0.4 - sv * 0.3, 0.35 + sv * 0.9, -0.25 + sv * 0.9);
       return;
     }
     const back = vm.rear + 0.3;
