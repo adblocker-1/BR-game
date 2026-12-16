@@ -6,6 +6,18 @@
 
 export const CHANGELOG = [
   {
+    version: '1.23.0',
+    date: '2026-12-16',
+    title: 'Konten und Gastzugang',
+    changes: [
+      { type: 'neu', text: 'Vor dem Hauptmenü gibt es jetzt einen Startbildschirm: Anmelden, Konto anlegen (nur Benutzername und Kennwort) oder als Gast spielen.' },
+      { type: 'neu', text: 'Mit „Angemeldet bleiben“ geht es 30 Tage lang direkt ins Hauptmenü. Im Menü steht, als wer du spielst, dort kannst du dich auch abmelden.' },
+      { type: 'besser', text: 'Die Rangliste zählt nur noch angemeldete Spieler. Jeder Name gehört genau einem Konto, niemand kann unter deinem Namen spielen.' },
+      { type: 'besser', text: 'Gäste bekommen automatisch einen Namen wie „Spieler4821“ und werden nicht gewertet.' },
+      { type: 'besser', text: 'Kennwörter werden nur verschlüsselt (scrypt) gespeichert. Nach zu vielen falschen Versuchen wird die Anmeldung kurz gesperrt.' },
+    ],
+  },
+  {
     version: '1.22.0',
     date: '2026-12-16',
     title: 'Flüssigeres Spiel bei viel Betrieb',

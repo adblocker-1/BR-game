@@ -168,9 +168,10 @@ export class Room {
     return `${name.slice(0, 10)}${Math.floor(Math.random() * 999)}`;
   }
 
-  addHuman(socketId, name, character, keyHash = null) {
+  // account = { id, name } bei angemeldeten Spielern (Rangliste), sonst null (Gast)
+  addHuman(socketId, name, character, account = null) {
     const p = this.createPlayer({ name: this.uniqueName(name), character, isBot: false, socketId });
-    p.keyHash = keyHash;
+    p.account = account;
     this.bySocket.set(socketId, p);
     if (this.hostId === null) this.hostId = p.id;
     this.lobbyDirty = true;
@@ -1578,7 +1579,10 @@ export class Room {
         duration,
         winner: winner ? winner.name : null,
         winnerIsBot: winner ? winner.isBot : false,
-        participants: standings.map((s) => ({ ...s, isBot: s.bot, keyHash: this.players.get(s.id)?.keyHash || null })),
+        participants: standings.map((s) => {
+          const account = this.players.get(s.id)?.account || null;
+          return { ...s, isBot: s.bot, accountId: account?.id || null, accountName: account?.name || null };
+        }),
       });
     } catch (err) {
       this.log.error?.(`[Raum ${this.id}] Speichern der Partie fehlgeschlagen: ${err.message}`);

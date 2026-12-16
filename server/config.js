@@ -44,6 +44,8 @@ export const config = {
   // Kopfzeilen werden nur ausgewertet, wenn die Verbindung von 127.0.0.1/::1 oder aus TRUSTED_PROXIES kommt.
   trustProxy: boolEnv('TRUST_PROXY', false),
   trustedProxies: listEnv('TRUSTED_PROXIES'),
+  // Kopfzeile mit der echten Besucheradresse, z. B. CF-Connecting-IP hinter Cloudflare (nur mit TRUST_PROXY=1)
+  realIpHeader: (process.env.REAL_IP_HEADER || '').trim(),
   // Zusätzliche erlaubte Herkunftsseiten für Socket.IO (Standard: nur die eigene Seite)
   allowedOrigins: listEnv('ALLOWED_ORIGINS'),
 };

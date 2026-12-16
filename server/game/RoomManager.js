@@ -2,11 +2,10 @@
 import { randomBytes } from 'node:crypto';
 import { TICK_DT } from '../../shared/constants.js';
 import { Room } from './Room.js';
-import { sanitizeCharacter, sanitizeMode, sanitizeName, sanitizeRoomCode, sanitizeMap, sanitizeTeam } from './validation.js';
+import { sanitizeCharacter, sanitizeMode, sanitizeRoomCode, sanitizeMap, sanitizeTeam, defaultName } from './validation.js';
 import { teamPlayerCount, teamModeName } from '../../shared/teams.js';
 import { sanitizeView, viewName } from '../../shared/view.js';
 import { getMap } from '../../shared/maps.js';
-import { sanitizeDeviceKey, hashDeviceKey } from '../security.js';
 
 export class RoomManager {
   constructor({ io, db, log, config }) {
@@ -124,7 +123,6 @@ export class RoomManager {
   join(socket, payload) {
     const data = payload && typeof payload === 'object' ? payload : {};
     const mode = sanitizeMode(data.mode);
-    const name = sanitizeName(data.name);
     const character = sanitizeCharacter(data.character);
     const mapId = sanitizeMap(data.map);
     const teamSize = sanitizeTeam(data.team);
@@ -134,12 +132,10 @@ export class RoomManager {
       return { ok: false, error: 'Ungültiger Raumcode (4–8 Zeichen, Buchstaben A–Z und Ziffern).' };
     }
 
-    // Name an Gerät gebunden? (SEC-004) – nur prüfbar, wenn die Datenbank läuft
-    const keyHash = hashDeviceKey(sanitizeDeviceKey(data.key));
-    const owner = this.db?.nameOwner?.(name);
-    if (owner && owner !== keyHash) {
-      return { ok: false, error: `Der Name „${name}“ gehört bereits jemand anderem. Bitte wähle einen anderen Namen.` };
-    }
+    // Angemeldet = Kontoname (wird gewertet), sonst Gast mit Standardnamen (nicht gewertet).
+    // Einen frei gewählten Namen gibt es nicht mehr, damit niemand unter fremdem Namen spielt.
+    const account = socket.data?.sessionHash ? this.db?.sessionAccount?.(socket.data.sessionHash) : null;
+    const name = account ? account.name : (socket.data?.guestName || defaultName());
 
     this.leave(socket, 'rejoin');
 
@@ -175,7 +171,7 @@ export class RoomManager {
       }
     }
 
-    const player = room.addHuman(socket.id, name, character, keyHash);
+    const player = room.addHuman(socket.id, name, character, account ? { id: account.id, name: account.name } : null);
     socket.join(room.id);
     this.socketRoom.set(socket.id, room.id);
     this.log.info(`[Raum ${room.id}] ${player.name} beigetreten (${room.humans.length}/${room.maxPlayers})`);
@@ -190,6 +186,7 @@ export class RoomManager {
       view: room.view,
       playerId: player.id,
       name: player.name,
+      guest: !account,
       character: player.character,
       lobby: room.lobbyInfo(),
     };

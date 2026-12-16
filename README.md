@@ -50,7 +50,8 @@ Interpolation anderer Spieler               • Matchmaking/Lobbys (RoomManager)
 - **Animationen (prozedural, ohne Animationsdateien):** Schrittfrequenz nach Strecke, bewegliche Fußgelenke, seitliche Gewichtsverlagerung, richtungsabhängiger Lauf (vorwärts, rückwärts, seitwärts) mit Kurvenneigung und Abbremsbewegung, Sprint, Sprung, Fall und abfedernde Landung, Gleitflug mit schwenkendem Drachenflügel und weichem Kameraübergang bei der Landung, Anschlag mit Rückstoß, getragene Waffe im Sprint, Nahkampfschwung in wechselnder Richtung, Waffenwechsel, Trefferreaktion, Umfallen beim Ausscheiden; dazu mitschwingende Haare/Schals, Kameraerschütterung, weiteres Sichtfeld bei Tempo, Staub bei Landung und Sprint, Funkeln beim Aufsammeln
 - **Charakterstudio.** Wähle eine von sechs Figuren und ziehe mit gedrückter Maustaste nach links oder rechts. Alternativ dreht „Drehen“ die Figur um 90 Grad. Bei fokussierter 3D-Ansicht drehen die Pfeiltasten in kleineren Schritten. „Porträt“, „Ganzkörper“ und „Standard“ wechseln die Perspektive. Auf „Hoch“ bleibt die Figur scharf, während die Landschaft dahinter weichgezeichnet wird.
 - **Animation.** Beim Laufen und bei Treffern reagieren Augenbrauen, Wangen und Kiefer auf die Bewegung. Schals und Umhänge folgen dem Luftstrom und schwingen nach Richtungswechseln aus.
-- **Startmenü.** Ein leerer Name ergibt automatisch einen Namen wie `Spieler1234`. Für private Mehrspielerpartien zuerst den Raumcode eintragen. Unter „Einstellungen“ findest du die Mausgeschwindigkeit, die Grafikstufe, die Lautstärke und die Tastenbelegung. Die Rangliste öffnet sich über das Pokalsymbol.
+- **Startbildschirm.** Vor dem Hauptmenü meldet man sich an, legt ein Konto an (nur Benutzername und Kennwort) oder spielt als Gast. Gäste bekommen automatisch einen Namen wie `Spieler1234` und kommen nicht in die Rangliste. Mit „Angemeldet bleiben“ geht es 30 Tage lang direkt ins Hauptmenü.
+- **Startmenü.** Für private Mehrspielerpartien zuerst den Raumcode eintragen. Unter „Einstellungen“ findest du die Mausgeschwindigkeit, die Grafikstufe, die Lautstärke und die Tastenbelegung. Die Rangliste öffnet sich über das Pokalsymbol.
 - Lobby mit Spielerliste, Countdown und Hinweis, wenn keine anderen Menschen verbunden sind (auch im HUD während der Partie)
 - **Orientierung:** Der gelbe Pfeil dreht sich relativ zur Kamera. Er zeigt zum nächsten weißen Ring und gibt die Entfernung bis zum Rand in Metern an. Außerhalb des aktuellen Rings hat der Rückweg in die sichere Zone Vorrang. Nach dem Schließen des letzten Rings gibt es keinen sicheren Ort mehr.
 - **Drachenflug und Absprung:** Alle starten auf dem Rücken eines Wolkendrachen, der auf einer zufälligen Route in 92 m Höhe über die Karte fliegt (gestrichelte Linie auf der Minikarte). Sobald er das Spielfeld erreicht (nach gut 3 Sekunden), lässt sich mit der Leertaste abspringen; wer bis 25 m vor dem gegenüberliegenden Kartenrand sitzen bleibt, wird automatisch abgeworfen. Das HUD zeigt den Countdown. Danach fällt man erst frei (WASD lenken, Shift = Sturzflug): schnell unten, aber wenig Strecke. Die Leertaste öffnet den Fallschirm, spätestens 20 m über dem Boden (oder einem Dach) geht er von selbst auf. Am offenen Schirm gleitet man weit und sinkt langsam (Shift = schneller sinken). Gelandet wird immer ohne Fallschaden. Wer in der Luft ist, ist geschützt.
@@ -149,7 +150,9 @@ Interpolation anderer Spieler               • Matchmaking/Lobbys (RoomManager)
 ├── server/
 │   ├── index.js                  Express + Socket.IO, Validierung, Flutschutz, Shutdown
 │   ├── config.js                 Umgebungsvariablen und Standardwerte
-│   ├── security.js               Client-IP hinter Proxys, Ursprungsprüfung, Sicherheits-Header, Rate-Limit, Geräteschlüssel
+│   ├── security.js               Client-IP hinter Proxys, Ursprungsprüfung, Sicherheits-Header, Rate-Limit
+│   ├── auth.js                   Konten: scrypt-Hash, Namensregeln, Sitzungs-Cookie, Bremse gegen Durchprobieren
+│   ├── authRoutes.js             /api/auth/register, /login, /logout, /me
 │   ├── db.js                     SQLite (better-sqlite3) mit Fallback bei Ausfall
 │   └── game/
 │       ├── RoomManager.js        Matchmaking, Räume, feste Tick-Schleife
@@ -189,6 +192,7 @@ Laufzeitdaten (nicht im Repository): `dist/` (Build-Ergebnis), `data/kumo-royale
 | `MAX_CONNECTIONS_PER_IP` | `8` | Schutz gegen Verbindungsfluten |
 | `MAX_ROOMS_PER_IP` | `3` | Höchstens so viele gleichzeitige Partien darf eine IP-Adresse eröffnen (Schutz davor, dass ein Skript alle Räume belegt) |
 | `TRUST_PROXY` | `0` | Auf `1` setzen hinter Nginx. `X-Forwarded-For` wird **nur** ausgewertet, wenn die Verbindung von `127.0.0.1`/`::1` oder einer Adresse aus `TRUSTED_PROXIES` kommt; verwendet wird der letzte (vom Proxy selbst angehängte) Eintrag. Gefälschte Header direkter Clients werden ignoriert. |
+| `REAL_IP_HEADER` | leer | Hinter Cloudflare `CF-Connecting-IP` eintragen (nur zusammen mit `TRUST_PROXY=1`). Sonst sieht der Server statt der Besucheradresse nur die Adresse des Cloudflare-Knotens, und Adresslimits (Verbindungen, Räume, Anmeldeversuche) treffen viele Spieler gemeinsam. |
 | `TRUSTED_PROXIES` | leer | Kommagetrennte IP-Adressen weiterer vertrauenswürdiger Proxys (z. B. Nginx auf einem anderen Rechner: `10.0.0.5`) |
 | `ALLOWED_ORIGINS` | leer | Zusätzlich erlaubte Browser-Ursprünge für die Spielverbindung, kommagetrennt (z. B. `https://spiel.example.de`). Standard: nur dieselbe Adresse, über die die Seite geladen wurde. |
 
@@ -199,7 +203,10 @@ Laufzeitdaten (nicht im Repository): `dist/` (Build-Ergebnis), `data/kumo-royale
 - **Verbindungs- und Raumlimits pro IP** (`MAX_CONNECTIONS_PER_IP`, `MAX_ROOMS_PER_IP`), dazu ein Anfrage-Limit für `/api/` (40 Anfragen je 10 s, danach HTTP 429).
 - **Ursprungsprüfung:** Socket.IO-Verbindungen von fremden Webseiten werden mit HTTP 403 abgelehnt.
 - **Sicherheits-Header:** Content-Security-Policy, `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy` u. a.
-- **Namensschutz für die Bestenliste:** Der Browser erzeugt einmalig einen zufälligen Geräteschlüssel (lokal gespeichert). Der Server speichert davon nur einen SHA-256-Hash. Wer einen Namen als Erstes in einer gewerteten Partie benutzt, besitzt ihn; andere Geräte bekommen die Meldung, einen anderen Namen zu wählen. Wird der Browserspeicher gelöscht, ist der Name für dieses Gerät verloren (Tabelle `name_owners`, siehe Abschnitt 5).
+- **Konten:** Benutzernamen sind eindeutig (ohne Beachtung von Groß/Klein), 3–16 Zeichen. Namen wie `Spieler1234`, `Gast` und Bot-Namen sind reserviert. Kennwörter (mindestens 8 Zeichen) werden nur als scrypt-Hash mit eigenem Salz gespeichert (N=2^15, r=8, p=1; die Berechnung läuft außerhalb der Spielschleife).
+- **Sitzung:** Zufälliges 256-Bit-Token im Cookie `kumo_sid` (`HttpOnly`, `SameSite=Strict`, über HTTPS `Secure`). Die Datenbank kennt nur dessen SHA-256-Hash. „Angemeldet bleiben“: 30 Tage, sonst endet die Sitzung mit dem Browser (serverseitig spätestens nach 1 Tag). Abmelden löscht die Sitzung auf dem Server.
+- **Bremse gegen Durchprobieren:** Nach 8 falschen Kennwörtern für einen Namen ist dieser 15 Minuten gesperrt, nach 20 Fehlversuchen von einer Adresse ebenso diese Adresse. Höchstens 10 neue Konten je Adresse und Stunde. Ohne echte Besucheradresse (Proxy ohne `TRUST_PROXY`) gilt nur die Sperre je Name, damit nicht alle Spieler gemeinsam gesperrt werden. Anmeldeanfragen von fremden Webseiten werden abgelehnt.
+- **Rangliste nur für Konten:** Gewertet werden nur angemeldete Spieler unter ihrem Kontonamen. Gäste spielen mit Standardnamen und können keinen eigenen Namen wählen, daher kann niemand unter fremdem Namen spielen.
 - **Absturzverhalten:** Bei einem unerwarteten Fehler protokolliert der Server ihn, schließt die Datenbank sauber und beendet sich mit Fehlercode; systemd (`Restart=on-failure`) startet ihn nach 3 s neu.
 
 ---
@@ -297,7 +304,14 @@ In der Produktion wird **kein** Vite-Server benötigt. Das gebaute Frontend verb
 - **Kein separater SQL-Server nötig:** SQLite ist eine eingebettete Datenbank in einer Datei. Die Bibliothek `better-sqlite3` bringt SQLite selbst mit.
 - **Systempakete:** `better-sqlite3` (ab Version 13) bringt fertig kompilierte Binärdateien für Linux x64/arm64 (glibc ab 2.34, also z. B. Ubuntu 22.04+ und Debian 12+, sowie musl/Alpine), Windows und macOS direkt im npm-Paket mit. `npm ci` lädt nichts nach und kompiliert nichts, dafür werden keine weiteren Pakete benötigt. Nur auf anderen Systemen (exotische Architektur, ältere glibc) muss man selbst kompilieren. Dafür braucht man `build-essential` (gcc/g++/make) und `python3`:
   `sudo apt-get install -y build-essential python3 && (cd node_modules/better-sqlite3 && npx --yes node-gyp rebuild --release --force_build=1)`
-- **Tabellen:** `matches` (jede abgeschlossene Partie), `match_players` (Platzierung, Eliminierungen, Schaden je Teilnehmer inkl. KI), `player_stats` (Summen je menschlichem Spielernamen), `name_owners` (welcher Geräteschlüssel-Hash einen Namen besitzt; Spiele fremder Geräte unter diesem Namen zählen nicht für die Bestenliste).
+- **Tabellen:** `matches` (jede abgeschlossene Partie), `match_players` (Platzierung, Eliminierungen, Schaden je Teilnehmer inkl. KI), `player_stats` (Summen je Konto), `accounts` (Benutzername, scrypt-Hash des Kennworts), `sessions` (SHA-256 der Sitzungstokens mit Ablaufzeit), `name_owners` (alte Namensbindung an Geräte vor 1.23.0, wird nicht mehr befüllt).
+- **Alte Rangliste löschen (einmalig beim Umstieg auf Konten, 1.23.0):** `scripts/reset-players.js` legt zuerst eine Sicherungskopie `<datei>.sicherung-<datum>` an und leert dann `player_stats` und `name_owners`. Partien (`matches`, `match_players`), Konten und Sitzungen bleiben. Ohne `--ja` zeigt es nur an, was gelöscht würde:
+  ```bash
+  sudo systemctl stop kumo-royale
+  cd /opt/kumo-royale && sudo -u kumo DB_PATH=/opt/kumo-royale/data/kumo-royale.db node scripts/reset-players.js        # Probelauf
+  sudo -u kumo DB_PATH=/opt/kumo-royale/data/kumo-royale.db node scripts/reset-players.js --ja                             # löschen
+  sudo systemctl start kumo-royale
+  ```
 - **Ausfall:** Kann die Bibliothek nicht geladen oder die Datei nicht geöffnet werden, startet der Server trotzdem. Er protokolliert `[DB] … Statistiken werden NICHT gespeichert`, `/api/health` meldet `"db": false`, und das Menü zeigt „Datenbank nicht verfügbar“. Spielen bleibt uneingeschränkt möglich.
 - Optional ansehen: `sudo apt-get install -y sqlite3 && sqlite3 data/kumo-royale.db 'SELECT * FROM player_stats;'`
 - Sicherung: Dienst kurz stoppen und die `.db`-Datei kopieren, oder im laufenden Betrieb `sqlite3 data/kumo-royale.db ".backup backup.db"`.

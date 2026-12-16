@@ -7,7 +7,9 @@ import { Server } from 'socket.io';
 import { config } from './config.js';
 import { openDatabase } from './db.js';
 import { RoomManager } from './game/RoomManager.js';
-import { sanitizeInput, sanitizeInputBatch, sanitizeName } from './game/validation.js';
+import { sanitizeInput, sanitizeInputBatch, sanitizeName, defaultName } from './game/validation.js';
+import { createAuthRouter } from './authRoutes.js';
+import { readCookie, hashSessionToken, SESSION_COOKIE } from './auth.js';
 import { resolveClientIp, originAllowed, securityHeaders, createRateLimiter } from './security.js';
 import { GAME_NAME, PROTOCOL_VERSION } from '../shared/constants.js';
 
@@ -27,15 +29,22 @@ const db = await openDatabase(config.dbPath, log);
 // Bei jedem Start: automatisch vergebene Namen (Spieler1234) aus der Rangliste entfernen
 const purged = db.purgeGenericNames();
 if (purged) log.info(`[DB] Rangliste bereinigt: ${purged} Standardname(n) wie „Spieler1234“ entfernt`);
+db.purgeExpiredSessions();
+const sessionSweep = setInterval(() => db.purgeExpiredSessions(), 3600 * 1000);
+sessionSweep.unref();
 
 const app = express();
 app.disable('x-powered-by');
 app.use(securityHeaders);
 
-const proxyOptions = { trustProxy: config.trustProxy, trustedProxies: config.trustedProxies };
+const proxyOptions = { trustProxy: config.trustProxy, trustedProxies: config.trustedProxies, realIpHeader: config.realIpHeader };
 const requestIp = (req) => resolveClientIp(req.socket.remoteAddress, req.headers, proxyOptions);
 const apiLimiter = createRateLimiter({ windowMs: 10000, max: 40, getIp: requestIp });
 app.use('/api/', apiLimiter);
+
+// Konten: Registrieren, Anmelden, Abmelden (Sitzung per HttpOnly-Cookie)
+const authRouter = createAuthRouter({ db, requestIp, allowedOrigins: config.allowedOrigins, log });
+app.use('/api/auth', authRouter);
 
 app.get('/api/health', (req, res) => {
   res.json({ ok: true, game: GAME_NAME, protocol: PROTOCOL_VERSION, db: db.available, ...manager.stats(), uptime: Math.round(process.uptime()) });
@@ -99,6 +108,13 @@ io.on('connection', (socket) => {
     return;
   }
   connectionsPerIp.set(ip, count);
+
+  // Sitzung aus dem Cookie des Verbindungsaufbaus. Nach An- oder Abmelden verbindet sich der
+  // Browser neu. Beim Beitritt prüft der Server die Sitzung erneut (abgemeldet = Gast).
+  socket.data.sessionHash = hashSessionToken(readCookie(socket.handshake.headers.cookie, SESSION_COOKIE));
+  socket.data.guestName = defaultName();
+  const account = db.sessionAccount(socket.data.sessionHash);
+  socket.emit('session', { account: account ? { name: account.name } : null, guestName: socket.data.guestName });
 
   // Einfache Flutbegrenzung: max. 90 Nachrichten pro Sekunde und Verbindung
   let windowStart = Date.now();
@@ -226,6 +242,7 @@ function shutdown(signal, code = 0) {
   log.info(`${signal} empfangen – fahre herunter …`);
   manager.stop();
   apiLimiter.stop();
+  authRouter.stop();
   io.close();
   server.close(() => {
     db.close();

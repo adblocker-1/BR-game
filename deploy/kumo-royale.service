@@ -17,6 +17,8 @@ Environment=NODE_ENV=production
 Environment=HOST=0.0.0.0
 Environment=PORT=3000
 Environment=TRUST_PROXY=0
+# Hinter Cloudflare zusätzlich (mit TRUST_PROXY=1): echte Besucheradresse aus CF-Connecting-IP
+# Environment=REAL_IP_HEADER=CF-Connecting-IP
 Environment=DB_PATH=/opt/kumo-royale/data/kumo-royale.db
 Environment=LOBBY_WAIT_SECONDS=30
 Environment=MAX_ROOMS_PER_IP=3
