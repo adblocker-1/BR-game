@@ -6,6 +6,17 @@
 
 export const CHANGELOG = [
   {
+    version: '1.16.0',
+    date: '2026-12-16',
+    title: 'Freier Fall und Fallschirm',
+    changes: [
+      { type: 'neu', text: 'Nach dem Absprung vom Drachen fällt man erst frei: schnell nach unten, mit WASD lenkbar, mit Shift im Sturzflug noch schneller. So landet man früh, kommt aber nicht weit.' },
+      { type: 'neu', text: 'Mit der Leertaste (am Handy mit der Taste „Schirm“) öffnet sich der Fallschirm. Spätestens 20 m über dem Boden oder einem Dach geht er von selbst auf. Unten im Bild steht die Höhe.' },
+      { type: 'besser', text: 'Der Schirm klappt mit Ruck und Geräusch auf und bremst weich ab. Offen gleitet man weiter als bisher, sinkt aber langsamer. Gelandet wird immer ohne Fallschaden.' },
+      { type: 'besser', text: 'Die KI öffnet ihren Schirm früh, wenn ihr Landeziel weit weg ist, und lässt sich sonst bis kurz über den Boden fallen.' },
+    ],
+  },
+  {
     version: '1.15.0',
     date: '2026-12-16',
     title: 'Waffe fest in der Hand',

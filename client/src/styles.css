@@ -521,6 +521,12 @@ body.touch #touch-ui { display: block; position: absolute; inset: 0; --safe-l: e
 #touch-ui.gliding :is(.t-fire, .t-fire2, .t-jump, .t-use),
 #touch-ui.dead :is(.tbtn, .zone-move, .joy) { display: none; }
 #touch-ui.gliding .t-crouch { width: 72px; height: 72px; right: calc(30px + var(--safe-r)); bottom: calc(80px + var(--safe-b)); }
+/* Freier Fall: die Sprungtaste öffnet den Fallschirm (groß, an der Stelle von „Sinken“; Sturzflug = Joystick ganz nach vorn) */
+#touch-ui .l-chute { display: none; }
+#touch-ui.freefall .t-crouch { display: none; }
+#touch-ui.freefall .t-jump { display: grid; width: 84px; height: 84px; right: calc(26px + var(--safe-r)); bottom: calc(74px + var(--safe-b)); border-color: #ffda92; background: #b07a1ec0; font-size: 12px; }
+#touch-ui.freefall .t-jump :is(.l-jump, .l-ride, .l-brake) { display: none; }
+#touch-ui.freefall .l-chute { display: inline; }
 #touch-ui .touch-top { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); display: flex; gap: 8px; pointer-events: auto; z-index: 3; }
 #touch-ui .touch-top button.active { background: #ffda92; color: #15213d; }
 /* Die Übersicht bleibt unter Pause/Übersicht-Tasten und schließt per Antippen oder × */

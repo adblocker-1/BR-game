@@ -1,13 +1,13 @@
 // Einfache KI-Gegner. Sie erzeugen dieselben Eingaben wie menschliche Spieler
 // (Tasten, Blickrichtung, Waffenslot) und durchlaufen damit dieselbe Simulation.
-import { KEY, PICKUP_RANGE, REVIVE_RANGE } from '../../shared/constants.js';
+import { KEY, PICKUP_RANGE, REVIVE_RANGE, CHUTE_AUTO_HEIGHT } from '../../shared/constants.js';
 import { BASE_WEAPONS, weaponStats } from '../../shared/weapons.js';
 import { ROCKET } from '../../shared/rocket.js';
 import { fireAt } from '../../shared/ruins.js';
 
 // Wert einer Waffe für Bots: Grundstärke plus Seltenheit
 const worth = (w, r) => BASE_WEAPONS[w].tier + (r || 0) * 0.8;
-import { aimPivot, hasLineOfSight, pointInsideCollider } from '../../shared/world.js';
+import { aimPivot, hasLineOfSight, pointInsideCollider, groundHeight } from '../../shared/world.js';
 
 const SIGHT_RANGE = 55;
 // Bevorzugte Kampfentfernung je Waffe (passend zu Schadensabfall/Streuung in shared/weapons.js)
@@ -90,6 +90,7 @@ export class BotBrain {
     }
     if (!intent.combat && this.reviveTarget) this.walkToRevive(intent);
     else if (!intent.combat && this.goal) this.walkToGoal(intent);
+    this.airborne(intent);
     this.avoidZone(intent);
     this.avoidFire(intent);
     this.handleStuck(dt, intent);
@@ -315,6 +316,20 @@ export class BotBrain {
       this.useToggle = !this.useToggle;
       if (this.useToggle) intent.keys |= KEY.USE;
     }
+  }
+
+  // Nach dem Absprung: den Fallschirm öffnen, wenn das Landeziel im freien Fall nicht zu erreichen ist
+  // (sonst öffnet er automatisch kurz über dem Boden). Schneller sinken nur, wenn das Ziel schon nah ist.
+  airborne(intent) {
+    const p = this.p;
+    if (!p.gliding || p.riding) return;
+    const g = this.goal;
+    const d = g ? Math.hypot(g.x - p.x, g.z - p.z) : 0;
+    const h = p.y - groundHeight(this.room.world, p.x, p.z, p.y);
+    if (p.chute === false) {
+      if (d > (h - CHUTE_AUTO_HEIGHT) * 0.45 + 55) intent.keys |= KEY.JUMP;
+      intent.sprint = d < (h - CHUTE_AUTO_HEIGHT) * 0.25; // Sturzflug, wenn das Ziel fast senkrecht unter einem liegt
+    } else intent.sprint = d < h * 1.2;
   }
 
   // Zone hat Vorrang, wenn man außerhalb steht
