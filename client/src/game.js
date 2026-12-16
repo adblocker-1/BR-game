@@ -51,6 +51,13 @@ function tracerColor(id, r) {
   return id === 'sniper' || id === 'dmr' ? '#c9a2ff' : '#fff1a8';
 }
 
+// Waffe aus der Hüfte in der Ich-Sicht: [rechts, unten, weiter weg, Drehung nach links] (m, rad)
+const HIP = {
+  long: [0.16, -0.18, 0, 0.12],
+  pistol: [0.15, -0.13, 0.22, 0.12],
+  revolver: [0.15, -0.13, 0.22, 0.12],
+};
+
 export class Game {
   // Vorhergesagter Zustand der eigenen Figur (null vor dem ersten Snapshot)
   get local() {
@@ -72,6 +79,8 @@ export class Game {
     this.camera.rotation.order = 'YXZ';
     this.scene.add(this.camera); // Kinder der Kamera (Waffe in der Ich-Sicht) werden mitgezeichnet
     this.viewModel = null;
+    // Ich-Perspektive (Taste V, Einstellungen, Touch-Knopf); gespeichert im Browser
+    this.firstPerson = localStorage.getItem('kumo.view') === 'first';
     const lights = setupLights(this.scene);
     this.sun = lights.sun;
     this.hemi = lights.hemi;
@@ -354,6 +363,11 @@ export class Game {
     this.scopeT = 0; // 0 = Schulterkamera, 1 = ganz im Zielfernrohr
     this.scopeZoom = 1;
     this.vmKick = 0;
+    this.vmSwing = 0;
+    this.vmSprint = 0;
+    this.vmBob = 0;
+    this.vmSway = { x: 0, y: 0, yaw: null, pitch: 0 };
+    this.fpT = this.firstPerson ? 1 : 0; // 0 = Schulterkamera, 1 = Ich-Perspektive
     this.scopeShown = -1;
     this.sightShown = '';
     // Drachenflug zum Start (Route aus dem Server, Position aus der Partiezeit)
@@ -855,6 +869,13 @@ export class Game {
     this.input.exitLock();
   }
 
+  // Ich-Perspektive an/aus (bleibt für die nächsten Partien gespeichert)
+  setFirstPerson(on) {
+    this.firstPerson = !!on;
+    localStorage.setItem('kumo.view', on ? 'first' : 'third');
+    this.onViewChange?.();
+  }
+
   // Liefert das zuletzt festgehaltene Bild (JPEG-Data-URL) oder null
   takePhoto() {
     const url = this.photo;
@@ -914,6 +935,7 @@ export class Game {
     if (W.type === 'melee') {
       this.localCd = W.cooldown;
       me?.model.swing();
+      this.vmSwing = 1;
       this.sfx.shot('blade');
       return;
     }
@@ -1423,11 +1445,28 @@ export class Game {
     // Sofort einziehen, nach Verlassen einer Wand sanft zurückfahren.
     dist = Math.min(dist, THREE.MathUtils.damp(this.camDist,dist,9,dt));
     this.camDist = dist;
-    // Beim Zielen wechselt die Kamera in die Ich-Perspektive (Drehpunkt der Schusslinie):
-    // die Bildmitte ist genau dort, wo der Schuss hingeht.
-    if (this.scopeT > 0) dist = THREE.MathUtils.lerp(dist, 0, THREE.MathUtils.smoothstep(this.scopeT, 0, 0.75));
+    // Ich-Perspektive und Zielen: Kamera im Drehpunkt der Schusslinie, die Bildmitte ist genau dort,
+    // wo der Schuss hingeht. Auf dem Drachen, im Gleitflug und im Fahrzeug bleibt die Schulterkamera.
+    const fpWanted = this.firstPerson && this.myAlive && !this.ended && !!this.local && !gliding && !riding && !drive;
+    this.fpT = THREE.MathUtils.clamp(this.fpT + (fpWanted ? dt * 4 : -dt * 3), 0, 1);
+    const close = Math.max(THREE.MathUtils.smoothstep(this.fpT, 0, 1), this.scopeT > 0 ? THREE.MathUtils.smoothstep(this.scopeT, 0, 0.75) : 0);
+    if (close > 0) dist = THREE.MathUtils.lerp(dist, 0, close);
     this.viewDist = dist;
     this.camera.position.set(piv.x - dir.x * dist, piv.y - dir.y * dist, piv.z - dir.z * dist);
+    if (dist < 1 && !drive && !riding) {
+      // Der Drehpunkt liegt rechts neben dem Kopf: steht dort eine Wand, rückt die Kamera zum Kopf hin
+      // (sonst sähe man durch die Wand)
+      const P = this.camera.position;
+      const ex = P.x - target.x, ez = P.z - target.z;
+      const len = Math.hypot(ex, ez);
+      if (len > 0.01) {
+        const hit = raycastWorld(this.world, target.x, P.y, target.z, ex / len, 0, ez / len, len + 0.2);
+        if (hit < len + 0.2) {
+          const k = Math.max(0, hit - 0.2) / len;
+          P.set(target.x + ex * k, P.y, target.z + ez * k);
+        }
+      }
+    }
     this.camera.rotation.set(pitch, yaw, 0, 'YXZ');
     // Kamera-Feedback: kurze Erschütterung (klingt schnell ab) und weiteres Sichtfeld bei Tempo
     if (this.trauma > 0) {
@@ -1519,36 +1558,76 @@ export class Game {
     el?.style.setProperty('--m100', `${m100}px`);
   }
 
-  // Waffe in der Ich-Sicht: hebt sich beim Zielen aus der Hüfte vor das Auge, Visierlinie in der Bildmitte.
-  // Beim Zielfernrohr verschwindet sie hinter dem Glas, sobald das Fernrohr ganz vor dem Auge ist.
+  // Waffe in der Ich-Sicht, gehalten von den Händen der eigenen Figur. In der Ich-Perspektive immer sichtbar
+  // (aus der Hüfte, wippt beim Laufen, zieht beim Umsehen leicht nach), beim Zielen hebt sie sich vor das Auge:
+  // Visierlinie in der Bildmitte. Beim Zielfernrohr verschwindet sie hinter dem Glas.
   updateViewModel(dt, fov) {
-    const held = this.myAlive && !this.ended ? this.me?.sl[this.activeSlot] : null;
+    const held = this.myAlive && !this.ended && !this.local?.downed ? this.me?.sl[this.activeSlot] : null;
     const id = held ? WEAPON_IDS[held[0]] : null;
-    const show = !!(id && this.scopeT > 0 && this.viewDist < 1.0 && weaponStats(id, held[2]).aim);
+    const aimable = !!(id && weaponStats(id, held[2]).aim);
+    const show = !!(id && this.viewDist < 1.0 && ((this.scopeT > 0 && aimable) || this.fpT > 0.5));
     this.vmKick = Math.max(0, this.vmKick - dt * 9);
+    this.vmSwing = Math.max(0, this.vmSwing - dt / 0.34);
     if (!show) {
       if (this.viewModel) this.viewModel.group.visible = false;
+      this.vmSway.yaw = null;
       return;
     }
-    const key = `${id}:${held[2] || 0}`;
+    const me = this.players.get(this.myId);
+    const def = me?.model.def || null;
+    const key = `${id}:${held[2] || 0}:${def?.id}`;
     if (this.viewModel?.key !== key) {
-      if (this.viewModel) this.camera.remove(this.viewModel.group);
-      this.viewModel = { key, ...createViewModel(id, held[2] || 0) };
+      if (this.viewModel) {
+        this.camera.remove(this.viewModel.group);
+        disposeObject(this.viewModel.group);
+      }
+      this.viewModel = { key, id, ...createViewModel(id, held[2] || 0, def) };
       this.camera.add(this.viewModel.group);
     }
     const vm = this.viewModel;
     vm.group.visible = !(vm.sight === 'scope' && this.scopeShown > 0.85);
+    // Laufen: Wippen; Sprinten: Waffe gesenkt und zur Seite; Umsehen: Waffe zieht kurz nach
+    const L = this.local;
+    const speed = L ? Math.hypot(L.vx, L.vz) : 0;
+    const grounded = L && !L.gliding && Math.abs(L.vy || 0) < 0.5;
+    this.vmBob += dt * speed * 1.35;
+    this.vmSprint = THREE.MathUtils.damp(this.vmSprint, L?.sprinting && speed > 3 ? 1 : 0, 10, dt);
+    const sw = this.vmSway;
+    if (sw.yaw === null) { sw.yaw = this.input.yaw; sw.pitch = this.input.pitch; }
+    let dy = this.input.yaw - sw.yaw;
+    dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+    const dp = this.input.pitch - sw.pitch;
+    sw.yaw = this.input.yaw;
+    sw.pitch = this.input.pitch;
+    sw.x = THREE.MathUtils.damp(THREE.MathUtils.clamp(sw.x + dy * 0.6, -0.06, 0.06), 0, 9, dt);
+    sw.y = THREE.MathUtils.damp(THREE.MathUtils.clamp(sw.y - dp * 0.6, -0.05, 0.05), 0, 9, dt);
     // Gleich groß auf dem Bildschirm, egal wie stark gezoomt wird: Waffe mit dem Zoom um die Kamera skalieren
     const k = Math.tan(THREE.MathUtils.degToRad(35)) / Math.tan(THREE.MathUtils.degToRad(fov / 2));
-    const e = THREE.MathUtils.smoothstep(this.scopeT, 0.25, 1);
+    const e = aimable ? THREE.MathUtils.smoothstep(this.scopeT, 0.25, 1) : 0;
+    const free = 1 - e; // Hüfthaltung: wippt und schwingt nach, im Visier ruhig
+    const walk = free * (grounded ? THREE.MathUtils.smoothstep(speed, 0.5, 6) : 0);
+    const bobX = Math.sin(this.vmBob) * 0.012 * walk;
+    const bobY = -Math.abs(Math.cos(this.vmBob)) * 0.012 * walk;
+    const run = this.vmSprint * free;
+    if (vm.id === 'blade') {
+      // Klinge rechts unten, Spitze nach vorn oben; Hieb quer durchs Bild
+      const sv = this.vmSwing > 0 ? Math.sin((1 - this.vmSwing) * Math.PI) : 0;
+      const dir = me?.model.swingDir || 1;
+      vm.group.position.set(0.24 + bobX - sw.x * 0.5 - sv * 0.22 * dir, -0.3 + bobY - sw.y * 0.5 - run * 0.04 + sv * 0.08, -0.5 + sv * 0.1)
+        .multiplyScalar(k);
+      vm.group.scale.setScalar(k);
+      vm.group.rotation.set(0.25 - run * 0.4 - sv * 0.6, 0.35 + sv * 1.2 * dir, -0.25 - sv * 0.5 * dir);
+      return;
+    }
     const back = vm.rear + 0.3;
+    const hip = HIP[vm.id] || HIP.long;
     vm.group.position.set(
-      THREE.MathUtils.lerp(0.2, 0, e) - vm.side * e,
-      THREE.MathUtils.lerp(-0.2, 0, e) - vm.line,
-      -back - THREE.MathUtils.lerp(0.12, 0, e) + this.vmKick * 0.04,
+      THREE.MathUtils.lerp(hip[0], 0, e) - vm.side * e + bobX - sw.x * free - run * 0.04,
+      THREE.MathUtils.lerp(hip[1], 0, e) - vm.line + bobY - sw.y * free - run * 0.06,
+      -back - THREE.MathUtils.lerp(hip[2], 0, e) + this.vmKick * 0.04,
     ).multiplyScalar(k);
     vm.group.scale.setScalar(k); // Lage und Größe gemeinsam skalieren: die Visierlinie bleibt in der Bildmitte
-    vm.group.rotation.set(this.vmKick * 0.05 + (1 - e) * 0.1, (1 - e) * 0.18, (1 - e) * -0.12);
+    vm.group.rotation.set(this.vmKick * 0.05 + free * 0.1 - run * 0.45, free * hip[3] + run * 0.55, free * -0.12 - run * 0.2);
   }
 
   updateWorldFx(dt) {

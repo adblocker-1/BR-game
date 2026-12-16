@@ -14,6 +14,7 @@ export const ACTIONS = [
   { id: 'crouch', label: 'Ducken / Slide', keys: ['KeyC', ''] },
   { id: 'fire', label: 'Angreifen / Schießen', keys: ['Mouse0', ''] },
   { id: 'aim', label: 'Zielen / Zielfernrohr (halten)', keys: ['Mouse2', ''] },
+  { id: 'view', label: 'Ich-Perspektive an/aus', keys: ['KeyV', ''] },
   { id: 'use', label: 'Aufnehmen / Tauschen', keys: ['KeyE', ''] },
   { id: 'vehicle', label: 'Einsteigen / Aussteigen (Fahrzeug)', keys: ['KeyF', ''] },
   { id: 'slot1', label: 'Nahkampf (Feld 1)', keys: ['Digit1', ''] },

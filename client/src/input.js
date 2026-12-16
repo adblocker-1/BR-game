@@ -24,7 +24,7 @@ export class Input {
     this.aimToggle = false; // Zielfernrohr per Touch-Knopf (an/aus statt halten)
     this.lookScale = 1; // im Zielfernrohr langsamer umsehen, passend zur Vergrößerung
     this.enabled = false;
-    this.listeners = { lockchange: [], tab: [], click: [], mute: [] };
+    this.listeners = { lockchange: [], tab: [], click: [], mute: [], view: [] };
     this.touch = null;
     const pref = localStorage.getItem('kumo.touch');
     this.touchPref = TOUCH_PREFS.includes(pref) ? pref : 'auto';
@@ -185,6 +185,7 @@ export class Input {
       if (action === 'slot3') this.slotRequest = 2;
       if (action === 'slot4') this.slotRequest = 3;
       if (action === 'mute' && !repeat) this.emit('mute');
+      if (action === 'view' && !repeat) this.emit('view');
       this.keys.add(code);
     } else {
       if (action === 'scores' && this.keys.has(code)) this.emit('tab', false);
