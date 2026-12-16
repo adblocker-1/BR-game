@@ -64,7 +64,7 @@ test('Grafik: kaputte oder fremde Werte werden ersetzt bzw. begrenzt', () => {
 });
 
 test('Grafik: alle Voreinstellungen nutzen nur Werte aus den Auswahllisten', () => {
-  const lists = { antialias: LEVELS.antialias, shadows: LEVELS.shadows, grass: LEVELS.grass, terrain: LEVELS.terrain, figures: LEVELS.figures, particles: LEVELS.amount, ambience: LEVELS.amount };
+  const lists = { antialias: LEVELS.antialias, shadows: LEVELS.shadows, grass: LEVELS.grass, terrain: LEVELS.terrain, textures: LEVELS.textures, figures: LEVELS.figures, particles: LEVELS.amount, ambience: LEVELS.amount };
   for (const name of PRESET_ORDER) {
     for (const [k, list] of Object.entries(lists)) assert.ok(list.some((l) => l.value === PRESETS[name][k]), `${name}.${k}`);
   }
@@ -86,6 +86,17 @@ test('Grafik: technische Werte für Pipeline und Welt', () => {
   assert.equal(low.grass, 0);
   assert.ok(low.lootRange[0] < high.lootRange[0]);
   assert.equal(renderQuality(defaultSettings('ultra')).shadows, 4096);
+});
+
+test('Grafik: realistische Texturen nur auf Ultra (4K), sonst gemalt; einzeln wählbar', () => {
+  for (const name of ['low', 'medium', 'high']) assert.equal(renderQuality(defaultSettings(name)).textures, 0, name);
+  assert.equal(renderQuality(defaultSettings('ultra')).textures, 4096);
+  // ältere gespeicherte Einstellungen ohne „textures“ bleiben bei ihrer Voreinstellung
+  assert.equal(sanitize({ preset: 'high', resolution: 100 }).textures, 0);
+  const own = sanitize({ ...defaultSettings('high'), textures: 2048 });
+  assert.equal(own.textures, 2048);
+  assert.equal(own.preset, 'custom');
+  assert.equal(sanitize({ ...defaultSettings('high'), textures: 999 }).textures, 0);
 });
 
 test('FPS-Limit: gleichmäßig auf das Limit begrenzt, auch wenn der Bildschirm schneller ist', () => {

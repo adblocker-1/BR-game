@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { toon, canvasTexture } from './toon.js';
+import { realisticSurfaces, bindSurface, surfaceMean, plainMaterial, SURFACES } from './surfaces.js';
 import { mulberry32 } from '../../../shared/rng.js';
 import { SIGN_FONT } from '../assets.js';
 import {
@@ -161,6 +162,105 @@ function paintGround(world) {
   return tex;
 }
 
+// Welche Oberfläche wo liegt (für realistische Texturen): R = Asphalt, G = Gehwegplatten, B = Rasen,
+// nichts = Beton (Bordsteine, Kaimauern). Gleiche Aufteilung wie paintGround, nur gröber (2 px je Meter).
+function paintZones(world) {
+  const H = world.half;
+  const span = H * 2 + 24;
+  const N = 2048;
+  const tex = canvasTexture(N, N, (ctx) => {
+    const k = N / span;
+    ctx.setTransform(k, 0, 0, k, N / 2, N / 2);
+    ctx.fillStyle = '#ff0000';
+    ctx.fillRect(-span / 2, -span / 2, span, span);
+    ctx.fillStyle = '#00ff00';
+    ctx.fillRect(-H, -H, H * 2, H * 2);
+    for (const line of STREET_LINES) {
+      const w = streetWidth(line);
+      ctx.fillStyle = '#000000';
+      ctx.fillRect(line - w / 2 - 0.35, -H, w + 0.7, H * 2);
+      ctx.fillRect(-H, line - w / 2 - 0.35, H * 2, w + 0.7);
+    }
+    ctx.fillStyle = '#ff0000';
+    for (const line of STREET_LINES) {
+      const w = streetWidth(line);
+      ctx.fillRect(line - w / 2, -H, w, H * 2);
+      ctx.fillRect(-H, line - w / 2, H * 2, w);
+    }
+    ctx.fillStyle = '#0000ff';
+    ctx.fillRect(PARK.x0, PARK.z0, PARK.x1 - PARK.x0, PARK.z1 - PARK.z0);
+    ctx.strokeStyle = '#00ff00';
+    ctx.lineCap = 'round';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.moveTo(SHRINE.x, PARK.z1 + 2);
+    ctx.lineTo(SHRINE.x, SHRINE.z);
+    ctx.stroke();
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.ellipse(SHRINE.x, (PARK.z0 + PARK.z1) / 2, 62, 66, 0, 0, TAU);
+    ctx.stroke();
+    ctx.fillStyle = '#00ff00';
+    ctx.fillRect(SHRINE.x - 14, SHRINE.z - 10, 28, 22);
+    for (let x = -H - 12; x < H + 12; x += 0.5) {
+      const zc = riverZ(x);
+      ctx.fillStyle = '#00ff00';
+      ctx.fillRect(x, zc - RIVER.half - RIVER.bank - 4, 0.6, 4);
+      ctx.fillRect(x, zc + RIVER.half + RIVER.bank, 0.6, 4);
+      ctx.fillStyle = '#000000';
+      ctx.fillRect(x, zc - RIVER.half - RIVER.bank, 0.6, RIVER.half * 2 + RIVER.bank * 2);
+    }
+  });
+  tex.flipY = false;
+  tex.colorSpace = THREE.NoColorSpace;
+  return tex;
+}
+
+// Realistischer Stadtboden: die gemalte Karte (Markierungen, Zebrastreifen, Ruß, Risse) bleibt der Farbton,
+// darüber liegt je nach Zone die Struktur von Asphalt, Gehwegplatten, Rasen oder Beton samt Normal-Map.
+function realGroundMaterial(world, map, size) {
+  const material = new THREE.MeshStandardMaterial({ map, alphaTest: 0.5, roughness: 0.9, metalness: 0 });
+  // Normal-Map nur, damit Three.js die Tangenten-Berechnung einbaut; die echte Normale kommt aus tN
+  bindSurface('asphalt', 'normal', (t) => { material.normalMap = t; });
+  const ids = ['asphalt', 'sidewalk', 'grass', 'concrete'];
+  const uniforms = { uZones: { value: paintZones(world) } };
+  ids.forEach((id, i) => {
+    uniforms[`uT${i}`] = { value: null };
+    uniforms[`uN${i}`] = { value: null };
+    uniforms[`uM${i}`] = { value: surfaceMean(id) };
+    bindSurface(id, 'color', (t) => { uniforms[`uT${i}`].value = t; });
+    bindSurface(id, 'normal', (t) => { uniforms[`uN${i}`].value = t; });
+  });
+  const k = (id) => (size / SURFACES[id].size).toFixed(4);
+  const ns = (id) => SURFACES[id].normal.toFixed(2);
+  material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, uniforms);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>
+        uniform sampler2D uZones, uT0, uT1, uT2, uT3, uN0, uN1, uN2, uN3;
+        uniform vec3 uM0, uM1, uM2, uM3;
+        vec3 nrm(sampler2D t, vec2 uv, float s) { vec3 n = texture2D(t, uv).xyz * 2.0 - 1.0; n.xy *= s; return n; }`)
+      .replace('#include <map_fragment>', `
+        #include <map_fragment>
+        vec3 tN = vec3(0.0, 0.0, 1.0);
+        {
+          vec3 z = texture2D(uZones, vMapUv).rgb;
+          float c = clamp(1.0 - z.r - z.g - z.b, 0.0, 1.0);
+          vec2 u0 = vMapUv * ${k('asphalt')}, u1 = vMapUv * ${k('sidewalk')}, u2 = vMapUv * ${k('grass')}, u3 = vMapUv * ${k('concrete')};
+          // Struktur relativ zur mittleren Farbe der Textur: gemalter Farbton bleibt, Details kommen dazu
+          vec3 detail = z.r * texture2D(uT0, u0).rgb / uM0 + z.g * mix(vec3(1.0), texture2D(uT1, u1).rgb / uM1, 0.55)
+            + z.b * texture2D(uT2, u2).rgb / uM2 + c * texture2D(uT3, u3).rgb / uM3;
+          diffuseColor.rgb *= clamp(detail, 0.0, 2.5);
+          tN = z.r * nrm(uN0, u0, ${ns('asphalt')}) + z.g * nrm(uN1, u1, ${ns('sidewalk')}) + z.b * nrm(uN2, u2, ${ns('grass')}) + c * nrm(uN3, u3, ${ns('concrete')});
+          tN = normalize(tN + vec3(0.0, 0.0, 0.001));
+        }`)
+      .replace('vec3 mapN = texture2D( normalMap, vNormalMapUv ).xyz * 2.0 - 1.0;', 'vec3 mapN = tN;');
+  };
+  material.customProgramCacheKey = () => 'city-ground-real';
+  material.userData.transient = true;
+  return material;
+}
+
 // Flaches Gelände der Stadt (Fluss liegt tiefer), 4 × 4 Kacheln für die Sichtfeld-Auswahl
 export function buildCityGround(world, step = 1.5) {
   const map = paintGround(world);
@@ -170,7 +270,7 @@ export function buildCityGround(world, step = 1.5) {
   const tileSize = size / tiles;
   const seg = Math.max(8, Math.ceil(tileSize / Math.max(2, step)));
   // Löcher im Boden (Risse, Krater) sind in der Textur durchsichtig, darunter liegt das feine Rissgelände
-  const material = new THREE.MeshLambertMaterial({ map, alphaTest: 0.5 });
+  const material = realisticSurfaces() ? realGroundMaterial(world, map, size) : new THREE.MeshLambertMaterial({ map, alphaTest: 0.5 });
   material.userData.transient = true;
   const group = new THREE.Group();
   const n = new THREE.Vector3();
@@ -550,6 +650,13 @@ function atlasUv(geo, u0, u1) {
 }
 
 // Box mit Fassaden-UVs in Metern (Fensterachsen bleiben auf allen Seiten gleich breit)
+// Fassade mit gemalten Fenstern; bei realistischen Texturen weich beleuchtet und mit Betonstruktur.
+// metersPerUv: wie viele Meter eine UV-Einheit der Geometrie breit ist
+function facadeMat(color, map, metersPerUv) {
+  if (!realisticSurfaces()) return toon(color, { map });
+  return plainMaterial(color, { map, roughness: 0.7, normalFrom: 'concrete', normalRepeat: Math.round(metersPerUv / SURFACES.concrete.size) });
+}
+
 function facadeBox(w, h, d) {
   const geo = new THREE.BoxGeometry(w, h, d);
   const uv = geo.attributes.uv;
@@ -598,8 +705,8 @@ function addBuilding(b, fine, d, helpers) {
       else uv.setX(i, (uv.getX(i) * widths[f]) / 16);
     }
   }
-  b.add(shopGeo, mat(x, y0 + shop / 2, z), toon('#ffffff', { map: shopTexture() }));
-  b.add(facadeBox(hx * 2, bodyH, hz * 2), mat(x, y0 + shop + bodyH / 2, z), toon(burnt ? darker(d.color, 0.8) : d.color, { map: facadeTexture(d.style, burnt) }));
+  b.add(shopGeo, mat(x, y0 + shop / 2, z), facadeMat('#ffffff', shopTexture(), 16));
+  b.add(facadeBox(hx * 2, bodyH, hz * 2), mat(x, y0 + shop + bodyH / 2, z), facadeMat(burnt ? darker(d.color, 0.8) : d.color, facadeTexture(d.style, burnt), BAY * 4));
   // Gesims über dem Laden und Dachrand
   fine.add(new THREE.BoxGeometry(hx * 2 + 0.5, 0.25, hz * 2 + 0.5), mat(x, y0 + shop, z), '#7b7670');
   b.add(new THREE.BoxGeometry(hx * 2 + 0.3, 0.4, hz * 2 + 0.3), mat(x, top - 0.1, z), d.sheared ? '#4a423c' : '#6f6b66');
@@ -878,7 +985,7 @@ function addRuin(b, fine, d, { mat }) {
   const top = d.y0 + d.h;
   const shop = 4.2;
   const wall = darker(color, 0.78);
-  const facade = toon(wall, { map: facadeTexture(style, true) });
+  const facade = facadeMat(wall, facadeTexture(style, true), BAY * 4);
   b.add(new THREE.BoxGeometry(hx * 2 + 0.1, shop, hz * 2 + 0.1), mat(x, y0 + shop / 2, z), '#3d3833');
   if (top - y0 - shop > 0.5) b.add(facadeBox(hx * 2, top - y0 - shop, hz * 2), mat(x, (y0 + shop + top) / 2, z), facade);
   // ausgebranntes Inneres (dunkle Decke knapp unter der Oberkante)

@@ -6,6 +6,17 @@
 
 export const CHANGELOG = [
   {
+    version: '1.21.0',
+    date: '2026-12-16',
+    title: 'Realistische 4K-Texturen',
+    changes: [
+      { type: 'neu', text: 'Neue Grafik-Einstellung „Texturen“ (Grafik › Welt): Gemalt oder Realistisch in 1K, 2K oder 4K.' },
+      { type: 'neu', text: 'Realistisch zeigt Gras, Erdwege, Kopfsteinpflaster, Sand, Fels, Steinmauern, Hauswände, Dächer, Holz, Baumrinde sowie in Tokio Asphalt, Gehwege und Beton als echte Fotos mit Tiefenstruktur (Normal-Maps). Figuren, Laub und Himmel bleiben im Anime-Stil.' },
+      { type: 'besser', text: 'Die Voreinstellung Ultra nutzt jetzt realistische 4K-Texturen. Niedrig, Mittel und Hoch bleiben im gemalten Look.' },
+      { type: 'besser', text: 'Die Texturen sind stark komprimiert (KTX2) und laden im Hintergrund, das Spiel startet ohne Wartezeit.' },
+    ],
+  },
+  {
     version: '1.20.0',
     date: '2026-12-16',
     title: 'Neues Grafik-Menü',

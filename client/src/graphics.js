@@ -37,6 +37,13 @@ export const LEVELS = {
     { value: 0.7, label: 'Mittel' },
     { value: 1, label: 'Viel' },
   ],
+  // Umgebungstexturen: gemalter Papier-Look oder fotorealistisch (Kantenlänge der Texturen in Pixeln)
+  textures: [
+    { value: 0, label: 'Gemalt' },
+    { value: 1024, label: 'Realistisch 1K' },
+    { value: 2048, label: 'Realistisch 2K' },
+    { value: 4096, label: 'Realistisch 4K' },
+  ],
   antialias: [
     { value: 'off', label: 'Aus' },
     { value: 'smaa', label: 'SMAA' },
@@ -51,13 +58,13 @@ export const LEVELS = {
 };
 
 // Werte, die eine Voreinstellung festlegt
-export const PRESET_KEYS = ['resolution', 'antialias', 'shadows', 'contactShadows', 'reflections', 'bloom', 'viewRange', 'grass', 'terrain', 'figures', 'particles', 'ambience'];
+export const PRESET_KEYS = ['resolution', 'antialias', 'shadows', 'contactShadows', 'reflections', 'bloom', 'viewRange', 'grass', 'terrain', 'textures', 'figures', 'particles', 'ambience'];
 
 export const PRESETS = {
-  low: { label: 'Niedrig', resolution: 70, antialias: 'off', shadows: 0, contactShadows: false, reflections: false, bloom: false, viewRange: 50, grass: 0, terrain: 3.5, figures: 'low', particles: 0.4, ambience: 0.4 },
-  medium: { label: 'Mittel', resolution: 85, antialias: 'off', shadows: 1024, contactShadows: false, reflections: false, bloom: true, viewRange: 80, grass: 45000, terrain: 2.5, figures: 'medium', particles: 0.7, ambience: 0.7 },
-  high: { label: 'Hoch', resolution: 100, antialias: 'smaa', shadows: 2048, contactShadows: true, reflections: true, bloom: true, viewRange: 100, grass: 110000, terrain: 1.75, figures: 'high', particles: 1, ambience: 1 },
-  ultra: { label: 'Ultra', resolution: 100, antialias: 'smaa', shadows: 4096, contactShadows: true, reflections: true, bloom: true, viewRange: 100, grass: 110000, terrain: 1.75, figures: 'high', particles: 1, ambience: 1 },
+  low: { label: 'Niedrig', resolution: 70, antialias: 'off', shadows: 0, contactShadows: false, reflections: false, bloom: false, viewRange: 50, grass: 0, terrain: 3.5, textures: 0, figures: 'low', particles: 0.4, ambience: 0.4 },
+  medium: { label: 'Mittel', resolution: 85, antialias: 'off', shadows: 1024, contactShadows: false, reflections: false, bloom: true, viewRange: 80, grass: 45000, terrain: 2.5, textures: 0, figures: 'medium', particles: 0.7, ambience: 0.7 },
+  high: { label: 'Hoch', resolution: 100, antialias: 'smaa', shadows: 2048, contactShadows: true, reflections: true, bloom: true, viewRange: 100, grass: 110000, terrain: 1.75, textures: 0, figures: 'high', particles: 1, ambience: 1 },
+  ultra: { label: 'Ultra', resolution: 100, antialias: 'smaa', shadows: 4096, contactShadows: true, reflections: true, bloom: true, viewRange: 100, grass: 110000, terrain: 1.75, textures: 4096, figures: 'high', particles: 1, ambience: 1 },
 };
 export const PRESET_ORDER = ['low', 'medium', 'high', 'ultra'];
 
@@ -65,11 +72,11 @@ export const PRESET_ORDER = ['low', 'medium', 'high', 'ultra'];
 export const PERSONAL_DEFAULTS = { fov: 70, fpsLimit: 0, showFps: false, shake: 100, speedlines: true };
 
 // Welche Werte die Welt neu aufbauen (Gras, Gelände, Spiegelung, belebte Details, Rauch)
-export const WORLD_KEYS = ['grass', 'terrain', 'reflections', 'particles', 'ambience'];
+export const WORLD_KEYS = ['grass', 'terrain', 'textures', 'reflections', 'particles', 'ambience'];
 
 const RANGES = { resolution: [50, 100], viewRange: [40, 100], fov: [60, 100], shake: [0, 100] };
 const BOOLS = ['contactShadows', 'reflections', 'bloom', 'showFps', 'speedlines'];
-const CHOICES = { antialias: 'antialias', shadows: 'shadows', grass: 'grass', terrain: 'terrain', figures: 'figures', particles: 'amount', ambience: 'amount', fpsLimit: 'fpsLimit' };
+const CHOICES = { antialias: 'antialias', shadows: 'shadows', grass: 'grass', terrain: 'terrain', textures: 'textures', figures: 'figures', particles: 'amount', ambience: 'amount', fpsLimit: 'fpsLimit' };
 
 export function defaultSettings(preset = 'high') {
   const p = PRESETS[preset] || PRESETS.high;
@@ -148,6 +155,7 @@ export function renderQuality(s) {
     bloom: s.bloom,
     grass: s.grass,
     terrainStep: s.terrain,
+    textures: s.textures,
     lod: figures.lod,
     viewRange: view,
     lootRange: [Math.round(145 * loot), Math.round(55 * loot)],

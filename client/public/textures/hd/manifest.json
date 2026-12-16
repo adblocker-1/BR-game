@@ -1,0 +1,132 @@
+{
+ "asphalt": {
+  "license": "CC0 1.0",
+  "mean": [
+   0.0174,
+   0.0171,
+   0.0148
+  ],
+  "source": "ambientCG Asphalt025C",
+  "url": "https://ambientcg.com/view?id=Asphalt025C"
+ },
+ "bark": {
+  "license": "CC0 1.0",
+  "mean": [
+   0.1713,
+   0.118,
+   0.07
+  ],
+  "source": "ambientCG Bark014",
+  "url": "https://ambientcg.com/view?id=Bark014"
+ },
+ "cobble": {
+  "license": "CC0 1.0",
+  "mean": [
+   0.258,
+   0.2501,
+   0.2251
+  ],
+  "source": "ambientCG PavingStones070",
+  "url": "https://ambientcg.com/view?id=PavingStones070"
+ },
+ "concrete": {
+  "license": "CC0 1.0",
+  "mean": [
+   0.49,
+   0.49,
+   0.49
+  ],
+  "source": "ambientCG Concrete034",
+  "url": "https://ambientcg.com/view?id=Concrete034"
+ },
+ "dirt": {
+  "license": "CC0 1.0",
+  "mean": [
+   0.1284,
+   0.0899,
+   0.0516
+  ],
+  "source": "ambientCG Ground103",
+  "url": "https://ambientcg.com/view?id=Ground103"
+ },
+ "grass": {
+  "license": "CC0 1.0",
+  "mean": [
+   0.089,
+   0.1151,
+   0.0196
+  ],
+  "source": "ambientCG Grass004",
+  "url": "https://ambientcg.com/view?id=Grass004"
+ },
+ "plaster": {
+  "license": "CC0 1.0",
+  "mean": [
+   0.687,
+   0.6608,
+   0.6378
+  ],
+  "source": "ambientCG Plaster001",
+  "url": "https://ambientcg.com/view?id=Plaster001"
+ },
+ "rock": {
+  "license": "CC0 1.0",
+  "mean": [
+   0.0656,
+   0.0609,
+   0.0497
+  ],
+  "source": "ambientCG Rock030",
+  "url": "https://ambientcg.com/view?id=Rock030"
+ },
+ "roof": {
+  "license": "CC0 1.0",
+  "mean": [
+   0.0205,
+   0.0196,
+   0.0243
+  ],
+  "source": "ambientCG RoofingTiles013A",
+  "url": "https://ambientcg.com/view?id=RoofingTiles013A"
+ },
+ "sand": {
+  "license": "CC0 1.0",
+  "mean": [
+   0.3897,
+   0.2688,
+   0.1434
+  ],
+  "source": "ambientCG Ground079S",
+  "url": "https://ambientcg.com/view?id=Ground079S"
+ },
+ "sidewalk": {
+  "license": "CC0 1.0",
+  "mean": [
+   0.319,
+   0.2978,
+   0.2455
+  ],
+  "source": "ambientCG PavingStones128",
+  "url": "https://ambientcg.com/view?id=PavingStones128"
+ },
+ "stonewall": {
+  "license": "CC0 1.0",
+  "mean": [
+   0.2199,
+   0.1706,
+   0.0677
+  ],
+  "source": "ambientCG Bricks100",
+  "url": "https://ambientcg.com/view?id=Bricks100"
+ },
+ "wood": {
+  "license": "CC0 1.0",
+  "mean": [
+   0.1316,
+   0.0575,
+   0.0138
+  ],
+  "source": "ambientCG WoodFloor043",
+  "url": "https://ambientcg.com/view?id=WoodFloor043"
+ }
+}

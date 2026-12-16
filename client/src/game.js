@@ -7,6 +7,7 @@ import { dragonAt, dragonYaw } from '../../shared/dragon.js';
 import { DragonModel } from './scene/dragon.js';
 import { createViewModel } from './scene/viewmodel.js';
 import { buildWorldMesh } from './scene/worldMesh.js';
+import { initSurfaces, setSurfaceResolution } from './scene/surfaces.js';
 import { CharacterModel } from './scene/characters.js';
 import { Effects, createZoneMesh, createLootMesh, disposeObject } from './scene/effects.js';
 import { createRenderPipeline, setupLights } from './scene/pipeline.js';
@@ -75,6 +76,7 @@ export class Game {
     this.active = false;
 
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    initSurfaces(this.renderer);
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(70, 1, 0.1, 3000);
     this.camera.rotation.order = 'YXZ';
@@ -122,6 +124,7 @@ export class Game {
   applyQuality() {
     this.pipeline?.dispose();
     this.quality = renderQuality(this.graphics);
+    setSurfaceResolution(this.quality.textures);
     this.pipeline = createRenderPipeline(this.renderer, this.scene, this.camera, this.quality);
     this.effects.amount = this.quality.particles;
     const size = this.quality.shadows || 512;
