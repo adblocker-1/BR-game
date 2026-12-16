@@ -63,7 +63,13 @@ async function main() {
   if (total >= 2 && start.players.filter((p) => p.bot).length === total - 1) ok(`Partie gestartet: 1 Mensch + ${total - 1} KI-Gegner`);
   else fail(`Unerwartete Teilnehmer: ${start.players.length}`);
   let seq = 0;
-  const sendInputs = setInterval(() => solo.emit('input', { s: ++seq, k: 1 | 16 | 32, y: 0.5, p: 0, w: -1 }), 33);
+  // Wie der Client ab Protokoll 13: Eingaben gesammelt, die letzten drei zur Sicherheit wiederholt
+  const recent = [];
+  const sendInputs = setInterval(() => {
+    recent.push({ s: ++seq, k: 1 | 16 | 32, y: 0.5, p: 0, w: -1 });
+    if (recent.length > 4) recent.shift();
+    solo.volatile.emit('inputs', recent);
+  }, 33);
   const [common, me] = await waitFor(solo, 'state', 3000);
   if (common.r.length === total && me && typeof me.hp === 'number') ok(`Zustand empfangen (HP ${me.hp}, ${common.a} lebend, Zone r=${common.z.r})`);
   else fail('Zustandspaket unvollständig');
@@ -71,6 +77,10 @@ async function main() {
   solo.emit('input', null);
   solo.emit('input', { s: 'x', k: 'y', y: 'NaN', p: {} });
   solo.emit('input', { s: 1e12, k: -1, y: Infinity, p: -Infinity, w: 99 });
+  solo.emit('inputs', null);
+  solo.emit('inputs', 'kaputt');
+  solo.emit('inputs', [null, { s: -1 }, ...Array(200).fill({ s: 'x' })]);
+  solo.emit('netPing', 'keine Funktion');
   solo.emit('join', 'kaputt');
   solo.emit('startNow');
   solo.emit('unbekanntesEreignis', { a: 1 });
@@ -86,6 +96,16 @@ async function main() {
   else fail('Geschwindigkeit im Zustandspaket fehlt oder ist ungültig');
   if (me2.s >= 1) ok(`Ungültige Nachrichten ignoriert, Eingaben werden verarbeitet (bestätigte Sequenz ${me2.s})`);
   else fail('Eingaben werden nicht bestätigt');
+  const t0 = performance.now();
+  const pong = await new Promise((resolve) => {
+    const t = setTimeout(() => resolve(false), 3000);
+    solo.emit('netPing', () => {
+      clearTimeout(t);
+      resolve(true);
+    });
+  });
+  if (pong) ok(`Ping-Messung beantwortet (${Math.round(performance.now() - t0)} ms)`);
+  else fail('Ping-Messung (netPing) ohne Antwort');
   clearInterval(sendInputs);
   solo.disconnect();
 

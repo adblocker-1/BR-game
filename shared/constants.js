@@ -2,7 +2,7 @@
 // Änderungen hier wirken auf Simulation (Server) und Vorhersage (Client) gleichermaßen.
 
 export const GAME_NAME = 'Kumo Royale';
-export const PROTOCOL_VERSION = 12; // 12: Freier Fall vor dem Fallschirm (gl = 2, FLAG.FREEFALL)
+export const PROTOCOL_VERSION = 13; // 13: Eingaben gesammelt ('inputs'), Ping-Messung ('netPing')
 
 // Simulation
 export const TICK_RATE = 30; // Server-Simulationsschritte pro Sekunde

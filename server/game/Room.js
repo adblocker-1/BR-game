@@ -38,6 +38,9 @@ const HIT_RADIUS = 0.55;
 // Lag-Ausgleich: Treffer werden gegen die Positionen geprüft, die der Schütze beim Abdrücken sah
 // (Client zeigt Gegner um INTERP_DELAY plus Laufzeit verzögert). Höchstens so weit zurück:
 const MAX_REWIND = 0.4; // Sekunden
+// Ausgeschiedene stehen noch so lange im Snapshot (der Client zeigt sie 6 s lang liegend),
+// danach nur noch in der Übersicht "r". Spart bei 100 Teilnehmern den Großteil der Snapshot-Größe.
+export const OUT_VISIBLE_SECONDS = 8;
 const HISTORY_LEN = 16; // Positionsverlauf je Spieler (30 Hz => gut 0,5 s)
 // Sichtbarkeit in Snapshots (SEC-003)
 const VIS_NEAR = 22; // Meter: immer übertragen (verhindert Aufpoppen an Ecken)
@@ -1359,6 +1362,7 @@ export class Room {
   // Eine Figur als ausgeschieden markieren: Waffen fallen lassen, Killfeed
   markOut(v, killer, cause) {
     v.alive = false;
+    v.outAt = this.time;
     v.hp = 0;
     v.downed = false;
     v.queue.length = 0;
@@ -1650,6 +1654,7 @@ export class Room {
       const visible = new Set();
       const players = [];
       for (const target of this.players.values()) {
+        if (!target.alive && target !== viewer && this.time - target.outAt > OUT_VISIBLE_SECONDS) continue;
         if (this.canSee(viewer, target)) {
           visible.add(target.id);
           players.push(entries.get(target.id));

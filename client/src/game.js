@@ -14,6 +14,7 @@ import { createRenderPipeline, setupLights } from './scene/pipeline.js';
 import { loadSettings, saveSettings, renderQuality, frameGate, WORLD_KEYS, PRESET_KEYS } from './graphics.js';
 import { applyPaperScene, applyMapMood } from './scene/paper.js';
 import { Predictor } from './prediction.js';
+import { NetClock, pickSnapshots, moveFactor, perfNetText } from './netclock.js';
 import { characterStats } from '../../shared/characters.js';
 import { VEHICLE_KINDS, ENTER_RANGE, vehicleStats, vehicleDistance, rayVehicle } from '../../shared/vehicles.js';
 import { VehicleModel } from './scene/vehicles.js';
@@ -27,7 +28,6 @@ const sunOffset = new THREE.Vector3(-60,48,-50);
 const lightRight = new THREE.Vector3(0,1,0).cross(sunOffset).normalize();
 const shadowAxes = [lightRight, sunOffset.clone().cross(lightRight).normalize()];
 const MENU_SEED = 99;
-const INTERP_DELAY = 0.15; // Sekunden Puffer für die Interpolation fremder Spieler
 const CAM_DIST = 3.7;
 const TWO_PI = Math.PI * 2;
 const ENGINE_RANGE = 80; // m: so weit hört man Motoren
@@ -36,6 +36,8 @@ const STEP_RANGE = 30; // m: so weit hört man Schritte anderer Figuren
 const CAM_FOLLOW_AFTER = 1200; // ms ohne Umsehen, dann dreht die Kamera hinter das Fahrzeug
 
 const escapeKey = (s) => s.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]);
+
+const PING_EVERY_MS = 2000;
 
 function lerpAngle(a, b, t) {
   let d = (b - a) % TWO_PI;
@@ -74,6 +76,9 @@ export class Game {
     this.sfx = sfx;
     this.minimap = minimap;
     this.active = false;
+    this.clock = new NetClock(); // Uhrabgleich und Interpolationspuffer (siehe netclock.js)
+    this.rtt = null; // gemessener Ping (ms)
+    this.pingSentAt = 0;
 
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     initSurfaces(this.renderer);
@@ -161,8 +166,8 @@ export class Game {
         this.showMenuScene(selected);
       }, 350);
     }
-    if (!next.showFps) {
-      this.hud.setFps?.(null);
+    if (!next.showFps && !next.showNet) {
+      this.hud.setPerf?.(null);
       this.fpsFrames = 0;
       this.fpsSince = 0;
     }
@@ -304,14 +309,22 @@ export class Game {
     this.sfx.updateAmbience(dt, this.ambienceInfo);
   }
 
-  // Bilder pro Sekunde zählen und zweimal pro Sekunde anzeigen (nur wenn eingeschaltet)
+  // Bilder pro Sekunde zählen, Ping messen und zweimal pro Sekunde anzeigen (nur wenn eingeschaltet)
   countFps(now) {
-    if (!this.graphics.showFps) return;
+    const { showFps, showNet } = this.graphics;
+    if (!showFps && !showNet) return;
     this.fpsFrames++;
     if (!this.fpsSince) this.fpsSince = now;
+    if (showNet && this.active && now - (this.pingSentAt || 0) >= PING_EVERY_MS) {
+      this.pingSentAt = now;
+      this.pingWanted = true; // gesendet nach den Eingaben (sonst verdrängt es sie im selben Bild)
+    }
     const span = now - this.fpsSince;
     if (span >= 500) {
-      this.hud.setFps?.(Math.round((this.fpsFrames * 1000) / span));
+      const parts = [];
+      if (showFps) parts.push(`${Math.round((this.fpsFrames * 1000) / span)} FPS`);
+      if (showNet) parts.push(perfNetText(this.active ? this.rtt : null, this.active && this.timeOffset !== null ? this.clock : null));
+      this.hud.setPerf?.(parts.join(' · '));
       this.fpsFrames = 0;
       this.fpsSince = now;
     }
@@ -380,7 +393,7 @@ export class Game {
     this.lastKeys = 0;
 
     this.snapshots = [];
-    this.timeOffset = null;
+    this.clock.reset();
     const mine = data.players.find((p) => p.id === this.myId);
     this.myStats = characterStats(mine?.character);
     this.prediction = new Predictor(this.world, this.myStats);
@@ -508,9 +521,7 @@ export class Game {
 
   onState(common, me) {
     if (!this.active || !this.world) return;
-    const off = common.t - performance.now() / 1000;
-    if (this.timeOffset === null || Math.abs(off - this.timeOffset) > 1) this.timeOffset = off;
-    else this.timeOffset += (off - this.timeOffset) * 0.05;
+    this.clock.onSnapshot(common.t, performance.now() / 1000);
 
     const map = new Map();
     for (const arr of common.p) map.set(arr[0], arr);
@@ -947,7 +958,7 @@ export class Game {
     const yaw = ((this.input.yaw % TWO_PI) + TWO_PI) % TWO_PI;
     const inp = { s: ++this.seq, k: keys, y: yaw, p: Math.max(-MAX_PITCH, Math.min(MAX_PITCH, this.input.pitch)), w };
     // Ansichtszeit: Zu diesem Serverzeitpunkt sieht der Spieler die Gegner gerade (Lag-Ausgleich beim Treffen)
-    if (this.timeOffset !== null) inp.v = Math.max(0, Math.round((this.serverNow() - INTERP_DELAY) * 1000) / 1000);
+    if (this.timeOffset !== null) inp.v = Math.max(0, Math.round((this.serverNow() - this.clock.delay) * 1000) / 1000);
     this.net.sendInput(inp);
     this.lastKeys = keys;
     if (this.local && this.myAlive && !this.ended) {
@@ -1044,7 +1055,16 @@ export class Game {
       this.inputAcc -= TICK_DT;
       this.tickInput();
     }
+    this.net.flushInputs();
+    if (this.pingWanted) {
+      this.pingWanted = false;
+      this.net.ping?.().then((rtt) => {
+        if (rtt == null) return;
+        this.rtt = this.rtt == null ? rtt : this.rtt + (rtt - this.rtt) * 0.3;
+      });
+    }
     this.prediction.decay(dt);
+    this.clock.update(dt);
 
     this.updateDragon(sdt);
     this.updateVehicles(sdt, dt);
@@ -1068,7 +1088,12 @@ export class Game {
 
   // Geschätzte aktuelle Partiezeit des Servers
   serverNow() {
-    return performance.now() / 1000 + (this.timeOffset ?? 0);
+    return this.clock.serverNow(performance.now() / 1000);
+  }
+
+  // Serverzeit minus lokale Zeit (null bis zum ersten Snapshot)
+  get timeOffset() {
+    return this.clock.offset;
   }
 
   get riding() {
@@ -1101,25 +1126,14 @@ export class Game {
   }
 
   interpolated(id, renderT) {
-    const snaps = this.snapshots;
-    if (!snaps.length) return null;
-    let a = snaps[0];
-    let b = snaps[0];
-    if (renderT >= snaps[snaps.length - 1].t) {
-      a = b = snaps[snaps.length - 1];
-    } else {
-      for (let i = snaps.length - 1; i >= 0; i--) {
-        if (snaps[i].t <= renderT) {
-          a = snaps[i];
-          b = snaps[i + 1] || snaps[i];
-          break;
-        }
-      }
-    }
-    const pa = a.players.get(id);
-    const pb = b.players.get(id) || pa;
+    const pair = pickSnapshots(this.snapshots, renderT);
+    if (!pair) return null;
+    const [a, b] = pair;
+    let pa = a.players.get(id);
+    let pb = b.players.get(id) || pa;
+    if (!pa) pa = pb; // gerade erst sichtbar geworden: ohne Überblendung zeigen
     if (!pa) return null;
-    const k = b.t > a.t ? Math.max(0, Math.min(1, (renderT - a.t) / (b.t - a.t))) : 1;
+    const k = pa === pb ? 1 : moveFactor(a.t, b.t, renderT, pa[1], pa[3], pb[1], pb[3]);
     return {
       x: pa[1] + (pb[1] - pa[1]) * k,
       y: pa[2] + (pb[2] - pa[2]) * k,
@@ -1133,24 +1147,13 @@ export class Game {
 
   // Fahrzeugzustand zur Darstellungszeit (zwischen zwei Snapshots überblendet)
   interpolatedVehicle(id, renderT) {
-    const snaps = this.snapshots;
-    if (!snaps.length) return null;
-    let a = snaps[snaps.length - 1];
-    let b = a;
-    if (renderT < a.t) {
-      for (let i = snaps.length - 1; i >= 0; i--) {
-        if (snaps[i].t <= renderT) {
-          a = snaps[i];
-          b = snaps[i + 1] || snaps[i];
-          break;
-        }
-        if (i === 0) a = b = snaps[0];
-      }
-    }
+    const pair = pickSnapshots(this.snapshots, renderT);
+    if (!pair) return null;
+    const [a, b] = pair;
     const va = a.vehicles?.get(id);
     const vb = b.vehicles?.get(id) || va;
     if (!va) return vb ? { x: vb[2], y: vb[3], z: vb[4], h: vb[5], speed: vb[8], steer: vb[9] } : null;
-    const k = b.t > a.t ? Math.max(0, Math.min(1, (renderT - a.t) / (b.t - a.t))) : 1;
+    const k = va === vb ? 1 : moveFactor(a.t, b.t, renderT, va[2], va[4], vb[2], vb[4]);
     return {
       x: va[2] + (vb[2] - va[2]) * k,
       y: va[3] + (vb[3] - va[3]) * k,
@@ -1164,7 +1167,7 @@ export class Game {
   // Fahrzeuge bewegen (eigenes aus der Vorhersage, fremde interpoliert), Rauch, Motorgeräusche
   updateVehicles(dt, realDt) {
     if (!this.vehicles?.size) return;
-    const renderT = performance.now() / 1000 + (this.timeOffset ?? 0) - INTERP_DELAY;
+    const renderT = this.clock.renderTime(performance.now() / 1000);
     const D = this.myAlive ? this.local?.drive : null;
     const cam = this.camera.position;
     const engines = [];
@@ -1249,7 +1252,7 @@ export class Game {
   }
 
   updatePlayers(dt) {
-    const renderT = performance.now() / 1000 + (this.timeOffset ?? 0) - INTERP_DELAY;
+    const renderT = this.clock.renderTime(performance.now() / 1000);
     for (const p of this.players.values()) {
       const m = p.model;
       let gliding;

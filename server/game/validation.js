@@ -71,3 +71,15 @@ export function sanitizeInput(raw) {
   const v = typeof raw.v === 'number' && Number.isFinite(raw.v) && raw.v >= 0 ? raw.v : null;
   return { s, k, y, p, w, v };
 }
+
+// Gesammelte Eingaben (eine Nachricht pro Bild): höchstens INPUT_BATCH_LIMIT, ungültige fallen weg
+export const INPUT_BATCH_LIMIT = 10;
+export function sanitizeInputBatch(raw) {
+  if (!Array.isArray(raw)) return [];
+  const out = [];
+  for (const item of raw.slice(-INPUT_BATCH_LIMIT)) {
+    const inp = sanitizeInput(item);
+    if (inp) out.push(inp);
+  }
+  return out;
+}

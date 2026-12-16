@@ -31,6 +31,7 @@ const GROUPS = [
     { key: 'fov', label: 'Sichtfeld', type: 'range', min: 60, max: 100, step: 1, unit: '°', hint: 'Wie viel du von der Welt siehst (Standard 70°)' },
     { key: 'fpsLimit', label: 'FPS-Limit', type: 'select', levels: LEVELS.fpsLimit },
     { key: 'showFps', label: 'FPS anzeigen', type: 'toggle' },
+    { key: 'showNet', label: 'Ping anzeigen', type: 'toggle', hint: 'Ping zum Server und Schwankung der Pakete (zum Vergleichen, z. B. mit und ohne Cloudflare)' },
   ] },
   { title: 'Licht', items: [
     { key: 'shadows', label: 'Schatten', type: 'select', levels: LEVELS.shadows },
