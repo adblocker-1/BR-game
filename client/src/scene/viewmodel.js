@@ -9,11 +9,11 @@ import { weaponStats } from '../../../shared/weapons.js';
 // die Positionen von Korn (vorn) und Kimme (hinten). Zielfernrohre: y = Mitte des Rohrs.
 const MOUNT = {
   pistol: { y: 0.09, front: -0.18, rear: 0.0 },
-  revolver: { y: 0.0925, front: -0.31, rear: 0.0 },
+  revolver: { y: 0.08, front: -0.3, rear: 0.0 },
   shotgun: { y: 0.0775, front: -0.73, rear: 0.11 },
-  smg: { y: 0.1, mid: -0.08 },
-  autoshotgun: { y: 0.095, mid: -0.02 },
-  rifle: { y: 0.11, mid: -0.1 },
+  smg: { y: 0.095, mid: -0.08 },
+  autoshotgun: { y: 0.098, mid: -0.02 },
+  rifle: { y: 0.102, mid: -0.1 },
   lmg: { y: 0.12, mid: -0.08 },
   dmr: { y: 0.13 },
   sniper: { y: 0.14 },
@@ -86,6 +86,6 @@ export function createViewModel(id, rarity) {
   const box = new THREE.Box3().setFromObject(gun);
   return {
     group, line, sight, side: m.side || 0, rear: m.rear ?? box.max.z,
-    muzzle: new THREE.Vector3(0, Math.min(line - 0.04, 0.04), box.min.z),
+    muzzle: gun.userData.muzzle?.clone() || new THREE.Vector3(0, Math.min(line - 0.04, 0.04), box.min.z),
   };
 }

@@ -1,4 +1,7 @@
-// Prozedurale Waffenmodelle (zeigen entlang −Z).
+// Prozedurale Waffenmodelle (zeigen entlang −Z, Ursprung etwa an der Griffhand).
+// Die Formen entstehen aus Seitenrissen (ausgestanzte Umrisse mit gerundeten Ecken, auf Breite gezogen)
+// und aus gedrehten Profilen (Läufe, Mündungen, Zielfernrohre). So bleiben Läufe rund, Griffe schräg
+// und Magazine gebogen, der flache Papier-/Lackfarben-Look bleibt erhalten.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
@@ -9,25 +12,103 @@ const box = (w,h,d) => new RoundedBoxGeometry(w,h,d,1,Math.min(w,h,d)*0.16);
 const cyl = (r,h,s=12) => new THREE.CylinderGeometry(r,r,h,s);
 const enamel = new THREE.MeshStandardMaterial({vertexColors:true,metalness:0.22,roughness:0.38});
 const luminous = new THREE.MeshBasicMaterial({vertexColors:true,side:THREE.DoubleSide});
-const gold = '#ffc273', midnight = '#202b45';
-// Lauf je Waffe: [Höhe, Mitte der Leuchtringe, Ringradius]
-const BARREL = {
-  pistol: [0.02,-0.17,0.042], revolver: [0.045,-0.24,0.032], smg: [0.03,-0.36,0.028], shotgun: [0.03,-0.52,0.04],
-  autoshotgun: [0.035,-0.45,0.044], rifle: [0.04,-0.6,0.028], lmg: [0.04,-0.66,0.036], dmr: [0.04,-0.66,0.026], sniper: [0.04,-0.85,0.028],
-  rocket: [0,-0.52,0.072],
+const gold = '#ffc273', midnight = '#202b45', steel = '#1c1e29', brass = '#d9a441';
+
+// Lauf je Waffe: [Höhe der Seele, Mitte der Leuchtringe, Ringradius]. Die Höhe nutzt auch das Mündungsfeuer.
+export const BARREL = {
+  pistol: [0.045,-0.13,0.033], revolver: [0.05,-0.19,0.024], smg: [0.035,-0.34,0.022], shotgun: [0.035,-0.58,0.028],
+  autoshotgun: [0.035,-0.44,0.04], rifle: [0.04,-0.56,0.02], lmg: [0.045,-0.66,0.024], dmr: [0.04,-0.7,0.02], sniper: [0.04,-0.9,0.022],
+  rocket: [0.02,-0.52,0.072],
+};
+// Lackierte Flanke mit Sternmotiv: [Abstand zur Mitte, Höhe, Lage entlang des Laufs, Größe]
+const FLANK = {
+  pistol: [0.03,0.041,-0.09,0.6], revolver: [0.026,0.032,0.01,0.45], smg: [0.036,0.04,-0.08,0.75],
+  shotgun: [0.033,0.018,0.04,0.75], autoshotgun: [0.044,0.022,-0.02,0.9], rifle: [0.033,0.048,-0.03,0.8],
+  lmg: [0.046,0.045,-0.02,0.95], dmr: [0.031,0.035,-0.02,0.7], sniper: [0.034,0.035,-0.02,0.75], rocket: [0.066,0.023,-0.063,1],
 };
 
-function part(parts, geometry, color, x,y,z, rx=0, glow=false) {
+function part(parts, geometry, color, x=0,y=0,z=0, rx=0, glow=false) {
   const geo=geometry.index ? geometry.toNonIndexed() : geometry;
   if (geo!==geometry) geometry.dispose();
-  geo.rotateX(rx).translate(x,y,z);
+  if (rx) geo.rotateX(rx);
+  geo.translate(x,y,z);
   geo.deleteAttribute('uv');
+  if (!geo.attributes.normal) geo.computeVertexNormals();
   const pos=geo.attributes.position;
   const colors = new Float32Array(pos.count*3);
   const c=new THREE.Color(color);
   for(let i=0;i<pos.count;i++) c.toArray(colors,3*i);
   geo.setAttribute('color',new THREE.BufferAttribute(colors,3));
   parts[glow ? 1 : 0].push(geo);
+}
+
+// Umriss aus Punkten [z, y, Eckradius]; gerundete Ecken als Bögen
+function trace(path, pts) {
+  const n=pts.length;
+  pts.forEach(([x,y,r=0],i)=>{
+    if (!r) { if (i) path.lineTo(x,y); else path.moveTo(x,y); return; }
+    const a=pts[(i+n-1)%n], b=pts[(i+1)%n];
+    const da=Math.hypot(a[0]-x,a[1]-y), db=Math.hypot(b[0]-x,b[1]-y);
+    const ra=Math.min(r,da/2), rb=Math.min(r,db/2);
+    const p=[x+(a[0]-x)/da*ra, y+(a[1]-y)/da*ra];
+    if (i) path.lineTo(...p); else path.moveTo(...p);
+    path.quadraticCurveTo(x,y,x+(b[0]-x)/db*rb,y+(b[1]-y)/db*rb);
+  });
+  path.closePath();
+  return path;
+}
+
+// Seitenriss (z nach vorn negativ, y nach oben) mit Breite w, mittig bei x; Kanten leicht gefast
+function slab(pts, w, { holes=[], x=0, bevel=0.0035 } = {}) {
+  const shape=trace(new THREE.Shape(),pts);
+  for (const h of holes) shape.holes.push(trace(new THREE.Path(),h));
+  const b=Math.min(bevel,w*0.3);
+  const geo=new THREE.ExtrudeGeometry(shape,{depth:Math.max(0.0005,w-2*b),bevelEnabled:b>0,bevelThickness:b,
+    bevelSize:b,bevelOffset:-b,bevelSegments:1,curveSegments:5});
+  geo.rotateY(-Math.PI/2); // Umriss-x → z, Ziehrichtung → x
+  geo.computeBoundingBox();
+  const bb=geo.boundingBox;
+  geo.translate(x-(bb.min.x+bb.max.x)/2,0,0);
+  return geo;
+}
+
+// Gedrehtes Profil um die Laufachse: Punkte [Radius, z] von hinten nach vorn
+function tube(prof, seg=14) {
+  const geo=new THREE.LatheGeometry(prof.map(([r,z])=>new THREE.Vector2(Math.max(r,0.0002),-z)),seg);
+  geo.rotateX(-Math.PI/2);
+  return geo;
+}
+
+// Lauf mit Mündung und Bohrung
+function barrel(g, color, y, z0, z1, r, { tip=0, bore=0.55 } = {}) {
+  const rt=r+tip;
+  part(g,tube([[0,z0],[r,z0],[r,z1+(tip?0.03:0)],[rt,z1+(tip?0.028:0)],[rt,z1],[r*bore,z1],[r*bore,z1+0.015],[0,z1+0.015]]),color,0,y,0);
+}
+
+// Zielfernrohr mit Objektiv-, Okularglocke und Türmen; Mitte des Rohrs auf Höhe y
+function scope(g, accent, y, zEye, zObj, r, mountY) {
+  const len=zEye-zObj;
+  part(g,tube([[0,zEye],[r*1.35,zEye],[r*1.4,zEye-0.012],[r*1.35,zEye-len*0.16],[r,zEye-len*0.28],
+    [r,zObj+len*0.3],[r*1.45,zObj+len*0.12],[r*1.5,zObj+0.008],[r*1.45,zObj],[r*1.1,zObj],[r*1.1,zObj+0.01],[0,zObj+0.01]],16),
+    '#1d1a28',0,y,0);
+  part(g,tube([[r*1.36,zEye-0.004],[r*1.36,zEye-0.016]],16),accent,0,y,0);
+  part(g,cyl(r*0.55,r*0.9),'#2a2738',0,y+r*1.2,zObj+len*0.52);
+  part(g,cyl(r*0.55,r*0.9).rotateZ(Math.PI/2),'#2a2738',r*1.2,y,zObj+len*0.52);
+  for (const z of [zEye-len*0.38,zObj+len*0.4]) {
+    part(g,tube([[r*1.18,z+0.012],[r*1.18,z-0.012]],14),steel,0,y,0);
+    part(g,slab([[z+0.012,y-r],[z-0.012,y-r],[z-0.014,mountY],[z+0.014,mountY]],r*1.1),steel);
+  }
+  // Glas vorn
+  part(g,new THREE.CircleGeometry(r*1.1,16).rotateY(Math.PI),'#7fb6e0',0,y,zObj+0.006,0,true);
+}
+
+// Abzugsbügel mit Abzug; front/back = Lage entlang des Laufs, top = Unterkante des Gehäuses
+function guard(g, color, front, back, top, depth=0.045, w=0.026) {
+  const t=0.007;
+  part(g,slab([[back,top+0.002],[front,top+0.002],[front-0.004,top-depth*0.6,0.012],[front+0.012,top-depth,0.014],[back,top-depth,0.008]],w,
+    {holes:[[[back-t,top-0.003],[front+t,top-0.003],[front+t-0.002,top-depth*0.6+t,0.008],[front+t+0.01,top-depth+t,0.008],[back-t,top-depth+t,0.006]]]}),color);
+  const m=(front+back)/2;
+  part(g,slab([[m+0.004,top],[m-0.006,top],[m-0.002,top-depth*0.5,0.004],[m-0.014,top-depth*0.75],[m-0.004,top-depth*0.72],[m+0.005,top-depth*0.45]],0.01),steel);
 }
 
 // Facetten aus blauem Kristall mit einer schmalen Lichtader.
@@ -58,127 +139,239 @@ function prism(parts) {
   parts[1].push(geo);
 }
 
+const MODELS = {
+  pistol(g, accent) {
+    const slide='#3d3f55', frame='#2a2b38';
+    part(g,slab([[0.035,0.012],[0.035,0.076,0.012],[-0.172,0.076,0.01],[-0.198,0.064,0.008],[-0.198,0.012]],0.056),slide);
+    part(g,slab([[0.03,0.07],[0.03,0.09,0.005],[-0.165,0.09,0.005],[-0.178,0.07]],0.022),accent);
+    for (let i=0;i<5;i++) part(g,box(0.06,0.044,0.004),'#262735',0,0.046,0.026-0.0075*i);
+    part(g,slab([[-0.04,0.062],[-0.04,0.077],[-0.1,0.077],[-0.1,0.062]],0.058,{x:0.002}),'#262735');
+    barrel(g,steel,0.045,-0.19,-0.206,0.012);
+    part(g,slab([[0.03,0.014],[-0.192,0.014],[-0.192,-0.012,0.005],[-0.06,-0.014],[0.03,-0.012]],0.05),frame);
+    part(g,slab([[-0.11,-0.012],[-0.19,-0.012],[-0.19,-0.004]],0.052),'#262735');
+    guard(g,frame,-0.07,-0.005,-0.01,0.05,0.026);
+    part(g,slab([[0.04,-0.006],[0.05,-0.025,0.012],[0.078,-0.142,0.012],[0.018,-0.154,0.012],[-0.012,-0.035,0.01],[-0.006,-0.008]],0.054),frame);
+    part(g,slab([[0.033,-0.04],[0.061,-0.13,0.006],[0.03,-0.137,0.006],[0.006,-0.046,0.006]],0.058),'#22232e');
+    part(g,slab([[0.083,-0.138],[0.017,-0.15],[0.014,-0.162,0.004],[0.086,-0.15,0.004]],0.056),accent);
+    part(g,slab([[0.035,0.056],[0.05,0.066,0.004],[0.053,0.056],[0.042,0.046]],0.012),steel);
+  },
+  revolver(g, accent) {
+    const metal='#3d3b4c', wood='#7a4a32';
+    part(g,slab([[0.028,0.072,0.012],[-0.09,0.072],[-0.09,0.04],[-0.08,-0.004],[-0.03,-0.008],[0.008,-0.028],[0.04,-0.02],[0.05,0.03,0.016]],0.046),metal);
+    part(g,tube([[0,0.0],[0.034,0.0],[0.042,-0.008],[0.042,-0.072],[0.034,-0.08],[0,-0.08]],12),'#4a4858',0,0.032,0);
+    for (let i=0;i<6;i++) {
+      const a=i/6*Math.PI*2+Math.PI/6;
+      part(g,box(0.012,0.01,0.046).rotateZ(a).translate(Math.cos(a)*0.039,Math.sin(a)*0.039,0),'#2c2a36',0,0.032,-0.04);
+    }
+    barrel(g,'#2c2a36',0.05,-0.085,-0.31,0.018,{tip:0.003});
+    part(g,slab([[-0.085,0.05],[-0.31,0.05],[-0.31,0.032,0.008],[-0.1,0.026,0.012]],0.028),'#2c2a36');
+    part(g,slab([[-0.075,0.064],[-0.3,0.064],[-0.31,0.078,0.004],[-0.075,0.08]],0.016),accent);
+    part(g,slab([[0.028,0.062],[0.05,0.09,0.005],[0.06,0.084],[0.045,0.056]],0.012),steel);
+    guard(g,metal,-0.05,0.0,-0.005,0.045,0.022);
+    part(g,slab([[0.0,-0.012],[0.045,-0.018,0.012],[0.082,-0.128,0.02],[0.062,-0.152,0.014],[0.02,-0.14,0.01],[0.008,-0.06,0.01]],0.054),wood);
+    part(g,slab([[0.07,-0.13],[0.062,-0.152,0.006],[0.04,-0.15],[0.05,-0.127]],0.056),gold);
+  },
+  smg(g, accent) {
+    const body='#34364a', dark='#20212b';
+    part(g,slab([[0.075,0.0],[0.075,0.058,0.018],[0.055,0.078,0.012],[-0.2,0.078,0.012],[-0.218,0.06,0.01],[-0.218,0.0]],0.066),body);
+    part(g,slab([[0.04,0.074],[0.04,0.092,0.003],[-0.17,0.092,0.003],[-0.17,0.074]],0.032),accent);
+    for (let i=0;i<9;i++) part(g,box(0.034,0.004,0.008),dark,0,0.093,0.03-0.024*i);
+    part(g,slab([[-0.2,0.06,0.012],[-0.355,0.054,0.012],[-0.36,0.004,0.01],[-0.2,-0.008]],0.072),dark);
+    for (let i=0;i<4;i++) part(g,slab([[-0.24-0.028*i,0.042],[-0.252-0.028*i,0.042],[-0.252-0.028*i,0.012],[-0.24-0.028*i,0.012]],0.076),'#15161d');
+    barrel(g,steel,0.035,-0.35,-0.44,0.012,{tip:0.004});
+    part(g,slab([[-0.37,0.035],[-0.39,0.035],[-0.388,0.075,0.006],[-0.372,0.075,0.006]],0.03,{holes:[[[-0.375,0.05],[-0.385,0.05],[-0.385,0.066],[-0.375,0.066]]]}),body);
+    part(g,slab([[-0.09,0.004],[-0.142,0.004],[-0.155,-0.06],[-0.18,-0.15,0.01],[-0.15,-0.162,0.01],[-0.125,-0.07],[-0.11,-0.004]],0.034),dark);
+    part(g,slab([[-0.085,0.004],[-0.148,0.004],[-0.152,-0.03,0.006],[-0.088,-0.03,0.006]],0.044),body);
+    guard(g,body,-0.04,0.02,0.0,0.044,0.026);
+    part(g,slab([[0.02,0.0],[0.062,0.0],[0.088,-0.11,0.012],[0.052,-0.122,0.012],[0.024,-0.03]],0.048),'#2a2b38');
+    for (const y of [0.06,0.0]) part(g,tube([[0.006,0.07],[0.006,0.31]],8),steel,0.028,y,0), part(g,tube([[0.006,0.07],[0.006,0.31]],8),steel,-0.028,y,0);
+    part(g,slab([[0.295,0.078,0.01],[0.318,0.078,0.012],[0.318,-0.02,0.012],[0.295,-0.02,0.01]],0.074),'#2a2b38');
+  },
+  shotgun(g, accent) {
+    const metal='#3a3c50', wood='#8a5a3c';
+    part(g,slab([[0.17,-0.03],[0.17,0.05,0.02],[0.15,0.066,0.01],[-0.1,0.066,0.01],[-0.11,0.05],[-0.11,-0.03]],0.058),metal);
+    part(g,slab([[0.12,0.062],[0.12,0.0775,0.004],[-0.1,0.0775,0.004],[-0.1,0.062]],0.02),accent);
+    part(g,slab([[0.02,0.03],[-0.06,0.03],[-0.06,0.054,0.004],[0.02,0.054,0.004]],0.06,{x:0.002}),'#26283a');
+    barrel(g,'#2f3040',0.035,-0.1,-0.745,0.019,{bore:0.7});
+    part(g,tube([[0,-0.1],[0.016,-0.1],[0.016,-0.64],[0.019,-0.646],[0.019,-0.67],[0.012,-0.675],[0,-0.675]],12),'#2f3040',0,-0.008,0);
+    for (const z of [-0.2,-0.62]) part(g,slab([[z+0.01,0.03],[z-0.01,0.03],[z-0.01,-0.004],[z+0.01,-0.004]],0.026),'#2f3040');
+    part(g,tube([[0.024,-0.22],[0.031,-0.23],[0.032,-0.45],[0.026,-0.46]],14).scale(1,1.12,1),wood,0,-0.006,0);
+    for (let i=0;i<7;i++) part(g,tube([[0.033,-0.255-0.026*i],[0.033,-0.263-0.026*i]],14).scale(1,1.12,1),'#6a4129',0,-0.006,0);
+    guard(g,metal,0.03,0.1,-0.03,0.045,0.026);
+    part(g,slab([[0.165,0.05],[0.21,0.04,0.02],[0.53,0.055],[0.56,0.06,0.006],[0.565,-0.11,0.006],[0.53,-0.115],[0.27,-0.04,0.05],[0.21,-0.075,0.02],[0.17,-0.068,0.01],[0.165,-0.03]],0.052),wood);
+    part(g,slab([[0.56,0.06,0.006],[0.585,0.062,0.008],[0.59,-0.115,0.008],[0.565,-0.112]],0.056),'#22232e');
+  },
+  autoshotgun(g, accent) {
+    const body='#383a4e', dark='#20212b';
+    part(g,slab([[0.16,-0.035],[0.16,0.058,0.016],[0.14,0.08,0.012],[-0.21,0.08,0.012],[-0.225,0.06,0.01],[-0.225,-0.035,0.008]],0.08),body);
+    part(g,slab([[0.12,0.078],[0.12,0.095,0.003],[-0.15,0.095,0.003],[-0.15,0.078]],0.034),accent);
+    for (let i=0;i<11;i++) part(g,box(0.036,0.004,0.008),dark,0,0.096,0.105-0.024*i);
+    part(g,tube([[0.024,-0.22],[0.034,-0.225],[0.034,-0.47],[0.024,-0.48]],12),'#2f3040',0,0.035,0);
+    for (let i=0;i<5;i++) part(g,slab([[-0.25-0.045*i,0.05],[-0.275-0.045*i,0.05],[-0.275-0.045*i,0.02],[-0.25-0.045*i,0.02]],0.07),'#15161d');
+    barrel(g,'#2f3040',0.035,-0.47,-0.58,0.019);
+    part(g,tube([[0.026,-0.55],[0.026,-0.6]],10),'#2f3040',0,0.035,0);
+    for (let i=0;i<2;i++) part(g,box(0.06,0.008,0.01),'#15161d',0,0.035,-0.565-0.018*i);
+    // Trommelmagazin quer zur Waffe
+    part(g,tube([[0,0.04],[0.068,0.04],[0.076,0.03],[0.076,-0.03],[0.068,-0.04],[0,-0.04]],18).rotateY(Math.PI/2),dark,0,-0.12,-0.1);
+    part(g,tube([[0,0.043],[0.03,0.043],[0.03,-0.043],[0,-0.043]],10).rotateY(Math.PI/2),accent,0,-0.12,-0.1);
+    part(g,slab([[-0.07,-0.03],[-0.13,-0.03],[-0.13,-0.06],[-0.07,-0.06]],0.05),dark);
+    guard(g,body,0.06,0.13,-0.035,0.045,0.028);
+    part(g,slab([[0.12,-0.035],[0.16,-0.035],[0.19,-0.15,0.012],[0.15,-0.162,0.012],[0.124,-0.05]],0.05),'#2a2b38');
+    part(g,slab([[0.16,0.06],[0.43,0.055,0.012],[0.45,0.04],[0.45,-0.1,0.01],[0.42,-0.105],[0.32,-0.06,0.03],[0.2,-0.035],[0.16,-0.035]],0.056,
+      {holes:[[[0.235,0.035],[0.37,0.033,0.015],[0.385,-0.02,0.015],[0.29,-0.012,0.02]]]}),body);
+    part(g,slab([[0.445,0.056,0.008],[0.465,0.056,0.008],[0.465,-0.106,0.008],[0.445,-0.106]],0.06),dark);
+  },
+  rifle(g, accent) {
+    const body='#2f3a4f', dark='#1e2230';
+    part(g,slab([[0.12,0.012],[0.12,0.07,0.01],[0.1,0.086],[-0.18,0.086],[-0.18,0.012]],0.062),body);
+    part(g,slab([[0.11,0.082],[0.11,0.098,0.003],[-0.17,0.098,0.003],[-0.17,0.082]],0.036),accent);
+    for (let i=0;i<12;i++) part(g,box(0.038,0.005,0.009),dark,0,0.1,0.1-0.023*i);
+    part(g,slab([[-0.02,0.028],[-0.02,0.06],[-0.09,0.06],[-0.09,0.028]],0.064,{x:0.002}),dark);
+    part(g,tube([[0,0.015],[0.012,0.015],[0.012,-0.012],[0,-0.012]],10).rotateZ(Math.PI/2),dark,0.04,0.06,0.07);
+    part(g,slab([[0.12,0.012],[0.12,-0.02,0.008],[0.08,-0.036],[-0.15,-0.036,0.008],[-0.17,0.012]],0.058),body);
+    // Handschutz achteckig mit Kühlschlitzen
+    part(g,tube([[0.028,-0.18],[0.036,-0.19],[0.036,-0.45],[0.028,-0.46]],8).rotateZ(Math.PI/8),body,0,0.045,0);
+    for (let i=0;i<6;i++) part(g,slab([[-0.21-0.04*i,0.056],[-0.235-0.04*i,0.056],[-0.235-0.04*i,0.034],[-0.21-0.04*i,0.034]],0.076),'#15161d');
+    barrel(g,dark,0.04,-0.45,-0.59,0.011);
+    part(g,tube([[0.016,-0.59],[0.016,-0.65],[0.01,-0.65],[0.01,-0.64],[0,-0.64]],10),dark,0,0.04,0);
+    for (let i=0;i<3;i++) part(g,box(0.034,0.005,0.012),'#15161d',0,0.04,-0.605-0.014*i);
+    part(g,slab([[-0.5,0.03],[-0.53,0.03],[-0.52,0.1,0.006],[-0.51,0.1,0.006]],0.018),dark);
+    part(g,slab([[-0.06,-0.035],[-0.125,-0.035],[-0.142,-0.11],[-0.17,-0.2,0.008],[-0.122,-0.214,0.008],[-0.1,-0.12]],0.036),dark);
+    part(g,slab([[-0.17,-0.2],[-0.122,-0.214],[-0.12,-0.224,0.004],[-0.174,-0.21,0.004]],0.04),accent);
+    guard(g,body,0.0,0.07,-0.036,0.04,0.026);
+    part(g,slab([[0.06,-0.035],[0.1,-0.035],[0.13,-0.15,0.012],[0.09,-0.162,0.012],[0.066,-0.05]],0.046),dark);
+    part(g,tube([[0,0.12],[0.017,0.12],[0.017,0.31],[0,0.31]],12),dark,0,0.038,0);
+    part(g,slab([[0.2,0.072,0.01],[0.385,0.075,0.012],[0.39,-0.085,0.008],[0.36,-0.09],[0.27,-0.02,0.03],[0.2,0.0]],0.058,
+      {holes:[[[0.25,0.01],[0.33,0.012,0.008],[0.34,-0.035,0.012],[0.3,-0.03]]]}),body);
+    part(g,slab([[0.385,0.075,0.006],[0.405,0.075,0.008],[0.405,-0.09,0.008],[0.39,-0.086]],0.062),'#22232e');
+  },
+  lmg(g, accent) {
+    const body='#2e3445', dark='#1b1f2a';
+    part(g,slab([[0.14,-0.04],[0.14,0.08,0.015],[0.12,0.1],[-0.21,0.1,0.01],[-0.22,0.08],[-0.22,-0.04,0.01]],0.086),body);
+    part(g,slab([[0.1,0.096],[0.1,0.115,0.004],[-0.16,0.115,0.004],[-0.17,0.096]],0.06),accent);
+    for (let i=0;i<10;i++) part(g,box(0.03,0.005,0.009),dark,0,0.117,0.07-0.024*i);
+    part(g,tube([[0.03,-0.21],[0.04,-0.22],[0.04,-0.38],[0.03,-0.39]],10),body,0,0.035,0);
+    part(g,slab([[-0.38,0.07],[-0.6,0.07,0.01],[-0.6,0.045],[-0.38,0.045]],0.046),'#3a4152');
+    for (let i=0;i<5;i++) part(g,slab([[-0.4-0.04*i,0.066],[-0.42-0.04*i,0.066],[-0.42-0.04*i,0.052],[-0.4-0.04*i,0.052]],0.05),'#15161d');
+    barrel(g,dark,0.045,-0.38,-0.83,0.016,{tip:0.004});
+    part(g,tube([[0.006,-0.39],[0.008,-0.7],[0,-0.7]],8),dark,0,0.008,0);
+    part(g,slab([[-0.24,0.1],[-0.36,0.1,0.012],[-0.36,0.06],[-0.34,0.06],[-0.34,0.086],[-0.26,0.086],[-0.26,0.06],[-0.24,0.06]],0.02),dark);
+    // Munitionskasten links, Gurt ins Gehäuse
+    part(g,slab([[-0.02,-0.03],[-0.16,-0.03],[-0.165,-0.17,0.012],[-0.015,-0.17,0.012]],0.075,{x:0.036}),'#4a3b2a');
+    part(g,slab([[-0.035,-0.06],[-0.145,-0.06],[-0.145,-0.09],[-0.035,-0.09]],0.08,{x:0.036}),'#3a2d20');
+    for (let i=0;i<4;i++) part(g,tube([[0.0055,-0.002],[0.0055,-0.022],[0.003,-0.03],[0,-0.032]],8).rotateY(Math.PI/2),brass,0.04-0.014*i,0.02+0.008*i,-0.06);
+    guard(g,body,0.03,0.1,-0.04,0.042,0.028);
+    part(g,slab([[0.09,-0.04],[0.13,-0.04],[0.16,-0.155,0.012],[0.12,-0.165,0.012],[0.095,-0.055]],0.05),dark);
+    part(g,slab([[0.14,0.08,0.01],[0.42,0.06,0.012],[0.43,0.04],[0.43,-0.1,0.01],[0.4,-0.105],[0.3,-0.055,0.02],[0.14,-0.03]],0.06,
+      {holes:[[[0.2,0.045],[0.36,0.035,0.012],[0.37,-0.03,0.014],[0.28,-0.02,0.015],[0.2,-0.0]]]}),body);
+    part(g,slab([[0.43,0.06,0.006],[0.45,0.06,0.008],[0.45,-0.106,0.008],[0.43,-0.1]],0.064),'#22232e');
+    for (const s of [-1,1]) {
+      part(g,cyl(0.0065,0.2,8),dark,s*0.03,-0.075,-0.74,0.35);
+      part(g,new THREE.SphereGeometry(0.011,8,6),dark,s*0.03,-0.168,-0.774);
+    }
+    part(g,tube([[0.02,-0.72],[0.02,-0.75]],10),dark,0,0.025,0);
+  },
+  dmr(g, accent) {
+    const metal='#3a3346', wood='#6e4a33';
+    part(g,slab([[0.11,0.01],[0.11,0.07,0.012],[0.09,0.08],[-0.16,0.08,0.008],[-0.17,0.06],[-0.17,0.01]],0.056),metal);
+    part(g,slab([[0.09,0.076],[0.09,0.09,0.003],[-0.14,0.09,0.003],[-0.14,0.076]],0.03),accent);
+    part(g,slab([[0.02,0.03],[-0.07,0.03],[-0.07,0.058,0.004],[0.02,0.058,0.004]],0.058,{x:0.002}),'#26222f');
+    part(g,tube([[0.006,0.0],[0.006,0.035],[0,0.035]],8).rotateY(Math.PI/2).translate(0.045,0.06,0.04),steel);
+    part(g,new THREE.SphereGeometry(0.011,8,6),steel,0.08,0.06,0.04);
+    barrel(g,'#1d1a28',0.04,-0.16,-0.86,0.013);
+    part(g,tube([[0.019,-0.83],[0.019,-0.9],[0.011,-0.9],[0.011,-0.89],[0,-0.89]],10),'#1d1a28',0,0.04,0);
+    for (let i=0;i<3;i++) part(g,box(0.042,0.006,0.012),'#15161d',0,0.04,-0.85-0.016*i);
+    // Holzschaft über die ganze Länge mit Pistolengriff
+    part(g,slab([[-0.5,0.035],[-0.5,0.005,0.01],[-0.17,-0.02],[0.0,-0.02],[0.05,-0.03,0.02],[0.09,-0.13,0.012],[0.13,-0.13,0.015],[0.14,-0.04,0.03],
+      [0.48,-0.11,0.01],[0.52,-0.11],[0.52,0.07,0.008],[0.2,0.065,0.03],[0.11,0.03],[-0.17,0.03]],0.058),wood);
+    part(g,slab([[0.52,0.07,0.006],[0.54,0.07,0.008],[0.54,-0.112,0.008],[0.52,-0.11]],0.062),'#22232e');
+    part(g,slab([[-0.04,-0.02],[-0.1,-0.02],[-0.104,-0.11,0.006],[-0.044,-0.11,0.006]],0.04),'#1d1a28');
+    guard(g,metal,0.0,0.06,-0.02,0.04,0.024);
+    for (let i=0;i<6;i++) part(g,box(0.062,0.002,0.006),'#5a3b28',0,-0.005,-0.24-0.035*i);
+    scope(g,accent,0.13,0.08,-0.2,0.022,0.09);
+  },
+  sniper(g, accent) {
+    const body='#3b3350', dark='#1d1a28';
+    part(g,tube([[0,0.13],[0.03,0.13],[0.034,0.11],[0.034,-0.15],[0.028,-0.16],[0,-0.16]],14),body,0,0.04,0);
+    part(g,slab([[0.11,0.068],[0.11,0.084,0.003],[-0.15,0.084,0.003],[-0.15,0.068]],0.03),accent);
+    part(g,slab([[0.04,0.035],[-0.06,0.035],[-0.06,0.065,0.004],[0.04,0.065,0.004]],0.07,{x:0.002}),'#29233a');
+    part(g,tube([[0.0065,0.0],[0.0065,0.05],[0,0.05]],8).rotateY(Math.PI/2).translate(0.03,0.055,0.08),steel);
+    part(g,new THREE.SphereGeometry(0.014,8,6),steel,0.083,0.05,0.085);
+    // Lauf mit Kanneluren und Mündungsbremse
+    part(g,tube([[0,-0.15],[0.021,-0.15],[0.016,-0.4],[0.014,-1.0],[0,-1.0]],12),dark,0,0.04,0);
+    for (let i=0;i<6;i++) {
+      const a=i/6*Math.PI*2;
+      part(g,box(0.004,0.004,0.32).translate(Math.cos(a)*0.0165,Math.sin(a)*0.0165,0),'#120f1a',0,0.04,-0.62);
+    }
+    part(g,tube([[0.012,-0.99],[0.024,-1.0],[0.024,-1.1],[0.018,-1.105],[0.009,-1.105],[0.009,-1.095],[0,-1.095]],12),dark,0,0.04,0);
+    for (let i=0;i<3;i++) part(g,box(0.054,0.01,0.014),'#120f1a',0,0.04,-1.02-0.025*i);
+    // Chassis mit Lochschaft, Wangenauflage und Vorderschaft
+    part(g,slab([[-0.52,0.03],[-0.54,0.005,0.012],[-0.52,-0.03,0.01],[-0.15,-0.035],[0.0,-0.035],[0.05,-0.04,0.02],[0.08,-0.14,0.012],[0.12,-0.14,0.015],
+      [0.13,-0.05,0.02],[0.36,-0.05,0.02],[0.46,-0.13,0.01],[0.5,-0.13],[0.5,0.07,0.01],[0.42,0.075,0.01],[0.36,0.06,0.02],[0.15,0.03],[-0.15,0.025]],0.062,
+      {holes:[[[0.2,0.005],[0.33,0.005,0.012],[0.33,-0.025,0.01],[0.2,-0.025,0.01]]]}),body);
+    part(g,slab([[0.5,0.07,0.006],[0.525,0.07,0.008],[0.525,-0.132,0.008],[0.5,-0.13]],0.066),'#22232e');
+    part(g,slab([[-0.04,-0.035],[-0.09,-0.035],[-0.092,-0.085,0.006],[-0.04,-0.085,0.006]],0.042),dark);
+    guard(g,body,0.005,0.07,-0.035,0.04,0.026);
+    for (const s of [-1,1]) part(g,tube([[0.006,-0.42],[0.006,-0.62],[0,-0.625]],8),dark,s*0.02,-0.03,0);
+    scope(g,accent,0.14,0.1,-0.3,0.026,0.084);
+  },
+  rocket(g, accent) {
+    // Phönix-Panzerfaust: Rohr über der Schulter, Gefechtskopf vorn, Griffe und Klappvisier.
+    // Das Rohr ragt nach hinten über die Schulter hinaus (z > 0).
+    const olive='#3a4a3c', dark='#262b24';
+    part(g,tube([[0.05,0.36],[0.064,0.34],[0.062,0.3],[0.062,-0.66],[0.069,-0.67],[0.069,-0.72],[0.05,-0.72]],16),olive,0,0.02,0);
+    part(g,tube([[0.045,0.33],[0.074,0.36],[0.09,0.47],[0.082,0.475],[0.068,0.42],[0.05,0.38],[0.04,0.37]],16),dark,0,0.02,0);
+    for (const z of [0.24,-0.55]) part(g,tube([[0.066,z+0.02],[0.066,z-0.02]],16),dark,0,0.02,0);
+    // Gefechtskopf: rote Spitze mit goldenem Ring
+    part(g,tube([[0.05,-0.71],[0.07,-0.73],[0.094,-0.79],[0.097,-0.85],[0.09,-0.9],[0.065,-0.97],[0.03,-1.04],[0.01,-1.07],[0,-1.075]],16),'#c8402a',0,0.02,0);
+    part(g,tube([[0.099,-0.852],[0.099,-0.878]],16),gold,0,0.02,0);
+    for (let i=0;i<4;i++) {
+      const a=i/4*Math.PI*2+Math.PI/4;
+      part(g,slab([[-0.73,0.0],[-0.66,0.0],[-0.72,0.035],[-0.75,0.035]],0.006).translate(0,0.06,0).rotateZ(a),'#b8382a',0,0.02,0);
+    }
+    // Griffe, Abzug und Schulterpolster
+    part(g,slab([[0.02,-0.03],[-0.03,-0.03],[-0.02,-0.15,0.012],[0.025,-0.16,0.012],[0.03,-0.05]],0.05),'#2a2b38');
+    guard(g,'#2a2b38',-0.075,-0.02,-0.035,0.04,0.024);
+    part(g,slab([[-0.28,-0.03],[-0.32,-0.03],[-0.31,-0.14,0.012],[-0.275,-0.145,0.012]],0.045),'#2a2b38');
+    part(g,slab([[0.06,-0.04],[0.28,-0.04],[0.28,-0.065,0.012],[0.06,-0.065,0.012]],0.09),'#6e4a33');
+    // Klappvisier und Seltenheitsstreifen
+    part(g,slab([[-0.37,0.07],[-0.39,0.07],[-0.388,0.11,0.004],[-0.372,0.11,0.004]],0.02),steel);
+    part(g,slab([[0.2,0.074],[-0.4,0.074],[-0.4,0.09,0.004],[0.2,0.09,0.004]],0.04),accent);
+  },
+};
+
 export function createWeaponMesh(id, rarity = 0) {
   const g = [[],[]];
   const tier = weaponStats(id, rarity).rarity;
   const accent = RARITY_COLORS[tier];
-  switch (id) {
-    case 'blade':
-      prism(g);
-      break;
-    case 'pistol':
-      part(g, box(0.07, 0.09, 0.26), '#3d3f55', 0, 0.02, -0.08);
-      part(g, box(0.06, 0.13, 0.07), '#2a2b38', 0, -0.07, 0.02, 0.25);
-      part(g, box(0.075, 0.03, 0.2), accent, 0, 0.075, -0.09);
-      break;
-    case 'smg':
-      part(g, box(0.08, 0.11, 0.38), '#34364a', 0, 0.02, -0.1);
-      part(g, cyl(0.022, 0.16), '#20212b', 0, 0.03, -0.36, Math.PI / 2);
-      part(g, box(0.05, 0.18, 0.06), '#20212b', 0, -0.1, -0.12);
-      part(g, box(0.06, 0.1, 0.06), '#2a2b38', 0, -0.07, 0.05, 0.25);
-      part(g, box(0.085, 0.03, 0.3), accent, 0, 0.085, -0.1);
-      break;
-    case 'shotgun':
-      part(g, cyl(0.035, 0.75), '#2f3040', 0, 0.03, -0.38, Math.PI / 2);
-      part(g, cyl(0.045, 0.22), '#8a5a3c', 0, -0.02, -0.33, Math.PI / 2);
-      part(g, box(0.08, 0.1, 0.3), '#3a3c50', 0, 0, 0.05);
-      part(g, box(0.07, 0.14, 0.26), '#8a5a3c', 0, -0.04, 0.28, -0.2);
-      part(g, box(0.085, 0.025, 0.2), accent, 0, 0.065, 0.03);
-      break;
-    case 'rifle':
-      part(g, box(0.09, 0.13, 0.55), '#2f3a4f', 0, 0.02, -0.12);
-      part(g, cyl(0.022, 0.38), '#1e2230', 0, 0.04, -0.57, Math.PI / 2);
-      part(g, box(0.06, 0.2, 0.09), '#1e2230', 0, -0.12, -0.15, 0.2);
-      part(g, box(0.07, 0.13, 0.25), '#2f3a4f', 0, -0.01, 0.27);
-      part(g, box(0.095, 0.03, 0.45), accent, 0, 0.095, -0.12);
-      break;
-    case 'sniper':
-      part(g, box(0.09, 0.12, 0.6), '#3b3350', 0, 0.02, -0.1);
-      part(g, cyl(0.022, 0.7), '#1d1a28', 0, 0.04, -0.75, Math.PI / 2);
-      part(g, cyl(0.04, 0.3), '#1d1a28', 0, 0.14, -0.12, Math.PI / 2);
-      part(g, box(0.07, 0.14, 0.3), '#3b3350', 0, -0.02, 0.32, -0.15);
-      part(g, box(0.095, 0.03, 0.5), accent, 0, 0.09, -0.1);
-      break;
-    case 'revolver':
-      part(g, cyl(0.026, 0.26), '#2c2a36', 0, 0.045, -0.2, Math.PI / 2);
-      part(g, cyl(0.05, 0.09, 8), '#3d3b4c', 0, 0.03, -0.04, Math.PI / 2);
-      part(g, box(0.06, 0.08, 0.1), '#3d3b4c', 0, 0.035, 0.03);
-      part(g, box(0.055, 0.15, 0.07), '#7a4a32', 0, -0.07, 0.07, 0.35);
-      part(g, box(0.065, 0.025, 0.18), accent, 0, 0.08, -0.14);
-      break;
-    case 'autoshotgun':
-      part(g, cyl(0.038, 0.55), '#2f3040', 0, 0.035, -0.34, Math.PI / 2);
-      part(g, box(0.1, 0.13, 0.36), '#383a4e', 0, 0, -0.02);
-      part(g, cyl(0.065, 0.08, 14), '#20212b', 0, -0.12, -0.1, 0);
-      part(g, box(0.06, 0.12, 0.07), '#2a2b38', 0, -0.08, 0.13, 0.25);
-      part(g, box(0.07, 0.11, 0.2), '#383a4e', 0, -0.01, 0.3);
-      part(g, box(0.105, 0.03, 0.32), accent, 0, 0.08, -0.04);
-      break;
-    case 'lmg':
-      part(g, box(0.11, 0.15, 0.6), '#2e3445', 0, 0.02, -0.1);
-      part(g, cyl(0.03, 0.45), '#1b1f2a', 0, 0.04, -0.62, Math.PI / 2);
-      part(g, cyl(0.05, 0.2, 10), '#3a4152', 0, 0.04, -0.5, Math.PI / 2);
-      part(g, box(0.16, 0.14, 0.16), '#4a3b2a', 0.04, -0.09, -0.08);
-      part(g, box(0.012, 0.22, 0.012), '#1b1f2a', 0.03, -0.16, -0.72, 0.35);
-      part(g, box(0.012, 0.22, 0.012), '#1b1f2a', -0.03, -0.16, -0.72, 0.35);
-      part(g, box(0.08, 0.15, 0.25), '#2e3445', 0, -0.02, 0.3);
-      part(g, box(0.115, 0.03, 0.5), accent, 0, 0.105, -0.1);
-      break;
-    case 'dmr':
-      part(g, box(0.085, 0.12, 0.58), '#3a3346', 0, 0.02, -0.1);
-      part(g, cyl(0.02, 0.5), '#1d1a28', 0, 0.04, -0.62, Math.PI / 2);
-      part(g, cyl(0.032, 0.22), '#1d1a28', 0, 0.13, -0.1, Math.PI / 2);
-      part(g, box(0.05, 0.15, 0.08), '#1d1a28', 0, -0.11, -0.12, 0.15);
-      part(g, box(0.07, 0.14, 0.28), '#6e4a33', 0, -0.03, 0.3, -0.12);
-      part(g, box(0.09, 0.03, 0.42), accent, 0, 0.088, -0.12);
-      break;
-    case 'rocket': {
-      // Phönix-Panzerfaust: Rohr über der Schulter, Gefechtskopf vorn, Griffe und Klappvisier.
-      // Das Rohr ragt nach hinten über die Schulter hinaus (z > 0).
-      part(g, cyl(0.062, 1.05, 14), '#3a4a3c', 0, 0.02, -0.18, Math.PI / 2);
-      part(g, cyl(0.07, 0.07, 14), '#262b24', 0, 0.02, 0.33, Math.PI / 2); // hinterer Trichter
-      part(g, new THREE.CylinderGeometry(0.085, 0.07, 0.12, 14), '#262b24', 0, 0.02, 0.41, Math.PI / 2);
-      part(g, cyl(0.068, 0.05, 14), '#262b24', 0, 0.02, -0.7, Math.PI / 2); // Mündung
-      // Gefechtskopf: rote Spitze mit goldenem Ring
-      part(g, new THREE.CylinderGeometry(0.095, 0.06, 0.16, 14), '#b8382a', 0, 0.02, -0.8, -Math.PI / 2);
-      part(g, new THREE.ConeGeometry(0.095, 0.22, 14), '#d94a2b', 0, 0.02, -0.99, -Math.PI / 2);
-      part(g, cyl(0.098, 0.025, 14), gold, 0, 0.02, -0.865, Math.PI / 2);
-      // Griffe, Abzug und Schulterpolster
-      part(g, box(0.05, 0.15, 0.065), '#2a2b38', 0, -0.1, 0.0, 0.25);
-      part(g, box(0.045, 0.13, 0.06), '#2a2b38', 0, -0.09, -0.3, 0.1);
-      part(g, box(0.09, 0.05, 0.22), '#6e4a33', 0, -0.045, 0.16);
-      // Klappvisier und Seltenheitsstreifen
-      part(g, box(0.02, 0.05, 0.02), '#1c1e29', 0, 0.095, -0.38);
-      part(g, box(0.05, 0.018, 0.5), accent, 0, 0.082, -0.1);
-      break;
-    }
-    default:
-      part(g, box(0.08, 0.1, 0.3), '#555', 0, 0, 0);
-  }
-  if(id!=='blade') {
+  if (id==='blade') prism(g);
+  else if (MODELS[id]) MODELS[id](g, accent);
+  else part(g, box(0.08, 0.1, 0.3), '#555', 0, 0, 0);
+  if(id!=='blade' && FLANK[id]) {
     // Lackierte Flanken mit Sternmotiv und leuchtender Seltenheitsfarbe.
-    const size = id==='pistol' || id==='revolver' ? 0.65 : 1;
+    const [fx,fy,fz,size] = FLANK[id];
     const glow = new THREE.Color(accent).multiplyScalar(2.2);
+    const h=0.087*size, l=0.24*size;
     for (const sign of [-1,1]) {
-      const x=sign*(id==='rocket' ? 0.066 : 0.047);
-      part(g,box(0.013,0.087*size,0.24*size),midnight,x,0.023,-0.063);
-      part(g,box(0.014,0.01,0.225*size),gold,x,0.058*size,-0.064);
-      part(g,new THREE.BoxGeometry(0.012,0.045*size,0.045*size),gold,x*1.12,0.021,-0.042,Math.PI/4);
-      part(g,new THREE.BoxGeometry(0.009,0.026*size,0.026*size),glow,x*1.22,0.021,-0.042,Math.PI/4,true);
-      for(let j=0;j<3;j++) part(g,new THREE.BoxGeometry(0.006,0.046*size,0.008),glow,
-        x*1.17,0.014,-0.061-(0.045+0.022*j)*size,-0.36,true);
+      const x=sign*fx;
+      part(g,slab([[fz+l/2,fy-h/2],[fz+l/2,fy+h/2,0.01*size],[fz-l/2,fy+h/2,0.01*size],[fz-l/2,fy-h/2]],0.006,{x,bevel:0.002}),midnight);
+      part(g,slab([[fz+l/2-0.008,fy+h/2-0.012*size],[fz-l/2+0.008,fy+h/2-0.012*size],[fz-l/2+0.008,fy+h/2-0.018*size],[fz+l/2-0.008,fy+h/2-0.018*size]],0.008,{x,bevel:0.001}),gold);
+      const sz=fz+0.021*size;
+      part(g,new THREE.BoxGeometry(0.008,0.045*size,0.045*size),gold,x+sign*0.002,fy-0.004*size,sz,Math.PI/4);
+      part(g,new THREE.BoxGeometry(0.006,0.026*size,0.026*size),glow,x+sign*0.004,fy-0.004*size,sz,Math.PI/4,true);
+      for(let j=0;j<3;j++) part(g,new THREE.BoxGeometry(0.004,0.046*size,0.008*size),glow,
+        x+sign*0.004,fy-0.01*size,sz-(0.06+0.022*j)*size,-0.36,true);
     }
   }
   // Ab Episch: leuchtende Kerben am Lauf; Legendär zusätzlich goldene Zierringe.
   if (id!=='blade' && tier>=2) {
     const glow = new THREE.Color(accent).multiplyScalar(tier===3 ? 2.6 : 2);
     const [y,z,r]=BARREL[id]||[0.04,-0.3,0.03];
-    for (let j=0;j<tier;j++) part(g,cyl(r,0.012,10),glow,0,y,z-0.045*j,Math.PI/2,true);
+    for (let j=0;j<tier;j++) part(g,tube([[r,z-0.045*j+0.006],[r,z-0.045*j-0.006]],12),glow,0,y,0,0,true);
     if (tier===3) {
-      // Panzerfaust: Kristall rechts am Rohr (oben läge er im Blickfeld des Visiers)
-      const [cx,cy,cz] = id==='rocket' ? [0.085,0.03,0.12] : [0,0.12,-0.02];
-      part(g,box(0.03,0.03,0.03),gold,cx,cy,cz);
-      part(g,new THREE.OctahedronGeometry(0.03),glow,cx+(id==='rocket'?0.03:0),cy+(id==='rocket'?0:0.035),cz,0,true);
+      // Legendär: Kristall auf dem Sternmotiv der rechten Flanke (oben läge er im Blickfeld des Visiers)
+      const [fx,fy,fz,size] = FLANK[id];
+      part(g,new THREE.OctahedronGeometry(0.022*Math.max(size,0.7)).scale(0.6,1,1),glow,fx+0.008,fy-0.004*size,fz+0.021*size,0,true);
     }
   }
   const group = new THREE.Group();
@@ -191,5 +384,9 @@ export function createWeaponMesh(id, rarity = 0) {
     if (!i) addOutline(model,0.0021);
     group.add(model);
   });
+  if (id!=='blade') {
+    const bb=new THREE.Box3().setFromObject(group);
+    group.userData.muzzle=new THREE.Vector3(0,(BARREL[id]||[0.04])[0],bb.min.z);
+  }
   return group;
 }
