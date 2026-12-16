@@ -10,7 +10,7 @@ import { buildWorldMesh } from './scene/worldMesh.js';
 import { CharacterModel } from './scene/characters.js';
 import { Effects, createZoneMesh, createLootMesh, disposeObject } from './scene/effects.js';
 import { createRenderPipeline, setupLights, QUALITY } from './scene/pipeline.js';
-import { applyPaperScene } from './scene/paper.js';
+import { applyPaperScene, applyMapMood } from './scene/paper.js';
 import { Predictor } from './prediction.js';
 import { characterStats } from '../../shared/characters.js';
 import { VEHICLE_KINDS, ENTER_RANGE, vehicleStats, vehicleDistance, rayVehicle } from '../../shared/vehicles.js';
@@ -144,6 +144,7 @@ export class Game {
       const world = createWorld(MENU_SEED);
       const group = buildWorldMesh(world, this.quality);
       this.scene.add(group);
+      applyMapMood(this, world);
       this.menu = { world, group, models: new Map(), t: 0, selected: null, angle:0, drag:0 };
       this.camera.fov = 30;
       this.camera.updateProjectionMatrix();
@@ -273,6 +274,7 @@ export class Game {
     this.world = createWorld(data.seed, data.map);
     this.worldGroup = buildWorldMesh(this.world, this.quality);
     this.scene.add(this.worldGroup);
+    applyMapMood(this, this.world);
     this.sfx.startAmbience(this.world.map?.kind === 'city' ? 'city' : 'valley');
     this.ambienceT = 0;
     this.ambienceInfo = null;

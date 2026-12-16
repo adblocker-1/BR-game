@@ -2,11 +2,12 @@
 // Leuchtschilder, Autos, Getränkeautomaten, Brücken, Hochbahn mit Zügen und Fernsehturm.
 // Alles entsteht aus der gemeinsamen Weltbeschreibung (shared/city.js) und wird gebündelt gerendert.
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { toon, canvasTexture } from './toon.js';
 import { mulberry32 } from '../../../shared/rng.js';
 import { SIGN_FONT } from '../assets.js';
 import {
-  STREET_LINES, streetWidth, isAvenue, SIDEWALK, riverZ, RIVER, PARK, SHRINE, CROSSING, TV_TOWER, RAIL,
+  STREET_LINES, streetWidth, isAvenue, SIDEWALK, riverZ, RIVER, PARK, SHRINE, CROSSING, TV_TOWER, RAIL, cityRiverHeight,
 } from '../../../shared/city.js';
 
 const TAU = Math.PI * 2;
@@ -152,6 +153,7 @@ function paintGround(world) {
       ctx.fillStyle = '#5d6b5c';
       ctx.fillRect(x, zc - RIVER.half + 0.8, 0.6, RIVER.half * 2 - 1.6);
     }
+    paintDevastation(ctx, world, rand);
   });
   tex.flipY = false;
   tex.anisotropy = 8;
@@ -167,7 +169,8 @@ export function buildCityGround(world, step = 1.5) {
   const tiles = 4;
   const tileSize = size / tiles;
   const seg = Math.max(8, Math.ceil(tileSize / Math.max(2, step)));
-  const material = new THREE.MeshLambertMaterial({ map });
+  // Löcher im Boden (Risse, Krater) sind in der Textur durchsichtig, darunter liegt das feine Rissgelände
+  const material = new THREE.MeshLambertMaterial({ map, alphaTest: 0.5 });
   material.userData.transient = true;
   const group = new THREE.Group();
   const n = new THREE.Vector3();
@@ -181,9 +184,9 @@ export function buildCityGround(world, step = 1.5) {
       const pos = geo.attributes.position, uv = geo.attributes.uv, normal = geo.attributes.normal;
       for (let i = 0; i < pos.count; i++) {
         const x = pos.getX(i), z = pos.getZ(i);
-        pos.setY(i, world.heightAt(x, z));
+        pos.setY(i, cityRiverHeight(x, z));
         uv.setXY(i, x / size + 0.5, z / size + 0.5);
-        n.set(world.heightAt(x - 0.5, z) - world.heightAt(x + 0.5, z), 1, world.heightAt(x, z - 0.5) - world.heightAt(x, z + 0.5)).normalize();
+        n.set(cityRiverHeight(x - 0.5, z) - cityRiverHeight(x + 0.5, z), 1, cityRiverHeight(x, z - 0.5) - cityRiverHeight(x, z + 0.5)).normalize();
         normal.setXYZ(i, n.x, n.y, n.z);
       }
       geo.computeBoundingSphere();
@@ -192,8 +195,133 @@ export function buildCityGround(world, step = 1.5) {
       group.add(m);
     }
   }
+  if (world.cracks?.length) group.add(buildCrackMesh(world));
   group.userData.map = map;
   return group;
+}
+
+// ---------- Verwüstung: Risse, Krater, Brandflecken, Staub ----------
+
+function jaggedLine(ctx, rand, ax, az, bx, bz, amp, step = 0.8) {
+  const len = Math.hypot(bx - ax, bz - az);
+  const n = Math.max(2, Math.ceil(len / step));
+  const px = -(bz - az) / len, pz = (bx - ax) / len;
+  ctx.moveTo(ax, az);
+  for (let i = 1; i <= n; i++) {
+    const t = i / n, o = i === n ? 0 : (rand() * 2 - 1) * amp;
+    ctx.lineTo(ax + (bx - ax) * t + px * o, az + (bz - az) * t + pz * o);
+  }
+}
+
+function paintDevastation(ctx, world, rand) {
+  if (!world.ruins) return;
+  const { fissures, craters, collapsed } = world.ruins;
+  // Staub und kleine Trümmer um eingestürzte Häuser
+  for (const d of collapsed) {
+    for (let i = 0; i < 60; i++) {
+      const a = rand() * TAU, r = Math.max(d.hx, d.hz) + 2 + rand() * 12;
+      ctx.fillStyle = rand() < 0.6 ? 'rgba(150,144,134,0.35)' : 'rgba(90,84,78,0.35)';
+      const s = 0.3 + rand() * (rand() < 0.15 ? 2.5 : 0.8);
+      ctx.fillRect(d.x + Math.cos(a) * r, d.z + Math.sin(a) * r, s, s * (0.5 + rand()));
+    }
+  }
+  // Rußflecken unter den Bränden
+  for (const f of [...world.fires, ...(world.windowFires || [])]) {
+    const r = (f.r || 1.8) * 2.6;
+    const g = ctx.createRadialGradient(f.x, f.z, 0, f.x, f.z, r);
+    g.addColorStop(0, 'rgba(20,16,14,0.85)');
+    g.addColorStop(0.55, 'rgba(30,24,20,0.45)');
+    g.addColorStop(1, 'rgba(30,24,20,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(f.x - r, f.z - r, r * 2, r * 2);
+  }
+  // Haarrisse rund um die großen Risse
+  ctx.strokeStyle = 'rgba(28,26,24,0.75)';
+  ctx.lineCap = 'round';
+  for (const f of fissures) {
+    for (const [px, pz] of f.pts) {
+      for (let k = 0; k < 3; k++) {
+        const a = rand() * TAU, len = f.w + 1.5 + rand() * 5;
+        ctx.lineWidth = 0.12 + rand() * 0.1;
+        ctx.beginPath();
+        jaggedLine(ctx, rand, px, pz, px + Math.cos(a) * len, pz + Math.sin(a) * len, 0.35, 0.7);
+        ctx.stroke();
+      }
+    }
+  }
+  for (const c of craters) {
+    const g = ctx.createRadialGradient(c.x, c.z, c.r * 0.7, c.x, c.z, c.r * 1.9);
+    g.addColorStop(0, 'rgba(40,34,30,0.7)');
+    g.addColorStop(1, 'rgba(40,34,30,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(c.x - c.r * 2, c.z - c.r * 2, c.r * 4, c.r * 4);
+    for (let k = 0; k < 10; k++) {
+      const a = rand() * TAU, len = c.r * (0.5 + rand() * 0.9);
+      ctx.lineWidth = 0.14 + rand() * 0.12;
+      ctx.beginPath();
+      jaggedLine(ctx, rand, c.x + Math.cos(a) * c.r * 0.9, c.z + Math.sin(a) * c.r * 0.9, c.x + Math.cos(a) * (c.r + len), c.z + Math.sin(a) * (c.r + len), 0.4, 0.8);
+      ctx.stroke();
+    }
+  }
+  // Bruchkante (dunkel, gezackt) und darin das Loch (durchsichtig)
+  for (const s of world.cracks) {
+    ctx.strokeStyle = '#2d2a27';
+    ctx.lineWidth = s.w * 2 * 1.02;
+    ctx.beginPath();
+    if (s.ax === s.bx && s.az === s.bz) { ctx.fillStyle = '#2d2a27'; ctx.arc(s.ax, s.az, s.w * 1.02, 0, TAU); ctx.fill(); continue; }
+    jaggedLine(ctx, rand, s.ax, s.az, s.bx, s.bz, 0.25, 0.6);
+    ctx.stroke();
+  }
+  ctx.save();
+  ctx.globalCompositeOperation = 'destination-out';
+  ctx.strokeStyle = '#000';
+  ctx.fillStyle = '#000';
+  for (const s of world.cracks) {
+    ctx.lineWidth = s.w * 2 * 0.9;
+    ctx.beginPath();
+    if (s.ax === s.bx && s.az === s.bz) { ctx.arc(s.ax, s.az, s.w * 0.9, 0, TAU); ctx.fill(); continue; }
+    ctx.moveTo(s.ax, s.az);
+    ctx.lineTo(s.bx, s.bz);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+// Feines Gelände in den Rissen und Kratern (folgt world.heightAt), dunkle Erde mit Schotter
+function buildCrackMesh(world) {
+  const geos = [];
+  const res = 0.4;
+  const top = new THREE.Color('#4a423a'), deep = new THREE.Color('#1e1a17'), earth = new THREE.Color('#5b4634');
+  const c = new THREE.Color();
+  for (const s of world.cracks) {
+    const len = Math.hypot(s.bx - s.ax, s.bz - s.az);
+    const L = len + s.w * 2 + 0.8, Wd = s.w * 2 + 0.8;
+    const geo = new THREE.PlaneGeometry(L, Wd, Math.ceil(L / res), Math.ceil(Wd / res));
+    geo.rotateX(-Math.PI / 2);
+    geo.rotateY(-Math.atan2(s.bz - s.az, s.bx - s.ax));
+    geo.translate((s.ax + s.bx) / 2, 0, (s.az + s.bz) / 2);
+    const pos = geo.attributes.position;
+    const col = new Float32Array(pos.count * 3);
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i), z = pos.getZ(i);
+      const y = world.heightAt(x, z);
+      pos.setY(i, y - 0.03);
+      const t = Math.min(1, -y / 1.6);
+      const n = Math.sin(x * 3.1 + z * 1.7) * Math.sin(x * 1.3 - z * 2.9);
+      c.copy(top).lerp(deep, t).lerp(earth, Math.max(0, n) * 0.5 * (1 - t));
+      col.set([c.r, c.g, c.b], i * 3);
+    }
+    geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    geo.deleteAttribute('uv');
+    geo.computeVertexNormals();
+    geos.push(geo);
+  }
+  const merged = mergeGeometries(geos, false);
+  geos.forEach((g) => g.dispose());
+  const mesh = new THREE.Mesh(merged, new THREE.MeshLambertMaterial({ vertexColors: true }));
+  mesh.receiveShadow = true;
+  mesh.name = 'cracks';
+  return mesh;
 }
 
 // ---------- Fassaden ----------
@@ -202,9 +330,10 @@ const FLOOR = 3.5; // Stockwerkshöhe
 const BAY = 3; // Fensterachse
 const facadeCache = new Map();
 
-// Kachelbare Fassade: 4 Achsen × 4 Geschosse je Textur
-function facadeTexture(style) {
-  if (facadeCache.has(style)) return facadeCache.get(style);
+// Kachelbare Fassade: 4 Achsen × 4 Geschosse je Textur (burnt: zerbrochene Fenster und Ruß darüber)
+function facadeTexture(style, burnt = false) {
+  const cacheKey = burnt ? `${style}-burnt` : style;
+  if (facadeCache.has(cacheKey)) return facadeCache.get(cacheKey);
   const tex = canvasTexture(256, 256, (ctx, w, h) => {
     const cw = w / 4, ch = h / 4;
     ctx.fillStyle = '#ffffff';
@@ -248,11 +377,41 @@ function facadeTexture(style) {
         }
       }
     }
+    if (burnt) {
+      const rand = mulberry32(style.length * 977);
+      for (let i = 0; i < 4; i++) {
+        for (let j = 0; j < 4; j++) {
+          if (rand() < 0.45) continue;
+          const x = i * cw, y = j * ch;
+          // ausgebranntes Fenster und Rußfahne nach oben
+          const wx = x + cw * 0.2, wy = y + ch * 0.25, ww = cw * 0.6, wh = ch * 0.5;
+          // Rußstreifen über dem Fenster
+          const g = ctx.createLinearGradient(0, wy, 0, wy - ch * 0.4);
+          g.addColorStop(0, 'rgba(30,24,20,0.55)');
+          g.addColorStop(1, 'rgba(30,24,20,0)');
+          ctx.fillStyle = g;
+          ctx.fillRect(wx + 2, wy - ch * 0.4, ww - 4, ch * 0.4);
+          ctx.fillStyle = '#17130f';
+          ctx.fillRect(wx, wy, ww, wh);
+          ctx.fillStyle = 'rgba(255,140,60,0.18)';
+          ctx.fillRect(wx + 2, wy + wh * 0.6, ww - 4, wh * 0.4);
+          // Glassplitter am Rand
+          ctx.fillStyle = 'rgba(160,190,210,0.7)';
+          ctx.beginPath();
+          ctx.moveTo(wx, wy); ctx.lineTo(wx + ww * 0.3, wy); ctx.lineTo(wx, wy + wh * 0.4);
+          ctx.fill();
+        }
+      }
+    }
   });
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
   tex.anisotropy = 8;
-  facadeCache.set(style, tex);
+  facadeCache.set(cacheKey, tex);
   return tex;
+}
+
+function darker(hex, k) {
+  return `#${new THREE.Color(hex).multiplyScalar(k).getHexString()}`;
 }
 
 let shopTex;
@@ -406,7 +565,23 @@ function facadeBox(w, h, d) {
   return geo;
 }
 
-function addBuilding(b, fine, d, { mat }) {
+// Schiefes Hochhaus: alle Teile um die hintere Unterkante gedreht (gleiche Lage wie die Kollisionsscheiben in shared/ruins.js)
+function leanMatrix(d) {
+  const { axis, s, ang, pivot, py } = d.lean;
+  const p = axis === 'x' ? new THREE.Vector3(pivot, py, d.z) : new THREE.Vector3(d.x, py, pivot);
+  const r = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(axis === 'z' ? s * ang : 0, 0, axis === 'x' ? -s * ang : 0));
+  return new THREE.Matrix4().makeTranslation(p.x, p.y, p.z).multiply(r).multiply(new THREE.Matrix4().makeTranslation(-p.x, -p.y, -p.z));
+}
+
+function addBuilding(b, fine, d, helpers) {
+  let { mat } = helpers;
+  if (d.lean) {
+    const L = leanMatrix(d);
+    const base = mat;
+    mat = (...a) => L.clone().multiply(base(...a));
+    if (d.leanRubble) addRubble(b, fine, d.leanRubble, d.color, mulberry32(Math.floor(d.x * 31 + d.z * 17) >>> 0), base);
+  }
+  const burnt = d.burnt || d.lean;
   const { x, z, hx, hz } = d;
   const y0 = d.y0 + 0.35;
   const top = d.y0 + d.h;
@@ -424,7 +599,7 @@ function addBuilding(b, fine, d, { mat }) {
     }
   }
   b.add(shopGeo, mat(x, y0 + shop / 2, z), toon('#ffffff', { map: shopTexture() }));
-  b.add(facadeBox(hx * 2, bodyH, hz * 2), mat(x, y0 + shop + bodyH / 2, z), toon(d.color, { map: facadeTexture(d.style) }));
+  b.add(facadeBox(hx * 2, bodyH, hz * 2), mat(x, y0 + shop + bodyH / 2, z), toon(burnt ? darker(d.color, 0.8) : d.color, { map: facadeTexture(d.style, burnt) }));
   // Gesims über dem Laden und Dachrand
   fine.add(new THREE.BoxGeometry(hx * 2 + 0.5, 0.25, hz * 2 + 0.5), mat(x, y0 + shop, z), '#7b7670');
   b.add(new THREE.BoxGeometry(hx * 2 + 0.3, 0.4, hz * 2 + 0.3), mat(x, top - 0.1, z), '#6f6b66');
@@ -474,6 +649,15 @@ function addCar(b, fine, d, { mat }) {
   const along = d.alongX; // Längsachse entlang x?
   const L = 4.2, W = 1.8;
   const ry = along ? Math.PI / 2 : 0;
+  if (d.wreck) {
+    // ausgebranntes Wrack: verkohlt, Scheiben weg, auf den Felgen
+    const body = '#3b322d';
+    b.add(new THREE.BoxGeometry(W, 0.7, L), mat(x, y + 0.45, z, 0, ry + 0.04, 0.03), body);
+    b.add(new THREE.BoxGeometry(W * 0.9, 0.55, L * 0.5), mat(x, y + 1.05, z, 0, ry + 0.04, 0.03), '#191513');
+    fine.add(new THREE.BoxGeometry(W * 0.92, 0.08, L * 0.48), mat(x, y + 1.36, z, 0.05, ry + 0.04, 0.03), '#5a4c42');
+    fine.add(new THREE.BoxGeometry(W * 0.7, 0.05, L * 0.3), mat(x, y + 0.81, z, 0, ry + 0.04, 0.03), '#8a4a2a');
+    return;
+  }
   b.add(new THREE.BoxGeometry(W, 0.75, L), mat(x, y + 0.6, z, 0, ry, 0), d.color);
   b.add(new THREE.BoxGeometry(W * 0.9, 0.6, L * 0.5), mat(x, y + 1.25, z, 0, ry, 0), '#2c3640');
   b.add(new THREE.BoxGeometry(W * 0.92, 0.08, L * 0.48), mat(x, y + 1.58, z, 0, ry, 0), d.color);
@@ -605,8 +789,115 @@ function addTvTower(b, fine, d, { mat }) {
   fine.add(new THREE.SphereGeometry(0.5, 10, 8), mat(x, 94.3, z), new THREE.MeshBasicMaterial({ color: '#ff3b30' }));
 }
 
+// ---------- Ruinen ----------
+
+const RUBBLE = ['#7d776f', '#6a645d', '#575250', '#8f887d', '#4a4643', '#9a9184'];
+
+// Schuttstufe (Kollisionsbox t) mit Brocken obendrauf; die Brocken ragen höchstens ~0,4 m über die Box
+function addRubble(b, fine, t, color, rand, mat) {
+  const top = t.y0 + t.h;
+  b.add(new THREE.BoxGeometry(t.hx * 2 - 0.2, t.h - 0.3, t.hz * 2 - 0.2), mat(t.x, t.y0 + (t.h - 0.3) / 2, t.z), '#6f6a63');
+  const n = Math.min(40, Math.ceil(t.hx * t.hz * 1.2));
+  for (let i = 0; i < n; i++) {
+    const u = rand() * 2 - 1, v = rand() * 2 - 1;
+    const edge = Math.max(Math.abs(u), Math.abs(v));
+    const sx = 0.6 + rand() * 1.6, sy = 0.4 + rand() * 0.7, sz = 0.6 + rand() * 1.6;
+    const py = edge > 0.85 ? t.y0 + t.h * (0.35 + rand() * 0.4) : top - sy * 0.25;
+    const c = rand() < 0.3 ? color : RUBBLE[Math.floor(rand() * RUBBLE.length)];
+    b.add(new THREE.BoxGeometry(sx, sy, sz), mat(t.x + u * (t.hx - 0.1), py, t.z + v * (t.hz - 0.1), (rand() - 0.5) * 0.7, rand() * TAU, (rand() - 0.5) * 0.7), c);
+  }
+  // Bewehrungseisen
+  for (let i = 0; i < Math.min(8, n / 3); i++) {
+    fine.add(new THREE.BoxGeometry(0.06, 1.2 + rand() * 1.2, 0.06), mat(t.x + (rand() * 2 - 1) * t.hx, top + 0.2, t.z + (rand() * 2 - 1) * t.hz, (rand() - 0.5) * 1.6, 0, (rand() - 0.5) * 1.6), '#5a4034');
+  }
+}
+
+// Eingestürztes Hochhaus: Stumpf mit gezackten Wandresten, Schuttberg, abgestürzte Fassadenplatte
+function addRuin(b, fine, d, { mat }) {
+  const rand = mulberry32(d.seed >>> 0);
+  const { x, z, hx, hz, color, style } = d;
+  const y0 = d.y0 + 0.35;
+  const top = d.y0 + d.h;
+  const shop = 4.2;
+  const wall = darker(color, 0.78);
+  const facade = toon(wall, { map: facadeTexture(style, true) });
+  b.add(new THREE.BoxGeometry(hx * 2 + 0.1, shop, hz * 2 + 0.1), mat(x, y0 + shop / 2, z), '#3d3833');
+  if (top - y0 - shop > 0.5) b.add(facadeBox(hx * 2, top - y0 - shop, hz * 2), mat(x, (y0 + shop + top) / 2, z), facade);
+  // ausgebranntes Inneres (dunkle Decke knapp unter der Oberkante)
+  b.add(new THREE.BoxGeometry(hx * 2 - 0.8, 0.3, hz * 2 - 0.8), mat(x, top + 0.05, z), '#4a4540');
+  // abgebrochene Außenwände und stehengebliebene Ecke (Lage und Höhe aus shared/ruins.js, dort mit Kollision)
+  for (const w of d.walls) {
+    b.add(facadeBox(w.hx * 2, w.top - top, w.hz * 2), mat(w.x, (top + w.top) / 2, w.z), facade);
+    if (rand() < 0.6) fine.add(new THREE.BoxGeometry(0.06, 1.4, 0.06), mat(w.x, w.top + 0.5, w.z, (rand() - 0.5) * 0.8, 0, (rand() - 0.5) * 0.8), '#5a4034');
+  }
+  if (d.spire) {
+    for (const w of d.spire.bays) {
+      b.add(facadeBox(w.hx * 2, w.top - top, w.hz * 2), mat(w.x, (top + w.top) / 2, w.z), facade);
+      // Deckenplatten hängen in jedem Geschoss ein Stück aus der Wand
+      for (let y = top + FLOOR; y < w.top - 1; y += FLOOR) {
+        if (rand() < 0.45) continue;
+        const along = w.hx > w.hz;
+        const ix = along ? 0 : -d.spire.kx * 1.4, iz = along ? -d.spire.kz * 1.4 : 0;
+        b.add(new THREE.BoxGeometry(along ? w.hx * 2 : 2.8, 0.3, along ? 2.8 : w.hz * 2), mat(w.x + ix, y - 0.15 - rand() * 0.4, w.z + iz, along ? d.spire.kz * (0.1 + rand() * 0.4) : 0, 0, along ? 0 : -d.spire.kx * (0.1 + rand() * 0.4)), '#8d877e');
+      }
+      fine.add(new THREE.BoxGeometry(0.07, 1.8, 0.07), mat(w.x, w.top + 0.7, w.z, (rand() - 0.5) * 0.6, 0, (rand() - 0.5) * 0.6), '#5a4034');
+      // abgebrochene Kante: schräges Mauerstück auf der Achse
+      const along = w.hx > w.hz;
+      b.add(facadeBox(along ? w.hx * 1.4 : w.hx * 2, 1.6, along ? w.hz * 2 : w.hz * 1.4), mat(w.x, w.top + 0.1, w.z, along ? 0 : (rand() - 0.5) * 1.1, 0, along ? (rand() - 0.5) * 1.1 : 0), facade);
+    }
+  }
+  // abgebrochene Deckenplatten, die schräg aus dem Stumpf ragen
+  for (let i = 0; i < 3; i++) {
+    const w = 2 + rand() * 3;
+    b.add(new THREE.BoxGeometry(w, 0.3, 2.5 + rand() * 2), mat(x + (rand() - 0.5) * hx, top + 0.6 + rand(), z + (rand() - 0.5) * hz, (rand() - 0.5) * 0.9, rand() * TAU, (rand() - 0.5) * 0.9), '#8d877e');
+  }
+  // Schuttberg
+  for (const t of d.tiers) addRubble(b, fine, t, color, rand, mat);
+  // abgestürzte Fassadenplatte flach auf dem Schutt der Fallseite
+  const main = d.tiers[d.mainTier];
+  const along = d.fall < 2 ? 'z' : 'x';
+  const pw = (along === 'z' ? main.hz : main.hx) * 1.3, pl = (along === 'z' ? main.hx : main.hz) * 1.6;
+  const geo = facadeBox(along === 'z' ? pl : pw, 0.45, along === 'z' ? pw : pl);
+  // Fassadenseite nach oben: die Platte liegt auf der Seite
+  const tilt = 0.12 + rand() * 0.1;
+  b.add(geo, mat(main.x, main.y0 + main.h + 0.35, main.z, along === 'x' ? tilt : 0, (rand() - 0.5) * 0.4, along === 'z' ? tilt : 0), facade);
+}
+
+// Hochgedrückte Asphaltplatten an den Rissrändern, Brocken in den Kratern
+function addCracks(b, fine, d, { mat }) {
+  const rand = mulberry32(0xc4ac);
+  for (const f of d.fissures) {
+    for (let k = 0; k < f.pts.length - 1; k++) {
+      const [ax, az] = f.pts[k], [bx, bz] = f.pts[k + 1];
+      const len = Math.hypot(bx - ax, bz - az);
+      const ang = Math.atan2(bz - az, bx - ax);
+      const px = -Math.sin(ang), pz = Math.cos(ang);
+      for (const s of [-1, 1]) {
+        if (rand() < 0.35) continue;
+        const o = f.w * 0.95 + 0.4;
+        const tilt = (0.18 + rand() * 0.2) * s;
+        const mx = (ax + bx) / 2 + px * o * s, mz = (az + bz) / 2 + pz * o * s;
+        const m = new THREE.Matrix4().compose(
+          new THREE.Vector3(mx, 0.12, mz),
+          new THREE.Quaternion().setFromEuler(new THREE.Euler(tilt, -ang, 0, 'YXZ')),
+          new THREE.Vector3(1, 1, 1),
+        );
+        b.add(new THREE.BoxGeometry(len * (0.5 + rand() * 0.3), 0.32, 1.5), m, '#4f5258');
+      }
+    }
+  }
+  for (const c of d.craters) {
+    for (let i = 0; i < 14; i++) {
+      const a = rand() * TAU, r = c.r * (0.9 + rand() * 0.25);
+      b.add(new THREE.BoxGeometry(1 + rand() * 1.4, 0.3, 0.8 + rand()), mat(c.x + Math.cos(a) * r, 0.1, c.z + Math.sin(a) * r, (rand() - 0.5) * 0.6, -a, 0.25), '#4f5258');
+    }
+  }
+}
+
 export function addCityDecor(b, fine, d, helpers) {
   switch (d.type) {
+    case 'ruin': addRuin(b, fine, d, helpers); break;
+    case 'cracks': addCracks(b, fine, d, helpers); break;
     case 'building': addBuilding(b, fine, d, helpers); break;
     case 'car': addCar(b, fine, d, helpers); break;
     case 'vending': addVending(b, fine, d, helpers); break;
