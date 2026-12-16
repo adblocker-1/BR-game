@@ -34,8 +34,8 @@ const menu = new Menu({
   onInspect: (delta, view) => game.inspectCharacter(delta, view),
   onCharacterChange: (id) => game.showMenuScene(id),
   onSensitivity: (v) => input.setSensitivity(v),
-  onQuality: (name) => game.setQuality(name),
-  quality: game.qualityName,
+  getGraphics: () => game.graphics,
+  onGraphics: (next) => game.setGraphics(next),
 });
 setupChangelog(document.querySelector('[data-dialog="changelog"]'), $('changelog'));
 const lobby = new LobbyView({

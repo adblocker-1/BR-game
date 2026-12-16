@@ -11,6 +11,7 @@
   </head>
   <body class="paper">
     <canvas id="game" tabindex="-1"></canvas>
+    <div id="fps" hidden aria-hidden="true"></div>
 
     <section id="menu" class="screen">
       <header class="studio-bar">
@@ -79,22 +80,49 @@
           </div>
         </section>
       </div>
-      <dialog id="settings" aria-labelledby="settings-title">
+      <dialog id="settings" class="settings" aria-labelledby="settings-title">
         <form method="dialog"><button aria-label="Schließen">×</button></form>
         <h2 id="settings-title">Einstellungen</h2>
+        <div class="set-tabs" role="tablist" aria-label="Bereiche">
+          <button type="button" role="tab" data-tab="general" aria-selected="true">Allgemein</button>
+          <button type="button" role="tab" data-tab="graphics" aria-selected="false">Grafik</button>
+          <button type="button" role="tab" data-tab="sound" aria-selected="false">Ton</button>
+          <button type="button" role="tab" data-tab="keys" aria-selected="false">Tasten</button>
+        </div>
+        <section class="set-panel" data-panel="general" role="tabpanel">
             <label class="field inline">
               <span>Empfindlichkeit</span>
               <input id="sens-input" type="range" min="0.3" max="2.5" step="0.1" />
               <output id="sens-out"></output>
             </label>
-            <label class="field inline">
-              <span>Grafik</span>
-              <select id="quality-input">
-                <option value="high">Hoch (Gras, Bloom, Schatten)</option>
-                <option value="medium">Mittel</option>
-                <option value="low">Niedrig (für schwache Rechner)</option>
-              </select>
-            </label>
+            <details class="controls" open>
+              <summary>Steuerung</summary>
+              <ul>
+                <li><kbd data-key="move">WASD</kbd> bewegen · <kbd data-key="sprint">Shift</kbd> sprinten · <kbd data-key="jump">Leertaste</kbd> springen, in der Luft noch einmal = Doppelsprung</li>
+                <li><kbd data-key="crouch">C</kbd> ducken · im Sprint <kbd data-key="crouch">C</kbd> = Slide · <kbd data-key="jump">Leertaste</kbd> vom Drachen abspringen</li>
+                <li><kbd>Maus</kbd> umsehen · <kbd data-key="fire">Linksklick</kbd> angreifen/schießen</li>
+                <li><kbd data-key="slot1">1</kbd><kbd data-key="slot2">2</kbd><kbd data-key="slot3">3</kbd> / Mausrad Waffe wechseln · <kbd data-key="use">E</kbd> Waffe aufnehmen/tauschen</li>
+                <li><b>Duo/Squad:</b> neben einem Teammitglied am Boden <kbd data-key="use">E</kbd> drücken und 5 s stehen bleiben = wiederbeleben (Bewegen oder Schießen bricht ab) · am Boden selbst kann man nur kriechen</li>
+                <li><kbd data-key="vehicle">F</kbd> in Auto oder Motorrad ein- und aussteigen · am Steuer <kbd data-key="fwd">W</kbd> Gas, <kbd data-key="back">S</kbd> Bremse/Rückwärts, <kbd data-key="left">A</kbd><kbd data-key="right">D</kbd> lenken, <kbd data-key="jump">Leertaste</kbd> Handbremse (Tokio: Autos und Motorräder, Bergtal: Motorräder)</li>
+                <li><kbd data-key="scores">Tab</kbd> Teilnehmerübersicht · <kbd data-key="mute">M</kbd> Ton an/aus · <kbd>Esc</kbd> Maus freigeben</li>
+                <li>Munition, Medikits und Schilde werden beim Darüberlaufen automatisch aufgenommen.</li>
+              </ul>
+            </details>
+        </section>
+        <section class="set-panel" data-panel="graphics" role="tabpanel" hidden>
+          <div class="gfx-presets" role="radiogroup" aria-label="Voreinstellung">
+            <span>Voreinstellung</span>
+            <button type="button" data-preset="low">Niedrig</button>
+            <button type="button" data-preset="medium">Mittel</button>
+            <button type="button" data-preset="high">Hoch</button>
+            <button type="button" data-preset="ultra">Ultra</button>
+            <button type="button" data-preset="custom" disabled>Eigene</button>
+          </div>
+          <p class="gfx-note muted">Ändern einzelner Werte stellt automatisch auf „Eigene“. Alles wird in diesem Browser gespeichert.</p>
+          <div id="gfx-options" class="gfx-cols"></div>
+          <p class="gfx-foot"><button id="gfx-reset" type="button" class="small-btn">Standard wiederherstellen</button></p>
+        </section>
+        <section class="set-panel" data-panel="sound" role="tabpanel" hidden>
             <label class="field inline">
               <span>Lautstärke</span>
               <input id="vol-master" type="range" min="0" max="100" step="5" />
@@ -110,26 +138,14 @@
               <input id="vol-music" type="range" min="0" max="100" step="5" />
               <output id="vol-music-out"></output>
             </label>
-            <details class="controls keybinds">
-              <summary>Tastenbelegung (Maus &amp; Tastatur)</summary>
+        </section>
+        <section class="set-panel keybinds" data-panel="keys" role="tabpanel" hidden>
+              <h3 class="set-sub">Tastenbelegung (Maus &amp; Tastatur)</h3>
               <p class="muted">Feld anklicken, dann die neue Taste oder Maustaste drücken. Jede Aktion hat eine Haupt- und eine Zweittaste. Die Belegung wird in diesem Browser gespeichert.</p>
               <table id="keybind-table"></table>
               <p id="keybind-note" class="notice" role="status" aria-live="polite"></p>
               <button id="keybind-reset" type="button" class="small-btn">Standard wiederherstellen</button>
-            </details>
-            <details class="controls">
-              <summary>Steuerung</summary>
-              <ul>
-                <li><kbd data-key="move">WASD</kbd> bewegen · <kbd data-key="sprint">Shift</kbd> sprinten · <kbd data-key="jump">Leertaste</kbd> springen, in der Luft noch einmal = Doppelsprung</li>
-                <li><kbd data-key="crouch">C</kbd> ducken · im Sprint <kbd data-key="crouch">C</kbd> = Slide · <kbd data-key="jump">Leertaste</kbd> vom Drachen abspringen</li>
-                <li><kbd>Maus</kbd> umsehen · <kbd data-key="fire">Linksklick</kbd> angreifen/schießen</li>
-                <li><kbd data-key="slot1">1</kbd><kbd data-key="slot2">2</kbd><kbd data-key="slot3">3</kbd> / Mausrad Waffe wechseln · <kbd data-key="use">E</kbd> Waffe aufnehmen/tauschen</li>
-                <li><b>Duo/Squad:</b> neben einem Teammitglied am Boden <kbd data-key="use">E</kbd> drücken und 5 s stehen bleiben = wiederbeleben (Bewegen oder Schießen bricht ab) · am Boden selbst kann man nur kriechen</li>
-                <li><kbd data-key="vehicle">F</kbd> in Auto oder Motorrad ein- und aussteigen · am Steuer <kbd data-key="fwd">W</kbd> Gas, <kbd data-key="back">S</kbd> Bremse/Rückwärts, <kbd data-key="left">A</kbd><kbd data-key="right">D</kbd> lenken, <kbd data-key="jump">Leertaste</kbd> Handbremse (Tokio: Autos und Motorräder, Bergtal: Motorräder)</li>
-                <li><kbd data-key="scores">Tab</kbd> Teilnehmerübersicht · <kbd data-key="mute">M</kbd> Ton an/aus · <kbd>Esc</kbd> Maus freigeben</li>
-                <li>Munition, Medikits und Schilde werden beim Darüberlaufen automatisch aufgenommen.</li>
-              </ul>
-            </details>
+        </section>
       </dialog>
       <dialog id="changelog" aria-labelledby="changelog-title">
         <form method="dialog"><button aria-label="Schließen">×</button></form>

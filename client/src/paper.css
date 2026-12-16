@@ -293,3 +293,41 @@ body.paper #menu .match-options .map-list .map-card[aria-checked="true"]::before
 @media (max-height: 640px) and (min-width: 761px) {
   body.paper #menu .match-options .map-list .map-card small { display: none; }
 }
+
+/* ---------- Einstellungen: Reiter und Grafik-Optionen ---------- */
+#menu dialog.settings.wide { width: min(94vw, 900px); }
+#menu dialog.settings h2 { margin-bottom: 12px; }
+.set-tabs { display: flex; gap: 6px; border-bottom: 2px solid var(--ink); margin: 0 0 12px; }
+#menu dialog .set-tabs button {
+  width: auto; padding: 6px 16px; font: 800 .85rem/1.2 var(--type); color: var(--ink);
+  border: 1.5px solid var(--ink); border-bottom: 0; background: #2a21180d; position: relative; top: 2px; cursor: pointer;
+}
+#menu dialog .set-tabs button[aria-selected="true"] { background: var(--pp); border-bottom: 2px solid var(--pp); }
+#menu dialog .set-tabs button:focus-visible { outline: 2px solid var(--stamp); outline-offset: 2px; }
+.set-panel[hidden] { display: none; }
+.set-sub { font: 800 .9rem var(--type); margin: 6px 0; }
+.gfx-presets { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-weight: 800; font-size: .88rem; }
+.gfx-presets span { min-width: 9.5em; }
+#menu dialog .gfx-presets button {
+  width: auto; padding: 5px 12px; font: 700 .82rem/1.2 var(--type); color: var(--ink);
+  border: 1.5px solid var(--ink); background: #fff8; cursor: pointer;
+}
+#menu dialog .gfx-presets button.on { background: var(--note); color: var(--stamp); border-color: var(--stamp); box-shadow: 2px 2px 0 #2a211844; }
+#menu dialog .gfx-presets button[data-preset="custom"] { cursor: default; }
+#menu dialog .gfx-presets button[data-preset="custom"].on { opacity: 1; color: var(--stamp); }
+#menu dialog .gfx-presets button[data-preset="custom"]:not(.on) { opacity: .45; }
+.gfx-note { font-size: .74rem; margin: 6px 0 4px; font-weight: 600; }
+.gfx-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 0 34px; }
+@media (max-width: 760px) { .gfx-cols { grid-template-columns: 1fr; } }
+.gfx-group h3 { font: 900 .78rem var(--type); text-transform: uppercase; letter-spacing: .12em; color: var(--stamp); margin: 12px 0 4px; border-bottom: 1px dashed var(--ink-2); padding-bottom: 2px; }
+.gfx-row { display: grid; grid-template-columns: 9.5em 1fr 3.6em; align-items: center; gap: 8px; margin: 5px 0; font-weight: 800; font-size: .84rem; }
+.gfx-row select { grid-column: 2 / 4; font: 700 .8rem var(--type); padding: 3px 6px; border: 1.5px solid var(--ink); background: #fffc; color: var(--ink); min-width: 0; }
+.gfx-row input[type="checkbox"] { justify-self: start; width: 18px; height: 18px; accent-color: var(--stamp); margin: 0; }
+.gfx-row input[type="range"] { accent-color: var(--stamp); min-width: 0; }
+.gfx-row output { font: 800 .8rem var(--type); text-align: right; }
+.gfx-foot { margin: 14px 0 0; display: flex; justify-content: flex-end; }
+#menu dialog .gfx-foot button { width: auto; font-size: .8rem; padding: 7px 12px; color: var(--ink); background: var(--pp-2); border: 1px solid var(--ink-2); border-radius: 0; cursor: pointer; }
+
+/* FPS-Anzeige (Einstellungen → Grafik → FPS anzeigen) */
+#fps { position: fixed; left: 50%; top: 4px; transform: translateX(-50%); z-index: 70; pointer-events: none; font: 800 .72rem/1 "Courier New", ui-monospace, monospace; color: #2a2118; background: #f4ecd9d9; border: 1px solid #2a211866; padding: 3px 7px; }
+#fps[hidden] { display: none; }

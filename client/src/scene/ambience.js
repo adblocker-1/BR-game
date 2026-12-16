@@ -801,7 +801,7 @@ function lanternStrings(ctx) {
 /**
  * Baut alle belebenden Details einer Karte. Gibt eine Gruppe zurück; die animierten Materialien
  * kommen in `animated` (uTime wird in game.js -> animateWorld gesetzt). `amount` ist die Menge je
- * Qualitätsstufe (pipeline.js -> QUALITY.ambience, Niedrig = Handy).
+ * Grafik-Einstellung „Belebte Karte“ (graphics.js, 0.4 = wenig … 1 = viel).
  */
 export function buildAmbience(world, animated, amount = 1) {
   const group = new THREE.Group();
