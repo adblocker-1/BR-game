@@ -85,7 +85,7 @@ test('Tabelle und Waffenwahl folgen der Belegung', (t) => {
   assert.equal(input.takeSlotRequest(0, [1, 1, 1]), 1);
 });
 
-test('Zielen: Rechtsklick gedrückt halten, Touch-Knopf schaltet um, Sicht wird langsamer', (t) => {
+test('Zielen: Rechtsklick gedrückt halten, Sicht wird langsamer', (t) => {
   fakeBrowser(t);
   const input = lockedInput();
   assert.equal(input.aiming, false);
@@ -94,7 +94,7 @@ test('Zielen: Rechtsklick gedrückt halten, Touch-Knopf schaltet um, Sicht wird 
   assert.equal(input.sample(), KEY.AIM, 'Zielen geht als eigenes Tastenbit an den Server');
   input.press('Mouse2', false, false);
   assert.equal(input.aiming, false);
-  input.aimToggle = true;
+  input.press('Mouse2', true, false);
   assert.equal(input.aiming, true);
   input.reset();
   assert.equal(input.aiming, false, 'Zurücksetzen (z. B. Fenster verlassen) beendet das Zielen');

@@ -107,7 +107,6 @@ body.paper #hud .bar.hp.low div { background: repeating-linear-gradient(-45deg, 
 body.paper #hud .bar.armor div { background: repeating-linear-gradient(-45deg, var(--indigo) 0 5px, #5b7bb5 5px 8px); }
 body.paper #hud .bar span { color: var(--ink); font-family: var(--type); text-shadow: 0 0 3px var(--pp), 0 0 3px var(--pp), 0 0 3px var(--pp); }
 body.paper .hud-bl, body.paper .slots { transform: none; }
-body.paper.touch .hud-bl { transform: translateX(-50%) rotate(-.5deg); }
 /* Waffen als Karteikarten */
 body.paper #hud .slot {
   color: var(--ink); background: linear-gradient(180deg, transparent 22px, #8fa9cf44 22px 23px, transparent 23px), var(--paper-bg);
@@ -139,16 +138,6 @@ body.paper .dmg { color: var(--ink); font-family: var(--serif); text-shadow: 0 0
 body.paper .dmg.head { color: var(--stamp); }
 body.paper #toast { color: var(--ink); background: var(--note); border: 0; font-family: var(--type); box-shadow: 2px 4px 0 #2a211840; transform: translateX(-50%) rotate(-1deg); }
 body.paper #spectate-bar { color: var(--ink); background: var(--paper-bg); border: 1.5px solid var(--ink); }
-
-/* Touch-Tasten als Papier-Sticker */
-body.paper #touch-ui .tbtn { color: var(--ink); background: var(--paper-bg); border: 2.5px solid var(--ink); box-shadow: 2px 3px 0 #2a211855; font-family: var(--type); }
-body.paper #touch-ui .t-fire, body.paper #touch-ui .t-fire2 { color: var(--stamp); border-color: var(--stamp); }
-body.paper #touch-ui .t-aim.on { background: var(--note); color: var(--stamp); border-color: var(--stamp); }
-body.paper #touch-ui .tbtn.down { background: var(--note); transform: scale(.9) rotate(-4deg); }
-body.paper #touch-ui:is(.riding, .freefall) .t-jump { background: linear-gradient(transparent 20%, #ffd95acc 20% 80%, transparent 80%), var(--paper-bg); color: var(--ink); }
-body.paper #touch-ui .touch-top button { color: var(--ink); background: var(--paper-bg); border: 1.5px solid var(--ink); border-radius: 2px; }
-body.paper #touch-ui .joy { border: 2px dashed var(--ink); background: #f4ecd955; }
-body.paper #touch-ui .joy i { background: var(--paper-bg); border: 2px solid var(--ink); }
 
 /* ---------- Menü ---------- */
 body.paper #menu {
@@ -240,8 +229,6 @@ body.paper .loading-box h1 { font-family: var(--serif); }
 body.paper .loading-box h1 span { color: var(--stamp); }
 body.paper .loading-bar { background: #2a211826; border: 1.5px solid var(--ink); height: 9px; }
 body.paper #loading-fill { background: repeating-linear-gradient(-45deg, var(--ink) 0 4px, var(--ink-2) 4px 7px); }
-body.paper #rotate-hint { background: var(--paper-bg); color: var(--ink); }
-body.paper #rotate-hint svg { stroke: var(--stamp); }
 @media (max-width: 760px) {
   body.paper #menu { background: linear-gradient(transparent 50%, #f4ecd9cc 60%); }
   body.paper .roster, body.paper .launch { transform: none; }
@@ -264,7 +251,6 @@ body.paper #hud #vehicle-panel {
   color: var(--ink); background: var(--grain), var(--note); border: 0; border-radius: 1px;
   font-family: var(--type); font-weight: 700; box-shadow: 2px 4px 0 #2a211833, 0 10px 18px #1a10062e; transform: translateX(-50%) rotate(1deg);
 }
-body.paper #touch-ui .t-vehicle { border-color: var(--ink); color: var(--ink); background: linear-gradient(transparent 20%, #9fe4ffaa 20% 80%, transparent 80%), var(--paper-bg); }
 
 /* Startzettel mit Fotos: Karte, Modus und Sicht als kleine Polaroids wie die Figuren links. Das gewählte Foto
    ist farbig, rot umrandet und mit Klebeband festgeklebt; die anderen sind blasser. Das große Kartenbild

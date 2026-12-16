@@ -251,31 +251,10 @@ $('lock-overlay').addEventListener('click', async () => {
   const ok = await input.requestLock();
   if (!ok) hud.toast('Steuerung konnte nicht aktiviert werden – bitte kurz warten und erneut klicken.');
 });
-// Touch: Pause, Teilnehmerübersicht, Ton und Waffenfelder
-$('t-pause').addEventListener('click', () => input.exitLock());
-$('t-board').addEventListener('click', () => {
-  if (phase === 'playing') hud.toggleScoreboard(!hud.scoreboardVisible);
-});
-// Auf dem Handy liegt die Übersicht über dem Spiel: Antippen schließt sie
-$('scoreboard').addEventListener('click', () => {
-  if (input.touchMode) hud.toggleScoreboard(false);
-});
-$('btn-mute').addEventListener('click', (e) => {
-  e.stopPropagation();
-  hud.toast(sfx.toggleMute() ? 'Ton aus' : 'Ton an');
-});
-$('slots').addEventListener('pointerdown', (e) => {
-  const slot = e.target.closest('.slot');
-  if (!slot || !input.locked || !input.touchMode) return;
-  e.preventDefault();
-  input.slotRequest = [...slot.parentElement.children].indexOf(slot);
-});
 // Früher gab es eine Design-Auswahl; „Paperwork“ ist jetzt das einzige Design.
 localStorage.removeItem('kumo.theme');
-
-const touchSelect = $('touch-input');
-touchSelect.value = input.touchPref;
-touchSelect.addEventListener('change', () => input.setTouchPref(touchSelect.value));
+// Ebenso gab es früher eine Touch-Steuerung fürs Handy; ihre Einstellung wird nicht mehr gebraucht.
+localStorage.removeItem('kumo.touch');
 
 $('btn-leave-match').addEventListener('click', (e) => {
   e.stopPropagation();

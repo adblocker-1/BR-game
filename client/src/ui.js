@@ -294,7 +294,7 @@ export class Hud {
       .map((r) => `<tr class="${r.alive ? '' : 'dead'} ${r.id === myId ? 'me' : ''} ${teamMode && r.team === myTeam ? 'mine' : ''}"><td>${teamMode ? `<span class="team-tag">T${r.team}</span> ` : ''}${escapeHtml(r.name)}${r.bot ? ` <span class="muted">${compact ? 'KI' : '(KI)'}</span>` : ''}</td>${compact ? '' : `<td>${r.alive ? (r.down ? 'am Boden' : 'im Spiel') : 'raus'}</td>`}<td>${r.kills}</td></tr>`)
       .join('')}</tbody></table>`;
     const alive = rows.filter((r) => r.alive).length;
-    const html = `<h2>Teilnehmer <span class="muted">${alive} von ${rows.length} im Spiel</span><button class="score-close mob" aria-label="Übersicht schließen">×</button></h2><div class="score-cols">${columns.map(table).join('')}</div>`;
+    const html = `<h2>Teilnehmer <span class="muted">${alive} von ${rows.length} im Spiel</span></h2><div class="score-cols">${columns.map(table).join('')}</div>`;
     $('scoreboard').classList.toggle('wide', columns.length > 1);
     $('scoreboard').classList.toggle('compact', compact);
     this.set('scoreboard', html);

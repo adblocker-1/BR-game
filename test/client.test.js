@@ -56,15 +56,3 @@ test('Fokusverlust setzt gehaltene Tasten, Einzelaktionen und Tabelle zurück', 
   }
 });
 
-test('Touch-Joystick ergibt dieselben Tastenbits wie WASD und Shift', async () => {
-  const { stickBits } = await import('../client/src/touch.js');
-  const { KEY } = await import('../shared/constants.js');
-  assert.equal(stickBits(0.05, -0.1), 0, 'Totzone');
-  assert.equal(stickBits(0, -0.5), KEY.FWD);
-  assert.equal(stickBits(0, 0.5), KEY.BACK);
-  assert.equal(stickBits(-0.6, 0), KEY.LEFT);
-  assert.equal(stickBits(0.4, -0.4), KEY.FWD | KEY.RIGHT, 'diagonal');
-  assert.equal(stickBits(0, -1), KEY.FWD | KEY.SPRINT, 'ganz nach vorn = sprinten');
-  assert.equal(stickBits(0, -1, true), KEY.FWD, 'im Gleitflug kein automatisches Sinken');
-  assert.equal(stickBits(1, 0), KEY.RIGHT, 'seitlich ganz ausgelenkt sprintet nicht');
-});

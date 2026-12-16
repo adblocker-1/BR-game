@@ -6,6 +6,16 @@
 
 export const CHANGELOG = [
   {
+    version: '1.19.0',
+    date: '2026-12-16',
+    title: 'Nur noch PC',
+    changes: [
+      { type: 'besser', text: 'Kumo Royale ist jetzt ganz auf den PC mit Maus und Tastatur ausgerichtet. Die Touch-Steuerung für Handy und Tablet ist entfernt: kein Joystick, keine Bildschirmknöpfe, kein Handy-HUD und kein Hinweis zum Drehen ins Querformat mehr.' },
+      { type: 'besser', text: 'Die Einstellung „Steuerung“ (Automatisch, Touch, Maus & Tastatur) gibt es nicht mehr. Alle Hinweise im Spiel zeigen immer die Tasten aus deiner Tastenbelegung.' },
+      { type: 'besser', text: 'Ohne gespeicherte Einstellung startet die Grafik immer auf „Hoch“.' },
+    ],
+  },
+  {
     version: '1.18.1',
     date: '2026-12-16',
     title: 'Aufgeräumte Installation',

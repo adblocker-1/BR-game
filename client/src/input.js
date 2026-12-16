@@ -1,9 +1,6 @@
-// Tastatur, Maus und Pointer Lock; auf Handy und Tablet die Touch-Steuerung.
+// Tastatur, Maus und Pointer Lock.
 import { KEY, MAX_PITCH } from '../../shared/constants.js';
-import { TouchControls, detectTouch } from './touch.js';
 import { Keybinds } from './keybinds.js';
-
-const TOUCH_PREFS = ['auto', 'on', 'off'];
 
 export class Input {
   constructor(canvas) {
@@ -21,20 +18,15 @@ export class Input {
     this.jumpLatch = false; // ebenso ein kurzer Sprungtipp (wichtig für den Doppelsprung)
     this.slotRequest = -1;
     this.wheel = 0;
-    this.aimToggle = false; // Zielfernrohr per Touch-Knopf (an/aus statt halten)
     this.lookScale = 1; // im Zielfernrohr langsamer umsehen, passend zur Vergrößerung
     this.enabled = false;
     this.listeners = { lockchange: [], tab: [], click: [], mute: [] };
-    this.touch = null;
-    const pref = localStorage.getItem('kumo.touch');
-    this.touchPref = TOUCH_PREFS.includes(pref) ? pref : 'auto';
-    this.applyTouchMode();
 
     window.addEventListener('keydown', (e) => this.onKey(e, true));
     window.addEventListener('keyup', (e) => this.onKey(e, false));
     window.addEventListener('blur', () => this.reset());
     document.addEventListener('mousemove', (e) => {
-      if (!this.locked || this.touchMode) return;
+      if (!this.locked) return;
       const s = 0.0022 * this.sensitivity * this.lookScale;
       if (e.movementX || e.movementY) this.lastLookAt = performance.now();
       this.yaw -= e.movementX * s;
@@ -42,8 +34,7 @@ export class Input {
       this.pitch = Math.max(-MAX_PITCH, Math.min(MAX_PITCH, this.pitch));
     });
     document.addEventListener('mousedown', (e) => {
-      // Touch-Geräte senden nach jedem Tippen zusätzlich Mausereignisse
-      if (!this.locked || this.touchMode) return;
+      if (!this.locked) return;
       this.press(`Mouse${e.button}`, true, false);
       this.emit('click', e);
     });
@@ -53,11 +44,10 @@ export class Input {
     // Rechtsklick soll im Spiel kein Kontextmenü öffnen (z. B. wenn er belegt ist)
     canvas.addEventListener?.('contextmenu', (e) => e.preventDefault());
     document.addEventListener('wheel', (e) => {
-      if (!this.locked || this.touchMode) return;
+      if (!this.locked) return;
       this.wheel += Math.sign(e.deltaY);
     }, { passive: true });
     document.addEventListener('pointerlockchange', () => {
-      if (this.touchMode) return;
       this.locked = document.pointerLockElement === this.canvas;
       if (!this.locked) this.reset();
       this.emit('lockchange', this.locked);
@@ -65,35 +55,12 @@ export class Input {
     document.addEventListener('pointerlockerror', () => this.emit('lockchange', false));
   }
 
-  // Touch-Steuerung an oder aus (Einstellung: automatisch, immer, nie)
-  applyTouchMode() {
-    this.touchMode = this.touchPref === 'on' || (this.touchPref === 'auto' && detectTouch());
-    document.body?.classList.toggle('touch', this.touchMode);
-    const root = this.touchMode && !this.touch && document.getElementById?.('touch-ui');
-    if (root) this.touch = new TouchControls(this, root);
-    if (this.locked) this.exitLock();
-  }
-
-  setTouchPref(pref) {
-    if (!TOUCH_PREFS.includes(pref)) return;
-    this.touchPref = pref;
-    localStorage.setItem('kumo.touch', pref);
-    this.applyTouchMode();
-  }
-
-  // Kurze Vibration als Rückmeldung (nur Touch-Geräte, die es unterstützen)
-  vibrate(ms) {
-    if (this.touchMode && this.locked && navigator.vibrate) navigator.vibrate(ms);
-  }
-
   reset() {
-    this.touch?.reset();
     this.keys.clear();
     this.useLatch = false;
     this.vehicleLatch = false;
     this.fireLatch = false;
     this.jumpLatch = false;
-    this.aimToggle = false;
     this.slotRequest = -1;
     this.wheel = 0;
     this.emit('tab', false);
@@ -110,9 +77,9 @@ export class Input {
     for (const c of [...this.keys]) if (c.startsWith('Mouse')) this.keys.delete(c);
   }
 
-  // Zielfernrohr gewünscht? (Taste gehalten oder Touch-Knopf eingeschaltet)
+  // Zielfernrohr gewünscht? (Taste gehalten)
   get aiming() {
-    return this.locked && (this.aimToggle || this.binds.held('aim', this.keys));
+    return this.locked && this.binds.held('aim', this.keys);
   }
 
   on(ev, fn) {
@@ -129,17 +96,6 @@ export class Input {
   }
 
   async requestLock() {
-    if (this.touchMode) {
-      // Kein Pointer Lock auf Touch-Geräten: Vollbild und Querformat versuchen, Fehler still ignorieren
-      const el = document.documentElement;
-      try {
-        if (!document.fullscreenElement && el.requestFullscreen) await el.requestFullscreen({ navigationUI: 'hide' });
-        await screen.orientation?.lock?.('landscape');
-      } catch { /* z. B. iPhone: kein Vollbild-API */ }
-      this.locked = true;
-      this.emit('lockchange', true);
-      return true;
-    }
     try {
       const r = this.canvas.requestPointerLock();
       if (r && typeof r.then === 'function') await r;
@@ -151,13 +107,6 @@ export class Input {
 
   exitLock() {
     this.reset();
-    if (this.touchMode) {
-      if (this.locked) {
-        this.locked = false;
-        this.emit('lockchange', false);
-      }
-      return;
-    }
     if (document.pointerLockElement) document.exitPointerLock();
   }
 
@@ -215,7 +164,6 @@ export class Input {
     if (b.held('fire', k) || this.fireLatch) bits |= KEY.FIRE;
     if (this.aiming) bits |= KEY.AIM; // Server: weniger Streuung beim Zielen
     this.fireLatch = false;
-    if (this.touchMode && this.touch) bits |= this.touch.bits();
     if (this.useLatch) {
       bits |= KEY.USE;
       this.useLatch = false;

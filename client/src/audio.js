@@ -69,7 +69,7 @@ export class Sfx {
 
   // Browser erlauben Ton erst nach einer Berührung, einem Klick oder einer Taste.
   installUnlock() {
-    const events = ['pointerdown', 'pointerup', 'keydown', 'touchend', 'click'];
+    const events = ['pointerdown', 'pointerup', 'keydown', 'click'];
     const unlock = () => {
       if (!this.ensure()) return;
       if (this.ctx.state === 'running') {
