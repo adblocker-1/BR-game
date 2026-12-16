@@ -63,6 +63,9 @@ export function originAllowed(headers, allowedOrigins = []) {
   return !!host && originHost === host;
 }
 
+// Worker, der die realistischen Texturen (KTX2) entpackt (client/public/basis/ktx2-worker.js)
+export const KTX2_WORKER = '/basis/ktx2-worker.js';
+
 /** Sicherheits-Kopfzeilen für alle HTTP-Antworten (Content Security Policy u. a.). */
 export function securityHeaders(req, res, next) {
   res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -72,7 +75,9 @@ export function securityHeaders(req, res, next) {
   res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
   res.setHeader('Content-Security-Policy', [
     "default-src 'self'",
-    "script-src 'self'",
+    // wasm-unsafe-eval: nur WebAssembly übersetzen (Basis-Decoder für KTX2-Texturen), kein eval()
+    // Nur der Decoder-Worker darf zusätzlich new Function nutzen (sein WebAssembly-Bindecode braucht das)
+    req.path === KTX2_WORKER ? "script-src 'self' 'wasm-unsafe-eval' 'unsafe-eval'" : "script-src 'self' 'wasm-unsafe-eval'",
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: blob:",
     "font-src 'self' data:",

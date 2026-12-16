@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { plantValley, wildflowers, foothills, landscapeMap, shrineFlags } from './valley.js';
 import { toon, canvasTexture } from './toon.js';
+import { realisticSurfaces, surfaceMaterial, plainMaterial, bindSurface, SURFACES } from './surfaces.js';
 import { WATER_LEVEL } from '../../../shared/constants.js';
 import { CITY_TERRAIN_GLSL } from '../../../shared/city.js';
 import { buildCityGround, addCityDecor, buildCitySkyline, cityGlowMaterials } from './city.js';
@@ -70,7 +71,7 @@ class Batcher {
   }
 
   add(geometry, matrix, material) {
-    const mat = typeof material === 'string' ? toon(material) : material;
+    const mat = typeof material === 'string' ? (realisticSurfaces() ? realColor(material) : toon(material)) : material;
     const g = (geometry.index ? geometry.toNonIndexed() : geometry.clone()).applyMatrix4(matrix);
     const e = matrix.elements;
     const key = this.tile ? Math.floor((e[12] + 2048) / this.tile) * 64 + Math.floor((e[14] + 2048) / this.tile) : 0;
@@ -110,6 +111,14 @@ function mat(x, y, z, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1) {
   return M.clone().compose(P.set(x, y, z), Q.setFromEuler(E.set(rx, ry, rz)), S.set(sx, sy, sz));
 }
 
+// Einfarbige Bauteile bei realistischen Texturen: Holzfarben bekommen echte Holzmaserung
+// (Balken, Rahmen, Pfosten), alles andere ein glattes, weich beleuchtetes Material.
+const WOOD_COLORS = new Set(['#4f302a', '#724336', '#c99655', '#812f23', '#6a4636', '#8d6a50', '#5b3a2a', '#7a5236', '#9c6b43', '#9c6b34', '#5a4034']);
+function realColor(color) {
+  if (WOOD_COLORS.has(color.toLowerCase())) return surfaceMaterial('wood', { tint: color, keepTint: true, scale: 1 });
+  return plainMaterial(color);
+}
+
 // ---------- Gezeichnete Texturen ----------
 
 const ASSET_BASE = import.meta.env.BASE_URL || '/';
@@ -136,8 +145,25 @@ function tile(name) {
   });
 }
 
-// Toon-Material mit gemalter Textur; die Farbe tönt die Textur ab
-function painted(name, color = '#ffffff', opts = {}) {
+// Gemalte Textur -> realistische Oberfläche: [Oberfläche, Meter je UV-Einheit, Farbton beibehalten]
+const REAL = {
+  'roof.jpg': ['roof', 3.4, true],
+  'wall.jpg': ['plaster', 3.6, true],
+  'stonewall.jpg': ['stonewall', 2.6, true, '#b9b2a4'],
+  'rock.jpg': ['rock', 4.2, true],
+  'paving.jpg': ['cobble', 4.2, false],
+  'crate.jpg': ['wood', 1.4, false],
+  'bark.jpg': ['wood', 1.6, true],
+};
+
+// Toon-Material mit gemalter Textur; die Farbe tönt die Textur ab. Bei realistischen Texturen
+// stattdessen das passende PBR-Material (real überschreibt Oberfläche/Maßstab/Farbton).
+function painted(name, color = '#ffffff', opts = {}, real = null) {
+  if (realisticSurfaces()) {
+    const [id, scale, keepTint, tint = color] = real || REAL[name];
+    const { soft, ...rest } = opts;
+    return surfaceMaterial(id, { tint: keepTint ? tint : '#ffffff', keepTint, scale, ...rest });
+  }
   return toon(color, { map: tile(name), ...opts });
 }
 
@@ -181,7 +207,7 @@ export function buildWorldMesh(world, { grass = 60000, reflections = false, terr
   const b = new Batcher({ tile: 300 });
   const fine = new Batcher({ tile: 150, range: 160 });
   const shojiMat = toon('#ffdfaa', { map: getShojiTexture(), emissive: '#59341e' });
-  const crateMat = toon('#ffffff', { map: loadTexture('crate.jpg') });
+  const crateMat = realisticSurfaces() ? painted('crate.jpg') : toon('#ffffff', { map: loadTexture('crate.jpg') });
   const stoneMat = painted('stonewall.jpg');
   const animated = [];
 
@@ -459,12 +485,12 @@ function addRock(b, d, rand) {
   }
   g.computeVertexNormals();
   scaleUv(g, Math.max(1, Math.round(d.r * 1.6)), Math.max(1, Math.round(d.h * 0.5)));
-  b.add(g, mat(d.x, d.y0 + d.h * 0.42, d.z, 0, d.rot, 0, d.r * 1.08, d.h * 0.62, d.r * 1.08), painted('rock.jpg', '#f4f1ff'));
+  b.add(g, mat(d.x, d.y0 + d.h * 0.42, d.z, 0, d.rot, 0, d.r * 1.08, d.h * 0.62, d.r * 1.08), painted('rock.jpg', '#f4f1ff', {}, ['rock', 4.2, true, '#a8a296']));
 
 }
 
 function addGate(b, d) {
-  const red = painted('bark.jpg','#ff795d',{emissive:'#5c160f'});
+  const red = painted('bark.jpg','#ff795d',{emissive:'#5c160f'},['wood',1.6,true]);
   const brass = '#da9e45';
   const points = [];
   for(let i=0;i<=24;i++) {
@@ -670,7 +696,73 @@ function addTent(b, d) {
 // ---------- Gelände ----------
 
 const GRASS_TILE = 9; // Kantenlänge einer Texturkachel in Metern
+// Realistisches Gelände: Gras, Erdweg, Kopfsteinpflaster und Ufersand als fotografierte Texturen mit
+// Normal-Maps, gemischt nach derselben Wegekarte wie der gemalte Boden. Gras in zwei Größen gegen
+// sichtbare Wiederholung.
+function getRealTerrainMaterial(land, span) {
+  const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: SURFACES.grass.rough, metalness: 0 });
+  material.userData.transient = true;
+  const uniforms = {
+    uLand: { value: land },
+    uDirt: { value: null }, uDirtN: { value: null },
+    uCobble: { value: null }, uCobbleN: { value: null },
+    uSand: { value: null }, uSandN: { value: null },
+  };
+  bindSurface('grass', 'color', (t) => { material.map = t; });
+  bindSurface('grass', 'normal', (t) => { material.normalMap = t; });
+  for (const [id, u] of [['dirt', 'uDirt'], ['cobble', 'uCobble'], ['sand', 'uSand']]) {
+    bindSurface(id, 'color', (t) => { uniforms[u].value = t; });
+    bindSurface(id, 'normal', (t) => { uniforms[`${u}N`].value = t; });
+  }
+  const k = (v) => (GRASS_TILE / v).toFixed(5);
+  const S = SURFACES;
+  material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, uniforms);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float aSand;\nvarying float vSand;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSand = aSand;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>
+        varying float vSand;
+        uniform sampler2D uLand, uDirt, uDirtN, uCobble, uCobbleN, uSand, uSandN;
+        vec3 nrm(sampler2D t, vec2 uv) { return texture2D(t, uv).xyz * 2.0 - 1.0; }`)
+      .replace('#include <map_fragment>', `
+        vec3 tN = vec3(0.0, 0.0, 1.0);
+        #ifdef USE_MAP
+          vec2 uvG = vMapUv * ${k(S.grass.size)};
+          vec2 uvG2 = vMapUv * ${k(S.grass.size * 3.7)} + vec2(0.37, 0.11);
+          vec2 uvD = vMapUv * ${k(S.dirt.size)};
+          vec2 uvC = vMapUv * ${k(S.cobble.size)};
+          vec2 uvS = vMapUv * ${k(S.sand.size)};
+          vec3 grassNear = texture2D(map, uvG).rgb;
+          vec3 grassFar = texture2D(map, uvG2).rgb;
+          vec2 luv = vMapUv * ${(GRASS_TILE / span).toFixed(7)} + 0.5;
+          vec2 land = texture2D(uLand, luv + (grassFar.rg - 0.3) * 0.0016).rg;
+          // große, ruhige Farbwechsel (trockener/satter) gegen Kachelmuster
+          float macro = sin(vMapUv.x * 0.82 + sin(vMapUv.y * 1.6)) * cos(vMapUv.y * 0.69);
+          vec3 grass = mix(grassNear, grassFar, 0.4) * vec3(0.95, 1.2, 0.85) * mix(vec3(0.9, 1.0, 0.85), vec3(1.15, 1.1, 0.9), 0.5 + 0.5 * macro);
+          vec3 dirt = texture2D(uDirt, uvD).rgb;
+          vec3 stones = texture2D(uCobble, uvC).rgb;
+          float grain = dot(grassNear, vec3(0.26, 0.6, 0.14));
+          float wear = smoothstep(0.42, 0.78, land.g + grassFar.g * 0.49 - grassNear.g * 0.38);
+          float onPath = smoothstep(0.16, 0.83, land.g + grain * 0.16);
+          vec3 path = mix(dirt, stones, wear);
+          vec3 sand = texture2D(uSand, uvS).rgb;
+          diffuseColor.rgb = mix(mix(grass, path, onPath), sand, vSand) * mix(1.0, land.r, 0.8);
+          vec3 nG = normalize(mix(nrm(normalMap, uvG), nrm(normalMap, uvG2), 0.3));
+          vec3 nP = mix(nrm(uDirtN, uvD), nrm(uCobbleN, uvC), wear);
+          tN = mix(mix(nG, nP, onPath), nrm(uSandN, uvS), vSand);
+        #endif`)
+      .replace('#include <color_fragment>', 'diffuseColor.rgb *= mix(vec3(1.0), vColor.rgb, 0.55 * (1.0 - vSand));')
+      .replace('vec3 mapN = texture2D( normalMap, vNormalMapUv ).xyz * 2.0 - 1.0;', 'vec3 mapN = tN;');
+  };
+  material.normalScale.set(S.grass.normal, S.grass.normal);
+  material.customProgramCacheKey = () => `terrain-real-${span}`;
+  return material;
+}
+
 function getTerrainMaterial(land, span) {
+  if (realisticSurfaces()) return getRealTerrainMaterial(land, span);
   const map = tile('grass.jpg');
   const terrainMaterial = new THREE.MeshLambertMaterial({ map, vertexColors: true });
   terrainMaterial.userData.transient = true;
@@ -1030,7 +1122,7 @@ function buildGrass(world, count, land) {
 function addPagoda(batch,x,z,levels) {
   const box = (u,y,v,w,h,l,c) => batch.add(new THREE.BoxGeometry(w,h,l),mat(x+u,y,z+v),c);
   const timber='#812f23', bronze='#d28a3f', tile='#233144';
-  batch.add(new THREE.CylinderGeometry(14,32,41,12),mat(x,10,z),painted('rock.jpg','#7b7784'));
+  batch.add(new THREE.CylinderGeometry(14,32,41,12),mat(x,10,z),painted('rock.jpg','#7b7784',{},['rock',12,true]));
   for(let i=0;i<levels;i++) {
     const h=30+i*6, r=8-i*0.94;
     box(0,h+2,0,r*2,5,r*2,'#efe0c8');

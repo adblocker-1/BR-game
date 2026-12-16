@@ -42,6 +42,7 @@ const GROUPS = [
     { key: 'viewRange', label: 'Sichtweite', type: 'range', min: 40, max: 100, step: 5, unit: ' %', hint: 'Ab wann Häuser, Bäume und Beute in der Ferne erscheinen' },
     { key: 'grass', label: 'Gras & Pflanzen', type: 'select', levels: LEVELS.grass },
     { key: 'terrain', label: 'Geländedetail', type: 'select', levels: LEVELS.terrain },
+    { key: 'textures', label: 'Texturen', type: 'select', levels: LEVELS.textures, hint: 'Gemalt = Papier-Look. Realistisch = Fotos mit Tiefenstruktur (4K braucht viel Grafikspeicher)' },
     { key: 'figures', label: 'Figurendetail', type: 'select', levels: LEVELS.figures, hint: 'Ab welcher Entfernung Figuren vereinfacht werden' },
   ] },
   { title: 'Effekte', items: [

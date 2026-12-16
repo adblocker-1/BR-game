@@ -1,0 +1,26 @@
+Realistische Umgebungstexturen (Grafik-Einstellung „Texturen: Realistisch“)
+
+Quelle: ambientCG – https://ambientcg.com
+Lizenz: CC0 1.0 Universal (gemeinfrei), https://creativecommons.org/publicdomain/zero/1.0/
+Keine Namensnennung nötig; die Liste dient der Nachvollziehbarkeit.
+
+Umgewandelt mit scripts/textures/build_textures.py (Umgebungsverdeckung in die Farbe eingerechnet,
+Farbe + Normal-Map als KTX2/Basis Universal ETC1S mit Mipmaps in 1K, 2K und 4K).
+
+Oberfläche   Material
+asphalt      Asphalt025C  https://ambientcg.com/view?id=Asphalt025C
+bark         Bark014  https://ambientcg.com/view?id=Bark014
+cobble       PavingStones070  https://ambientcg.com/view?id=PavingStones070
+concrete     Concrete034  https://ambientcg.com/view?id=Concrete034
+dirt         Ground103  https://ambientcg.com/view?id=Ground103
+grass        Grass004  https://ambientcg.com/view?id=Grass004
+plaster      Plaster001  https://ambientcg.com/view?id=Plaster001
+rock         Rock030  https://ambientcg.com/view?id=Rock030
+roof         RoofingTiles013A  https://ambientcg.com/view?id=RoofingTiles013A
+sand         Ground079S  https://ambientcg.com/view?id=Ground079S
+sidewalk     PavingStones128  https://ambientcg.com/view?id=PavingStones128
+stonewall    Bricks100  https://ambientcg.com/view?id=Bricks100
+wood         WoodFloor043  https://ambientcg.com/view?id=WoodFloor043
+
+Decoder (basis/ktx2-worker.js, basis/basis_transcoder.wasm): Basis Universal Transcoder aus three.js,
+Apache License 2.0, Copyright Binomial LLC.

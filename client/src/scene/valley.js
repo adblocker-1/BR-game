@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { mulberry32 } from '../../../shared/rng.js';
 import { WATER_LEVEL } from '../../../shared/constants.js';
 import { canvasTexture } from './toon.js';
+import { realisticSurfaces, surfaceMaterial } from './surfaces.js';
 
 const TAU = Math.PI * 2;
 const up = new THREE.Vector3(0, 1, 0);
@@ -127,8 +128,13 @@ export function plantValley(group, world, animated, low, bark) {
       spray(u,world.heightAt(u,v)+0.26,v,1.05,new THREE.Color('#718340'),rand());
     }
   }
-  const wood = new THREE.MeshLambertMaterial({color:'#ac8075',map:bark});
-  wood.userData.transient = true;
+  // Rinde: gemalt oder (realistische Texturen) echte Baumrinde mit Normal-Map
+  let wood;
+  if (realisticSurfaces()) wood = surfaceMaterial('bark', { scale: 1.6 });
+  else {
+    wood = new THREE.MeshLambertMaterial({color:'#ac8075',map:bark});
+    wood.userData.transient = true;
+  }
   sectors(group,new THREE.CylinderGeometry(0.36,1,1,8),wood,limbs,true);
   // Gewölbte Zweige behalten auch in der Seitenansicht Volumen.
   const sprayGeo = new THREE.PlaneGeometry(1,1,2,2);
