@@ -3,6 +3,7 @@
 import { KEY, PICKUP_RANGE, REVIVE_RANGE, CHUTE_AUTO_HEIGHT } from '../../shared/constants.js';
 import { BASE_WEAPONS, weaponStats } from '../../shared/weapons.js';
 import { ROCKET } from '../../shared/rocket.js';
+import { fireAt } from '../../shared/ruins.js';
 
 // Wert einer Waffe für Bots: Grundstärke plus Seltenheit
 const worth = (w, r) => BASE_WEAPONS[w].tier + (r || 0) * 0.8;
@@ -91,6 +92,7 @@ export class BotBrain {
     else if (!intent.combat && this.goal) this.walkToGoal(intent);
     this.airborne(intent);
     this.avoidZone(intent);
+    this.avoidFire(intent);
     this.handleStuck(dt, intent);
     return this.toInput(dt, intent);
   }
@@ -342,6 +344,33 @@ export class BotBrain {
     intent.x = intent.x * (1 - w) + (zx / zd) * w;
     intent.z = intent.z * (1 - w) + (zz / zd) * w;
     intent.sprint = true;
+  }
+
+  // Feuer meiden: wer drinsteht, läuft vom Brandherd weg; liegt ein Feuer voraus, wird seitlich vorbeigelenkt
+  avoidFire(intent) {
+    const p = this.p;
+    const world = this.room.world;
+    if (p.gliding || !world.fires?.length) return;
+    const inside = fireAt(world, p.x, p.y, p.z, 0.6);
+    if (inside) {
+      const ax = p.x - inside.x, az = p.z - inside.z;
+      const ad = Math.hypot(ax, az) || 1;
+      const w = intent.combat ? 0.8 : 1;
+      intent.x = intent.x * (1 - w) + (ax / ad) * w;
+      intent.z = intent.z * (1 - w) + (az / ad) * w;
+      intent.sprint = true;
+      return;
+    }
+    const ml = Math.hypot(intent.x, intent.z);
+    if (ml < 0.1) return;
+    const dx = intent.x / ml, dz = intent.z / ml;
+    const ahead = fireAt(world, p.x + dx * 2.5, p.y, p.z + dz * 2.5, 1.2);
+    if (!ahead) return;
+    // senkrecht zur Laufrichtung, weg vom Brandherd
+    let sx = -dz, sz = dx;
+    if (sx * (ahead.x - p.x) + sz * (ahead.z - p.z) > 0) { sx = -sx; sz = -sz; }
+    intent.x = dx * 0.35 + sx;
+    intent.z = dz * 0.35 + sz;
   }
 
   // Festhängen erkennen und mit Seitwärtssprung befreien

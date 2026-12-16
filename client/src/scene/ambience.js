@@ -324,7 +324,7 @@ function butterflies(ctx) {
 
 // ---------- Rauch und Dampf ----------
 // Weiche Wölkchen steigen auf, wachsen und verblassen. Eine Quelle = mehrere versetzte Wölkchen.
-function puffs(ctx, sources, { per = 7, color = [1.0, 0.99, 0.98], range = 260 } = {}) {
+function puffs(ctx, sources, { per = 7, color = [1.0, 0.99, 0.98], range = 260, name = 'puffs', alpha = 0.8, fog = 1 } = {}) {
   if (!sources.length) return;
   const a = [], b = [];
   for (const s of sources) {
@@ -367,13 +367,16 @@ function puffs(ctx, sources, { per = 7, color = [1.0, 0.99, 0.98], range = 260 }
         float m = max(max(1.0 - length(q - vec2(-0.28, -0.12)) / 0.62, 1.0 - length(q - vec2(0.3, -0.08)) / 0.58),
                       1.0 - length(q - vec2(0.0, 0.25)) / 0.66);
         if (m <= 0.0) discard;
-        float a = smoothstep(0.0, 0.12, m) * vAlpha * 0.8;
+        float a = smoothstep(0.0, 0.12, m) * vAlpha * ${alpha.toFixed(2)};
         vec3 col = uColor * (0.86 + 0.14 * vUv.y) * (1.0 - vT * 0.06);
         gl_FragColor = vec4(col, a);
-        #include <fog_fragment>
+        ${fog < 1 ? `#ifdef USE_FOG
+          float fogFactor = 1.0 - exp(-fogDensity * fogDensity * vFogDepth * vFogDepth);
+          gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, fogFactor * ${fog.toFixed(2)});
+        #endif` : '#include <fog_fragment>'}
       }`,
   });
-  addMesh(ctx, 'puffs', geo, mat, 3);
+  addMesh(ctx, name, geo, mat, 3);
 }
 
 function smoke(ctx) {
@@ -419,6 +422,106 @@ function steam(ctx) {
   mesh.material.userData.transient = true;
   mesh.computeBoundingSphere();
   ctx.group.add(mesh);
+}
+
+// ---------- Brände im verwüsteten Tokio ----------
+// Gezeichnete Flammenzungen (Billboards um die Hochachse, im Shader flackernd), Glut am Boden und
+// dunkle Rauchsäulen. Die Flammen zeigen immer alle Brände (sie machen Schaden), der Rauch folgt der Qualitätsstufe.
+function fires(ctx) {
+  const { world, rand, amount } = ctx;
+  const list = [...(world.fires || []).map((f) => ({ ...f, wall: -1 })), ...(world.windowFires || []).map((f) => ({ ...f, r: 1.2, wall: f.side }))];
+  if (!list.length) return;
+  const a = [], b = [];
+  const glow = [];
+  for (const f of list) {
+    const n = f.wall >= 0 ? 3 : Math.max(4, Math.round(f.r * 4));
+    for (let i = 0; i < n; i++) {
+      let x = f.x, z = f.z;
+      if (f.wall >= 0) {
+        const o = (i - 1) * 1.1;
+        if (f.wall < 2) z += o; else x += o;
+      } else {
+        const ang = rand() * TAU, r = Math.sqrt(rand()) * f.r * 0.7;
+        x += Math.cos(ang) * r;
+        z += Math.sin(ang) * r;
+      }
+      const big = 1 - (i / n) * 0.5;
+      // Lage, Zufall | Höhe, Breite, Tempo, Wandseite
+      a.push(x, f.y, z, rand());
+      b.push((f.wall >= 0 ? 2.0 : 1.4 + f.r * 0.9) * big * (0.75 + rand() * 0.5), (f.wall >= 0 ? 1.1 : 0.8 + f.r * 0.35) * (0.8 + rand() * 0.4), 0.8 + rand() * 0.6, f.wall);
+    }
+    glow.push(f.x, f.y + 0.06, f.z, f.r * 2.2);
+  }
+  const geo = instanced(new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0), a.length / 4, { aA: [4, new Float32Array(a)], aB: [4, new Float32Array(b)] });
+  const mat = material({
+    vertex: `
+      attribute vec4 aA; attribute vec4 aB;
+      varying vec2 vUv; varying float vSeed;
+      void main() {
+        vec3 p = aA.xyz;
+        float t = uTime * aB.z + aA.w * 40.0;
+        float h = aB.x * (0.82 + 0.12 * sin(t * 5.3) + 0.08 * sin(t * 11.7));
+        vec3 right;
+        if (aB.w < -0.5) {
+          vec3 toCam = cameraPosition - p;
+          right = normalize(vec3(toCam.z, 0.0, -toCam.x));
+        } else {
+          right = aB.w < 1.5 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0);
+        }
+        vec3 wp = p + right * position.x * aB.y + vec3(0.0, position.y * h, 0.0);
+        vUv = vec2(position.x * 2.0, position.y); vSeed = aA.w;
+        vec4 mvPosition = viewMatrix * vec4(wp, 1.0);
+        gl_Position = projectionMatrix * mvPosition;
+        #include <fog_vertex>
+      }`,
+    fragment: `
+      varying vec2 vUv; varying float vSeed;
+      void main() {
+        float y = vUv.y;
+        float t = uTime * (1.6 + vSeed) + vSeed * 30.0;
+        float x = vUv.x + sin(y * 6.0 - t * 6.0) * 0.16 * y + sin(y * 13.0 - t * 9.0) * 0.06 * y;
+        // Flammenform: unten bauchig, oben spitz, mit zwei Zacken
+        float w = pow(1.0 - y, 0.75) * (0.9 + 0.25 * sin(y * 9.0 - t * 4.0));
+        float d = abs(x) / max(w, 0.001);
+        if (d > 1.0 || y > 0.98) discard;
+        vec3 col = d < 0.42 && y < 0.62 ? vec3(2.2, 1.75, 0.75) : d < 0.72 && y < 0.82 ? vec3(2.1, 0.95, 0.22) : vec3(1.55, 0.36, 0.1);
+        gl_FragColor = vec4(col, 1.0);
+        #include <fog_fragment>
+      }`,
+    side: THREE.DoubleSide,
+  });
+  addMesh(ctx, 'flames', geo, mat, 2);
+  // Glut am Boden (additiv)
+  const ggeo = instanced(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), glow.length / 4, { aA: [4, new Float32Array(glow)] });
+  const gmat = material({
+    transparent: true,
+    blending: THREE.AdditiveBlending,
+    vertex: `
+      attribute vec4 aA;
+      varying vec2 vUv; varying float vSeed;
+      void main() {
+        vUv = uv; vSeed = fract(aA.x * 0.37 + aA.z * 0.11);
+        vec4 mvPosition = viewMatrix * vec4(aA.xyz + position * aA.w, 1.0);
+        gl_Position = projectionMatrix * mvPosition;
+        #include <fog_vertex>
+      }`,
+    fragment: `
+      varying vec2 vUv; varying float vSeed;
+      void main() {
+        float r = length(vUv * 2.0 - 1.0);
+        float k = (1.0 - smoothstep(0.0, 1.0, r)) * (0.75 + 0.25 * sin(uTime * 7.0 + vSeed * 50.0));
+        gl_FragColor = vec4(vec3(1.0, 0.45, 0.12) * k * 0.9, 1.0);
+        #include <fog_fragment>
+      }`,
+  });
+  addMesh(ctx, 'fireGlow', ggeo, gmat, 4);
+  // Rauchsäulen
+  // Rauch über höchstens ~90 Bränden (Überzeichnung bleibt begrenzt), auf Handy weniger
+  const keep = Math.min(1, (90 * (0.4 + 0.6 * amount)) / list.length);
+  const smokeSources = list.filter(() => rand() < keep).map((f) => ({
+    x: f.x, y: f.y + 2, z: f.z, period: 10 + rand() * 4, rise: f.wall >= 0 ? 24 + rand() * 10 : 32 + rand() * 20, size: 7 + rand() * 5,
+  }));
+  puffs(ctx, smokeSources, { per: Math.round(6 + 6 * amount), color: [0.1, 0.095, 0.09], range: 800, name: 'fireSmoke', alpha: 0.9, fog: 0.45 });
 }
 
 // ---------- Wasser: Seerosen und Entenfamilien ----------
@@ -563,14 +666,14 @@ function warningLights(ctx) {
   const { world, rand } = ctx;
   const a = [];
   for (const d of world.decor) {
-    if (d.type !== 'building' || d.h < 34) continue;
+    if (d.type !== 'building' || d.h < 34 || d.lean || d.sheared) continue; // schiefe Hochhäuser: kein Licht
     const top = d.y0 + d.h + 1.0;
     const phase = rand();
     for (const [sx, sz] of [[1, 1], [-1, -1]]) a.push(d.x + sx * d.hx, top, d.z + sz * d.hz, phase);
   }
   const t = TV_TOWER;
   // Fernsehturm (Maße wie client/src/scene/city.js -> addTvTower): Antennenspitze und Kanzelrand
-  a.push(t.x, 95, t.z, 0.5);
+  if (!world.ruins) a.push(t.x, 95, t.z, 0.5); // verwüstet: Spitze abgeknickt, Licht aus
   for (const s of [-1, 1]) a.push(t.x + s * 4.4, 58.6, t.z, 0.25), a.push(t.x, 58.6, t.z + s * 4.4, 0.25);
   if (!a.length) return;
   const geo = instanced(new THREE.PlaneGeometry(1, 1), a.length / 4, { aA: [4, new Float32Array(a)] });
@@ -716,5 +819,17 @@ export function buildAmbience(world, animated, amount = 1) {
   } else {
     smoke(ctx);
   }
+  return group;
+}
+
+/**
+ * Brände des verwüsteten Tokio (eigene Gruppe, weil sie zum Spiel gehören: Feuer macht Schaden).
+ * Leere Gruppe auf Karten ohne Feuer.
+ */
+export function buildFires(world, animated, amount = 1) {
+  const group = new THREE.Group();
+  group.name = 'fires';
+  const ctx = { world, group, animated, city: true, amount, rand: mulberry32((world.seed ^ 0xf17e) >>> 0) };
+  fires(ctx);
   return group;
 }
