@@ -1,6 +1,6 @@
 // Waffe in der Ich-Sicht (Ich-Perspektive und Zielen): dasselbe Modell wie in der Hand der Figur, gehalten von
 // den Händen und Unterarmen der eigenen Figur, dazu ein Visier (Kimme und Korn, Rotpunkt, Leuchtkreis oder
-// Klappvisier). Beim Zielen liegt die Visierlinie genau in der Bildmitte, also dort, wo der Schuss hingeht.
+// Leuchtpunkt der Panzerfaust). Beim Zielen liegt die Visierlinie genau in der Bildmitte, also dort, wo der Schuss hingeht.
 // Alles liegt auf der Ebene VIEW_LAYER und wird nach der Welt gezeichnet (eigene Tiefe), damit die Waffe
 // nicht in Wänden verschwindet. Gezeichnet wird mit einer eigenen Kamera (viewCamera): gleicher Standort wie
 // die Spielkamera, aber festes Sichtfeld und naher Clip. So sieht die Waffe bei jedem Sichtfeld (60–100°) und
@@ -52,7 +52,7 @@ const MOUNT = {
   lmg: { y: 0.12, mid: -0.08 },
   dmr: { y: 0.13 },
   sniper: { y: 0.14 },
-  // Panzerfaust: Klappvisier links neben dem Rohr (side), das Auge sitzt dahinter; das Rohr liegt rechts
+  // Panzerfaust: das Auge sitzt links neben dem Rohr (side) und schaut daran vorbei; das Rohr liegt rechts
   // unten im Bild und ragt hinter das Auge (rear = Augenpunkt statt Waffenende)
   rocket: { y: 0.05, mid: -0.32, side: -0.17, rear: 0.2 },
 };
@@ -175,13 +175,10 @@ export function createViewModel(id, rarity, def = null) {
     line = m.y + 0.034;
     frame(group, 0.064, 0.05, 0.007, line, m.mid, m.y);
   } else if (sight === 'rocket') {
-    // Klappvisier der Panzerfaust: Rahmen links am Rohr; Leuchtpunkt und Entfernungsmarken zeichnet das Overlay
-    line = m.y;
-    const leaf = new THREE.Group();
-    leaf.position.x = m.side;
-    group.add(leaf);
-    frame(leaf, 0.12, 0.1, 0.006, line, m.mid, line - 0.056);
-    block(group, Math.abs(m.side) - 0.05, 0.014, 0.05, (m.side - 0.05) / 2, line - 0.057, m.mid); // Halter am Rohr
+    // Panzerfaust: kein Visier am Rohr (Felix, 17.12.); das Auge schaut links am Rohr vorbei, Leuchtpunkt und
+    // Entfernungsmarken zeichnet das Overlay in der Bildmitte. Rohr etwas tiefer, damit es nicht die obere
+    // Bildhälfte füllt
+    line = m.y + 0.07;
   } else if (sight === 'holo') {
     line = m.y + 0.044;
     frame(group, 0.088, 0.066, 0.009, line, m.mid, m.y);

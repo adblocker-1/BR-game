@@ -9,7 +9,7 @@
 //   aim:     Zielen (Rechtsklick, Ich-Perspektive): zoom = Vergrößerung (bezogen auf das eingestellte Sichtfeld), spread = Faktor auf die Streuung
 //            beim Zielen, sight = Visier im Client
 //            (iron = Kimme und Korn, red = Rotpunkt, holo = Leuchtkreis, scope = Zielfernrohr,
-//            rocket = Klappvisier mit Entfernungsmarken)
+//            rocket = Leuchtpunkt mit Entfernungsmarken, ohne Visier am Rohr)
 //   rocket:  Geschosswaffe statt Sofort-Treffer: fliegt mit eigenem Tempo und explodiert (Werte in shared/rocket.js)
 //   ammoBox: Munition aus einer Munitionskiste (Standard: halbe ammoPickup), maxAmmo: Obergrenze im Inventar
 export const BASE_WEAPONS = {
