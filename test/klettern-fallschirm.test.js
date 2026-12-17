@@ -188,6 +188,8 @@ test('Server: mit dem Schirm im Spiel ist man treffbar, beim Absprung vom Drache
 test('KI: Bots fangen Stürze mit Doppelsprung und Schirm ab', () => {
   const { room } = startedRoom('bergtal', 8);
   const bot = [...room.players.values()].find((p) => p.isBot);
+  // Die übrigen KI stehen still: hier geht es nur um den Sturz (sonst trifft je nach Zufall ein Schuss den Schirm)
+  for (const q of room.players.values()) if (q.isBot && q !== bot) q.brain.think = () => ({ k: 0, y: q.yaw, p: 0, w: -1 });
   const g = room.world.heightAt(bot.x, bot.z);
   Object.assign(bot, { y: g + 25, onGround: false, vy: 0, fallTop: g + 25, airJumps: 0, jumpHeld: false });
   const hp0 = bot.hp;
