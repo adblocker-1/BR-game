@@ -1824,7 +1824,8 @@ export class Game {
     sw.pitch = this.input.pitch;
     sw.x = THREE.MathUtils.damp(THREE.MathUtils.clamp(sw.x + dy * 0.6, -0.06, 0.06), 0, 9, dt);
     sw.y = THREE.MathUtils.damp(THREE.MathUtils.clamp(sw.y - dp * 0.6, -0.05, 0.05), 0, 9, dt);
-    const e = aimable ? THREE.MathUtils.smoothstep(this.scopeT, 0.25, 1) : 0;
+    // Beim Repetieren mit Zielfernrohr sinkt die Waffe halb in die Hüfthaltung: Hand und Verschluss gut sichtbar
+    const e = aimable ? THREE.MathUtils.smoothstep(this.scopeT, 0.25, 1) * (1 - 0.6 * this.boltK) : 0;
     const free = 1 - e; // Hüfthaltung: wippt und schwingt nach, im Visier ruhig
     const walk = free * (grounded ? THREE.MathUtils.smoothstep(speed, 0.5, 6) : 0);
     const bobX = Math.sin(this.vmBob) * 0.012 * walk;
