@@ -1,0 +1,31 @@
+Waffenmodelle – Quellen und Lizenzen
+====================================
+
+Die Modelle wurden mit scripts/weapons (Blender + gltf-transform) gedreht, skaliert,
+vereinfacht, teils neu eingefärbt und als GLB mit KTX2-Texturen gepackt.
+
+Pistole          „Service Pistol“ – Poly Haven
+                 https://polyhaven.com/a/service_pistol – CC0 1.0
+Revolver         „Detective Special Revolver“ – LonesomeDucky (OpenGameArt)
+                 https://opengameart.org/content/detective-special-revolver – CC0 1.0
+MP               „Micro Uzi - Untextured“ – tamilami (OpenGameArt)
+                 https://opengameart.org/content/micro-uzi-untextured – CC0 1.0
+Schrotflinte     „Shotgun“ – MikeMoon (OpenGameArt)
+                 https://opengameart.org/content/shotgun-1 – CC0 1.0
+Sturmflinte      „Saiga 12 shotgun lowpoly“ – WeaponGuy (OpenGameArt)
+                 https://opengameart.org/content/saiga-12-shotgun-lowpoly – CC BY 3.0
+                 https://creativecommons.org/licenses/by/3.0/  (verändert: skaliert, neu eingefärbt)
+Gewehr           „Machine Gun“ – Harrison1 (OpenGameArt)
+                 https://opengameart.org/content/machine-gun – CC0 1.0
+MG               „Ak trio pack“ (RPK) – mightydinosaurcol (OpenGameArt)
+                 https://opengameart.org/content/ak-trio-pack – CC BY 3.0
+                 https://creativecommons.org/licenses/by/3.0/  (verändert: Zweibein entfernt, skaliert)
+Falkenauge (DMR) „Various Small Arms“ (Dragunov) – Tabasco (OpenGameArt)
+                 https://opengameart.org/content/various-small-arms-assault-rifles-sniper-pistol
+                 CC0 1.0 (alternativ CC BY 3.0)
+Scharfschützen-  „Bolt Action Rifle 7.62“ – Poly Haven
+gewehr           https://polyhaven.com/a/bolt_action_rifle_7_62 – CC0 1.0
+Panzerfaust      „Low poly RPG7“ – Lucian Pavel (OpenGameArt)
+                 https://opengameart.org/content/low-poly-rpg7 – CC0 1.0
+Holztextur       „Wood049“ – ambientCG
+                 https://ambientcg.com/view?id=Wood049 – CC0 1.0

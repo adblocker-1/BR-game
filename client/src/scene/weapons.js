@@ -1,10 +1,15 @@
-// Prozedurale Waffenmodelle (zeigen entlang −Z, Ursprung etwa an der Griffhand).
+// Waffenmodelle (zeigen entlang −Z, Ursprung etwa an der Griffhand). Im Spiel kommen echte 3D-Modelle aus
+// freien Quellen zum Einsatz (client/public/models/weapons, Quellen und Lizenzen in LIZENZ.txt, Aufbau mit
+// scripts/weapons). Bis sie geladen sind oder falls das Laden scheitert, gibt es die prozeduralen Modelle unten.
 // Die Formen entstehen aus Seitenrissen (ausgestanzte Umrisse mit gerundeten Ecken, auf Breite gezogen)
 // und aus gedrehten Profilen (Läufe, Mündungen, Zielfernrohre). So bleiben Läufe rund, Griffe schräg
 // und Magazine gebogen, der flache Papier-/Lackfarben-Look bleibt erhalten.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { addOutline } from './toon.js';
 import { RARITY_COLORS, weaponStats } from '../../../shared/weapons.js';
 
@@ -30,7 +35,7 @@ const LONG = { pose: [-1.2, -0.6, 1.5], blade: -0.6 };
 export const HOLD = {
   pistol: { grip: [-0.052, 0.024, 0.024, 0.031, 0.24], fore: { at: [-0.05, -0.06, 0.03], a: 0.03, b: 0.036, axis: 'y' } },
   revolver: { grip: [-0.064, 0.034, 0.024, 0.027, 0.24], fore: { at: [-0.05, -0.07, 0.04], a: 0.03, b: 0.034, axis: 'y' } },
-  smg: { ...LONG, grip: [-0.042, 0.05, 0.024, 0.022, 0.23], fore: { at: [0, 0.03, -0.28], a: 0.038, b: 0.03, axis: 'z' } },
+  smg: { ...LONG, short: true, grip: [-0.042, 0.05, 0.024, 0.022, 0.23], fore: { at: [0, 0.03, -0.28], a: 0.038, b: 0.03, axis: 'z' } },
   shotgun: { ...LONG, grip: [-0.02, 0.215, 0.026, 0.03, 0.9], fore: { at: [0, -0.006, -0.17], a: 0.036, b: 0.038, axis: 'z' } },
   autoshotgun: { ...LONG, grip: [-0.075, 0.15, 0.025, 0.02, 0.25], fore: { at: [0, 0.035, -0.25], a: 0.036, b: 0.036, axis: 'z' } },
   rifle: { ...LONG, grip: [-0.075, 0.09, 0.023, 0.02, 0.25], fore: { at: [0, 0.045, -0.26], a: 0.038, b: 0.038, axis: 'z' } },
@@ -38,6 +43,32 @@ export const HOLD = {
   dmr: { ...LONG, grip: [-0.068, 0.1, 0.029, 0.034, 0.14], fore: { at: [0, 0.008, -0.24], a: 0.031, b: 0.032, axis: 'z' } },
   sniper: { ...LONG, grip: [-0.08, 0.095, 0.031, 0.032, 0.1], fore: { at: [0, 0.0, -0.24], a: 0.033, b: 0.034, axis: 'z' } },
   rocket: { ...LONG, grip: [-0.075, 0.0, 0.025, 0.024, -0.04], fore: { at: [0, -0.08, -0.297], a: 0.023, b: 0.022, axis: 'y' } },
+};
+
+// Echte Modelle: Haltung (wie HOLD), Seele (bore = Höhe des Laufs), Mündung (z), Lage des Sternmotivs
+// [Höhe, z, Größe] und Visier (mount: line/front/rear = Kimme und Korn des Modells selbst; y/mid = Schiene für
+// Rotpunkt und Leuchtkreis; y allein = Mitte des Zielfernrohrs). Werte passen zu scripts/weapons/weapons.json.
+const REAL = {
+  pistol: { grip: [-0.052, 0.024, 0.021, 0.034, 0.18], fore: HOLD.pistol.fore,
+    bore: 0.0515, muzzle: -0.216, flank: [0.043, -0.101, 0.35], mount: { line: 0.07, front: -0.206, rear: -0.001 } },
+  revolver: { grip: [-0.064, 0.034, 0.024, 0.028, 0.4], fore: HOLD.revolver.fore,
+    bore: 0.065, muzzle: -0.216, flank: [0.006, -0.086, 0.3], mount: { line: 0.081, front: -0.197, rear: -0.041 } },
+  smg: { ...LONG, short: true, grip: [-0.042, 0.05, 0.018, 0.034, 0.1], fore: { at: [0, 0.0286, -0.1171], a: 0.03, b: 0.03, axis: 'z' },
+    bore: 0.0815, muzzle: -0.1994, flank: [0.0756, 0.0359, 0.5], mount: { y: 0.1309, mid: 0.0241 } },
+  shotgun: { ...LONG, grip: [-0.02, 0.215, 0.024, 0.03, 0.9], fore: { at: [0, 0.0084, -0.1733], a: 0.035, b: 0.03, axis: 'z' },
+    bore: 0.0482, muzzle: -0.7045, flank: [0.0236, 0.0824, 0.5], mount: { line: 0.0652, front: -0.6941, rear: 0.3 } },
+  autoshotgun: { ...LONG, grip: [-0.075, 0.15, 0.024, 0.03, 0.8], fore: { at: [0, -0.0366, -0.2436], a: 0.035, b: 0.035, axis: 'z' },
+    bore: -0.0136, muzzle: -0.7514, flank: [-0.0241, -0.0036, 0.55], mount: { y: 0.0085, mid: -0.1476 } },
+  rifle: { ...LONG, grip: [-0.075, 0.09, 0.02, 0.026, 0.46], fore: { at: [0, -0.045, -0.315], a: 0.02, b: 0.022, axis: 'y' },
+    bore: 0.0642, muzzle: -0.6819, flank: [0.0618, -0.0324, 0.55], mount: { y: 0.102, mid: -0.1281, rear: 0.15 } },
+  lmg: { ...LONG, grip: [-0.08, 0.12, 0.02, 0.025, 0.35], fore: { at: [0, 0.0162, -0.2598], a: 0.035, b: 0.035, axis: 'z' },
+    bore: 0.0354, muzzle: -0.7963, flank: [0.0065, -0.0098, 0.6], mount: { y: 0.0767, mid: -0.0771 } },
+  dmr: { ...LONG, grip: [-0.068, 0.1, 0.025, 0.03, 0.35], fore: { at: [0, -0.0063, -0.3083], a: 0.03, b: 0.032, axis: 'z' },
+    bore: 0.0028, muzzle: -0.875, flank: [0.0103, -0.0417, 0.55], mount: { y: 0.0737 } },
+  sniper: { ...LONG, grip: [-0.08, 0.095, 0.026, 0.03, 0.6], fore: { at: [0, -0.0547, -0.2934], a: 0.03, b: 0.035, axis: 'z' },
+    bore: -0.0303, muzzle: -0.9256, flank: [-0.0593, -0.0676, 0.5], mount: { y: 0.0067 } },
+  rocket: { ...LONG, grip: [-0.075, 0.0, 0.02, 0.022, -0.05], fore: { at: [0, -0.1124, -0.1721], a: 0.02, b: 0.022, axis: 'y' },
+    bore: 0.0167, muzzle: -0.8036, flank: [0.0185, -0.0318, 0.6], mount: { y: 0.0167, mid: -0.32, side: -0.17, rear: 0.2 } },
 };
 
 // Lackierte Flanke mit Sternmotiv: [Abstand zur Mitte, Höhe, Lage entlang des Laufs, Größe]
@@ -360,7 +391,147 @@ const MODELS = {
   },
 };
 
+// ---- Echte Modelle ----------------------------------------------------------------------------------------
+const BASE = import.meta.env?.BASE_URL || '/';
+const models = new Map(); // id → { scene, flankX, ringR }
+let epoch = 0;
+let loading = null;
+let envMap = null;
+
+// Wie oft schon neue Modelle eingetroffen sind. Wer Waffen zwischenspeichert, baut sie neu, wenn sich der Wert ändert.
+export function weaponModelEpoch() {
+  return epoch;
+}
+
+// Haltung je Waffe: echte Modelle haben eigene Griff- und Stützpunkte
+export function holdOf(id) {
+  return (models.has(id) && REAL[id]) || HOLD[id];
+}
+
+// Visier je Waffe für die Ich-Sicht (null = Werte aus viewmodel.js für die prozeduralen Modelle)
+export function sightMount(id) {
+  return (models.has(id) && REAL[id]?.mount) || null;
+}
+
+// Außenkante des Modells, von außen angepeilt: Flanke an der Stelle des Sternmotivs (x) und Lauf an den
+// Stellen der Leuchtringe (größter Abstand von der Seele aus acht Richtungen)
+const ray = new THREE.Raycaster();
+function measure(scene, R) {
+  const short = !R.pose || R.short; // Kurzwaffen: Ringe dicht an der Mündung
+  scene.updateMatrixWorld(true);
+  const hit = (from, dir) => {
+    ray.set(from, dir);
+    return ray.intersectObject(scene, true)[0]?.point || null;
+  };
+  const [fy, fz] = R.flank;
+  let flankX = 0;
+  for (const sign of [-1, 1]) {
+    const p = hit(new THREE.Vector3(sign * 0.5, fy, fz), new THREE.Vector3(-sign, 0, 0));
+    if (p) flankX = Math.max(flankX, Math.abs(p.x));
+  }
+  const rings = [0, 1, 2].map((j) => {
+    const z = R.muzzle + (short ? 0.01 + 0.016 * j : 0.035 + 0.045 * j);
+    const d8 = [];
+    for (let k = 0; k < 8; k++) {
+      const a = (k / 8) * Math.PI * 2;
+      const d = new THREE.Vector3(Math.cos(a), Math.sin(a), 0);
+      const p = hit(new THREE.Vector3(0, R.bore, z).addScaledVector(d, 0.25), d.clone().negate());
+      if (p) d8.push(Math.hypot(p.x, p.y - R.bore));
+    }
+    // Median der Treffer (Korn oben oder Auszieherstange unten sollen den Ring nicht aufblähen)
+    d8.sort((a, b) => a - b);
+    const r = d8.length ? d8[Math.floor(d8.length / 2)] : 0.01;
+    return [z, Math.min(0.06, Math.max(0.008, r)) + 0.002];
+  });
+  return { flankX: flankX || 0.03, rings };
+}
+
+// Lädt alle Waffenmodelle (einmal). Metall braucht eine Umgebung zum Spiegeln: ein kleines Studiolicht,
+// nur für die Waffen. Scheitert eine Datei, bleibt für diese Waffe das prozedurale Modell.
+export function loadWeaponModels(renderer, onProgress) {
+  if (loading) return loading;
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  envMap = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+  pmrem.dispose();
+  const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+  const ids = Object.keys(REAL);
+  let done = 0;
+  // surfaces.js erst hier holen (dynamisch), damit Server-Tests weapons.js ohne Texturliste laden können
+  loading = import('./surfaces.js').then(({ ktx2Loader }) => {
+    const ktx2 = ktx2Loader();
+    if (ktx2) loader.setKTX2Loader(ktx2);
+  }).then(() => Promise.all(ids.map((id) => loader.loadAsync(`${BASE}models/weapons/${id}.glb`).then((gltf) => {
+    const scene = gltf.scene;
+    scene.traverse((o) => {
+      if (!o.isMesh) return;
+      o.geometry.userData.shared = true; // gehört dem Zwischenspeicher, nicht der einzelnen Waffe
+      const m = o.material;
+      m.envMap = envMap;
+      m.envMapIntensity = 0.85;
+      m.userData.shared = true;
+      if (m.transparent) m.depthWrite = false;
+    });
+    models.set(id, { scene, ...measure(scene, REAL[id]) });
+  }).catch((err) => {
+    console.warn(`Waffenmodell ${id} nicht geladen:`, err?.message || err);
+  }).finally(() => onProgress?.(++done / ids.length))))).then(() => {
+    epoch++;
+  });
+  return loading;
+}
+
+function createRealMesh(id, rarity) {
+  const M = models.get(id), R = REAL[id];
+  const tier = weaponStats(id, rarity).rarity;
+  const accent = RARITY_COLORS[tier];
+  const group = new THREE.Group();
+  group.userData.rarity = tier;
+  const model = M.scene.clone(true);
+  model.traverse((o) => {
+    if (o.isMesh && !o.userData.isOutline) addOutline(o, 0.0016);
+  });
+  group.add(model);
+  // Seltenheit: kleines lackiertes Sternmotiv auf beiden Flanken, ab Episch leuchtende Ringe am Lauf,
+  // Legendär zusätzlich ein Kristall auf dem Motiv
+  const g = [[], []];
+  const glow = new THREE.Color(accent).multiplyScalar(tier === 3 ? 2.6 : 2.2);
+  const [fy, fz] = R.flank, size = R.flank[2] * 0.7;
+  const h = 0.087 * size, l = 0.24 * size;
+  for (const sign of [-1, 1]) {
+    const x = sign * (M.flankX + 0.002);
+    part(g, slab([[fz + l / 2, fy - h / 2], [fz + l / 2, fy + h / 2, 0.01 * size], [fz - l / 2, fy + h / 2, 0.01 * size], [fz - l / 2, fy - h / 2]], 0.004, { x, bevel: 0.0015 }), midnight);
+    part(g, slab([[fz + l / 2 - 0.006, fy + h / 2 - 0.01 * size], [fz - l / 2 + 0.006, fy + h / 2 - 0.01 * size], [fz - l / 2 + 0.006, fy + h / 2 - 0.016 * size], [fz + l / 2 - 0.006, fy + h / 2 - 0.016 * size]], 0.006, { x, bevel: 0.001 }), accent);
+    const sz = fz + 0.021 * size;
+    part(g, new THREE.BoxGeometry(0.006, 0.045 * size, 0.045 * size), gold, x + sign * 0.002, fy - 0.004 * size, sz, Math.PI / 4);
+    part(g, new THREE.BoxGeometry(0.005, 0.026 * size, 0.026 * size), glow, x + sign * 0.003, fy - 0.004 * size, sz, Math.PI / 4, true);
+    for (let j = 0; j < 3; j++) part(g, new THREE.BoxGeometry(0.004, 0.046 * size, 0.008 * size), glow, x + sign * 0.003, fy - 0.01 * size, sz - (0.06 + 0.022 * j) * size, -0.36, true);
+  }
+  if (tier >= 2) {
+    for (let j = 0; j < tier; j++) {
+      const [z, r] = M.rings[j];
+      part(g, tube([[r, z + 0.005], [r, z - 0.005]], 14), glow, 0, R.bore, 0, 0, true);
+    }
+    if (tier === 3) part(g, new THREE.OctahedronGeometry(0.02 * Math.max(size, 0.7)).scale(0.6, 1, 1), glow, M.flankX + 0.01, fy - 0.004 * size, fz + 0.021 * size, 0, true);
+  }
+  g.forEach((list, i) => {
+    if (!list.length) return;
+    const geometry = mergeGeometries(list);
+    list.forEach((geo) => geo.dispose());
+    const mesh = new THREE.Mesh(geometry, i ? luminous : enamel);
+    if (!i) addOutline(mesh, 0.0012);
+    group.add(mesh);
+  });
+  group.userData.muzzle = new THREE.Vector3(0, R.bore, R.muzzle);
+  return group;
+}
+
+// Waffe für Figur, Ich-Sicht und Beute: echtes Modell, sobald geladen, sonst das prozedurale
 export function createWeaponMesh(id, rarity = 0) {
+  if (id !== 'blade' && models.has(id)) return createRealMesh(id, rarity);
+  return createProceduralMesh(id, rarity);
+}
+
+function createProceduralMesh(id, rarity) {
   const g = [[],[]];
   const tier = weaponStats(id, rarity).rarity;
   const accent = RARITY_COLORS[tier];
