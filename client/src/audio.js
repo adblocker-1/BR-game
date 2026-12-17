@@ -55,7 +55,10 @@ export class Sfx {
     this.ctx = null;
     this.given = context;
     this.master = null;
-    this.muted = !context && localStorage.getItem('kumo.muted') === '1';
+    // Früher gab es eine Stumm-Taste (M, bis 1.30). Ein alter Eintrag würde den Ton sonst dauerhaft abschalten.
+    if (!context) {
+      try { localStorage.removeItem('kumo.muted'); } catch { /* egal */ }
+    }
     this.vol = { master: readVolume('master'), sfx: readVolume('sfx'), music: readVolume('music') };
     this.voices = [];
     this.listener = null; // { x, y, z, rx, rz }: Position und Rechts-Richtung der Kamera
@@ -176,14 +179,13 @@ export class Sfx {
     } catch {
       // nicht speicherbar: gilt nur bis zum Neuladen
     }
-    if (key === 'master' && this.muted && value > 0) this.toggleMute();
     this.applyVolumes();
   }
 
   applyVolumes() {
     if (!this.master) return;
     const t = this.ctx.currentTime;
-    this.master.gain.setTargetAtTime(this.muted ? 0 : curve(this.vol.master), t, 0.03);
+    this.master.gain.setTargetAtTime(curve(this.vol.master), t, 0.03);
     this.sfxBus.gain.setTargetAtTime(curve(this.vol.sfx), t, 0.03);
     this.applyMusicGain(0.03);
   }
@@ -192,13 +194,6 @@ export class Sfx {
     if (!this.musicBus) return;
     const hidden = typeof document !== 'undefined' && document.hidden;
     this.musicBus.gain.setTargetAtTime(hidden ? 0 : curve(this.vol.music), this.ctx.currentTime, tau);
-  }
-
-  toggleMute() {
-    this.muted = !this.muted;
-    localStorage.setItem('kumo.muted', this.muted ? '1' : '0');
-    this.applyVolumes();
-    return this.muted;
   }
 
   // ---------- Menümusik ----------
