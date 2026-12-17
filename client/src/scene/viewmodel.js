@@ -38,8 +38,18 @@ const HIP = {
 };
 // Zielen: Abstand des Griffs vor dem Auge (m). Zielfernrohre näher (Augenabstand zum Okular),
 // Pistolen mit gestreckten Armen weiter weg. Panzerfaust liegt auf der Schulter: eigener Wert über rear.
-const AIM_GRIP = { pistol: 0.36, revolver: 0.36, dmr: 0.24, sniper: 0.24, lmg: 0.32, shotgun: 0.36 };
+const AIM_GRIP = { pistol: 0.36, revolver: 0.36, dmr: 0.24, sniper: 0.24, lmg: 0.26, shotgun: 0.26, autoshotgun: 0.22 };
 const AIM_GRIP_LONG = 0.3;
+// Hände nur in der Ich-Sicht etwas verschoben (Waffenraum, m): r = Schusshand, l = Stützhand. Das Auge liegt
+// beim Zielen dicht über Schaft und Handschutz; was dort höher als die Waffe ist, steht im Bild über ihr
+const VIEW_HANDS = {
+  pistol: { l: [0.025, -0.012, 0] },
+  revolver: { l: [0.025, -0.012, 0] },
+  shotgun: { r: [0, -0.024, 0.014], l: [0, -0.012, 0], rake: 0.3 },
+  autoshotgun: { r: [0, -0.012, 0.006], l: [0, -0.01, 0], rake: 0.45 },
+  lmg: { l: [0, -0.015, 0] },
+  sniper: { r: [0, -0.01, 0] },
+};
 // Je Waffe: Oberkante der Schiene (y), Lage des Visiers entlang des Laufs (z) und bei Kimme und Korn
 // die Positionen von Korn (vorn) und Kimme (hinten). Zielfernrohre: y = Mitte des Rohrs.
 const MOUNT = {
@@ -81,6 +91,7 @@ function frame(group, w, h, t, y, z, rail) {
 
 const _q = new THREE.Quaternion();
 const _m = new THREE.Matrix4();
+const _t = new THREE.Vector3();
 const UP = new THREE.Vector3(0, 1, 0);
 
 // Unterarm am Handgelenk (wrist: Gruppe im Waffenraum, Unterarm läuft dort entlang +y), Ellbogen in Richtung
@@ -116,7 +127,9 @@ function addHands(group, id, def) {
     attachForearm(def, 1, wrist, new THREE.Vector3(0.25, -0.35, 1));
     return;
   }
-  const [gy, gz, a, b, rake] = H.grip;
+  const V = VIEW_HANDS[id] || {};
+  const [gy, gz, a, b, rake0] = H.grip;
+  const rake = V.rake ?? rake0;
   const R = makeGripHand(def, wrist, 1, a, b);
   R.hand.position.y = 0;
   R.hand.rotation.x = -rake;
@@ -126,6 +139,7 @@ function addHands(group, id, def) {
   // Waffe (x, y, z) liegt im Handgelenksraum bei mount + (x, z, −y); hier umgekehrt das Handgelenk im Waffenraum
   wrist.matrix.copy(_m.makeRotationX(-Math.PI / 2).setPosition(c.x, c.y - gz, c.z + gy)).invert();
   wrist.matrix.decompose(wrist.position, wrist.quaternion, wrist.scale);
+  if (V.r) wrist.position.add(_t.fromArray(V.r));
   wrist.userData.rest = wrist.position.clone();
   wrist.userData.restQ = wrist.quaternion.clone();
   attachForearm(def, 1, wrist, new THREE.Vector3(0.15, -1, 0.45));
@@ -133,7 +147,7 @@ function addHands(group, id, def) {
   const f = H.fore;
   const left = new THREE.Group();
   group.add(left);
-  const L = makeGripHand(def, left, -1, f.a, f.b);
+  const L = makeGripHand(def, left, -1, f.a, f.b, f.axis === 'z' ? 'side' : 'wrap');
   L.hand.position.y = 0;
   L.hand.visible = true;
   const Z = f.axis === 'y' ? new THREE.Vector3(0, -1, 0) : new THREE.Vector3(0, 0, 1);
@@ -141,6 +155,7 @@ function addHands(group, id, def) {
   const Y = new THREE.Vector3().crossVectors(Z, X);
   left.quaternion.setFromRotationMatrix(_m.makeBasis(X, Y, Z));
   left.position.fromArray(f.at).sub(L.center.clone().applyQuaternion(left.quaternion));
+  if (V.l) left.position.add(_t.fromArray(V.l));
   const pistol = f.axis === 'y';
   attachForearm(def, -1, left, pistol ? new THREE.Vector3(-0.2, -1, 0.5) : new THREE.Vector3(-0.6, -1, 0.45));
 }
