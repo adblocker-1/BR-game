@@ -336,7 +336,7 @@ test('Ausscheiden durch die eigene Rakete: Grund „rocket“, kein Gegner', () 
   assert.equal(el.args[0].by, null);
 });
 
-test('Fahrzeuge: Motorrad nach einem Volltreffer zerstört, Auto nach zwei, Insassen im Auto geschützt', () => {
+test('Fahrzeuge: Motorrad nach einem Volltreffer zerstört, Jeep nach zwei, Insassen im Jeep gedämpft', () => {
   const { room, human } = rocketRoom();
   manualFx(room);
   const spot = openSpot(room.world, 18);
@@ -366,7 +366,10 @@ test('Fahrzeuge: Motorrad nach einem Volltreffer zerstört, Auto nach zwei, Insa
   fx = fireAndWait(room, human);
   assert.ok(!car.dead, 'Auto übersteht eine Rakete');
   assert.ok(car.hp < car.maxHp - 200, `Auto ${car.hp} LP`);
-  assert.equal(enemy.hp, enemy.maxHp, 'Fahrer im Auto geschützt');
+  // Die Karosserie dämpft: im Jeep kommt höchstens die Hälfte des Flächenschadens an
+  const lost = enemy.maxHp - enemy.hp;
+  // (ungedämpft wäre der Fahrer tot: der Treffer macht mehr Schaden, als er Lebenspunkte hat)
+  assert.ok(lost > 0 && enemy.alive, `Fahrer im Jeep gedämpft (${lost} LP)`);
   human.cooldown = 0;
   send(room, human, 0, 60);
   aimAt(human, car.x, car.y + 0.8, car.z);

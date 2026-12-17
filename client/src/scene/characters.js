@@ -689,6 +689,8 @@ export function forearm(def, side) {
 const BARS_POSE = [1.2, 0.15, 0.4];
 // Beine auf dem Autositz: [Hüfte vor, Knie, Hüfte seitlich]
 const SEATED_LEGS = [1.4, -0.8, 0.08];
+// im tiefen Sportwagen: Beine fast gestreckt nach vorn
+const SEATED_LEGS_LOW = [1.55, -0.2, 0.06];
 
 export class CharacterModel {
   constructor(characterId, { name = '', isBot = false, nameTag = true } = {}) {
@@ -1502,10 +1504,11 @@ export class CharacterModel {
     // Im Sattel: Beine seitlich um den Drachenrücken
     if (this.rideK && s.seated) {
       // Auf dem Autositz: Oberschenkel fast waagerecht nach vorn, Unterschenkel schräg zum Fußraum
-      hipLx = hipRx = SEATED_LEGS[0];
-      kneeL = kneeR = SEATED_LEGS[1];
-      hipLz = -SEATED_LEGS[2];
-      hipRz = SEATED_LEGS[2];
+      const P = s.seated === 'low' ? SEATED_LEGS_LOW : SEATED_LEGS;
+      hipLx = hipRx = P[0];
+      kneeL = kneeR = P[1];
+      hipLz = -P[2];
+      hipRz = P[2];
     } else if (this.rideK) {
       hipLx = hipRx = 1.25;
       kneeL = kneeR = -1.35;
@@ -1605,8 +1608,9 @@ export class CharacterModel {
     this.torso.scale.x=1+breath*0.009;
     this.torso.scale.z=1+breath*0.017;
     if (this.coatTail) {
-      this.coatTail.rotation.x = THREE.MathUtils.damp(this.coatTail.rotation.x,
-        -amp * 0.3 * Math.max(0,mf) - (grounded ? 0 : 0.35) + Math.sin(this.idleT*2.2)*0.02,6,dt);
+      // Sitzend liegen die Mantelschöße nach hinten auf dem Sitz (sonst hingen sie durch den Wagenboden)
+      this.coatTail.rotation.x = THREE.MathUtils.damp(this.coatTail.rotation.x, s.seated && this.rideK ? -1.35
+        : -amp * 0.3 * Math.max(0,mf) - (grounded ? 0 : 0.35) + Math.sin(this.idleT*2.2)*0.02,6,dt);
       this.coatTail.rotation.z = THREE.MathUtils.damp(this.coatTail.rotation.z,
         0.16*this.turn - 0.19*mr*amp + 0.035*sn*amp,8,dt);
     }

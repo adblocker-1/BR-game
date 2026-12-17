@@ -25,7 +25,7 @@ const FIRE_CHUNK = 3;
 import {
   VEHICLE_KINDS, ENTER_RANGE, EXPLOSION_RADIUS, EXPLOSION_DAMAGE, RUNOVER_MIN_SPEED,
   vehicleStats, createVehicle, stepVehicle, vehicleDistance, vehicleLocal, pushOutOfVehicles, rayVehicle,
-  exitSpot, crashDamage, runOverDamage, placeVehicles, seatPosition, leanOutSpot, LEAN_OUT_SECONDS,
+  exitSpot, crashDamage, runOverDamage, placeVehicles, seatPosition, leanOutSpot, LEAN_OUT_SECONDS, hasCabin,
 } from '../../shared/vehicles.js';
 import { STREET_LINES, streetWidth, RAIL, PARK, RIVER, riverZ } from '../../shared/city.js';
 
@@ -792,7 +792,7 @@ export class Room {
     const gun = held && BASE_WEAPONS[held.w].type !== 'melee';
     if (!gun) p.aiming = false;
     const firing = (keys & KEY.FIRE) !== 0 && gun;
-    if (v.type === 'car' && (p.aiming || firing)) p.leanUntil = this.time + LEAN_OUT_SECONDS;
+    if (hasCabin(v.type) && (p.aiming || firing)) p.leanUntil = this.time + LEAN_OUT_SECONDS;
     if (firing && p.cooldown <= 0) this.fire(p);
   }
 
@@ -924,12 +924,12 @@ export class Room {
 
   // Ist eine Figur im Auto gerade aus dem Fenster gelehnt (treffbar)?
   leaningOut(q) {
-    return !!q.vehicle && q.vehicle.type === 'car' && q.seat > 0 && q.leanUntil > this.time;
+    return !!q.vehicle && hasCabin(q.vehicle.type) && q.seat > 0 && q.leanUntil > this.time;
   }
 
   // Im Auto geschützt (Kugeln, Klinge und Explosionen treffen die Karosserie)
   shielded(q) {
-    return !!q.vehicle && q.vehicle.type === 'car' && !this.leaningOut(q);
+    return !!q.vehicle && hasCabin(q.vehicle.type) && !this.leaningOut(q);
   }
 
   // Fahrzeuge ohne Fahrer rollen aus, danach Zusammenstöße mit Fahrzeugen und Figuren
@@ -1050,13 +1050,14 @@ export class Room {
     }
   }
 
-  // Aufprall (Wand, Boden, anderes Fahrzeug): Karosserieschaden, auf dem Motorrad auch für die Figur
+  // Aufprall (Wand, Boden, anderes Fahrzeug): Karosserieschaden, bei harten Stößen auch für die Insassen
+  // (im Auto gedämpft, siehe applyDamage)
   vehicleImpact(v, impact, other = null) {
     if (v.dead) return;
     if (impact > 4) this.fx.push({ k: 'vc', v: v.id, i: r2(impact), x: r2(v.x), z: r2(v.z) });
     const dmg = crashDamage(v.type, impact);
     if (dmg > 0) this.damageVehicle(v, dmg, other, 'crash');
-    if (v.type === 'moto' && !v.dead && impact > 11) {
+    if (!v.dead && impact > 11) {
       for (const rider of [...v.seats]) {
         if (rider && rider.alive) this.applyDamage(rider, (impact - 11) * 3, other && other !== rider ? other : null, 'crash', false);
       }
@@ -1221,7 +1222,6 @@ export class Room {
     for (const q of [...this.players.values()]) {
       if (!q.alive || q.gliding || q.riding) continue;
       if (q !== attacker && q.team === r.team) continue;
-      if (q.vehicle && q.vehicle.type === 'car') continue; // die Karosserie fängt die Explosion ab (auch aus dem Fenster gelehnt)
       const h = bodyHeight(q);
       // Abstand zum nächsten Punkt der Figur (senkrechte Achse von Fuß bis Kopf)
       const cy = Math.max(q.y, Math.min(q.y + h, y));
@@ -1391,6 +1391,8 @@ export class Room {
     if (!v.alive || this.state !== 'playing') return;
     // Kein Eigenbeschuss: Das eigene Team (auch Explosionen und Anfahren) verletzt nicht
     if (attacker && attacker !== v && attacker.team === v.team) return;
+    // Insassen: die Karosserie dämpft jeden Schaden (Motorrad 100 %, Sportwagen 75 %, Jeep 50 %)
+    if (v.vehicle) rawAmount *= vehicleStats(v.vehicle.type).occupant ?? 1;
     const amount = Math.max(1, Math.round(rawAmount));
     // pierce: dieser Anteil geht am Schild vorbei direkt auf die Lebenspunkte
     const direct = Math.round(amount * pierce);

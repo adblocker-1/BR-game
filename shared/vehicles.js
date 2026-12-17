@@ -8,14 +8,16 @@ import { KEY, GRAVITY, WATER_LEVEL, PLAYER_RADIUS, ARENA_HALF } from './constant
 import { collidersNear, groundHeight, pointInsideCollider, rayBox, bodyHeight } from './world.js';
 import { fireAt } from './ruins.js';
 
-export const VEHICLE_KINDS = ['car', 'moto'];
+// Reihenfolge ist Teil des Protokolls (Index im Snapshot): neue Typen nur hinten anhängen
+export const VEHICLE_KINDS = ['car', 'moto', 'sport'];
 
 // Werte sind Startannahmen ohne Playtest
 export const VEHICLES = {
   car: {
     id: 'car', name: 'Jeep',
-    hp: 420,
-    maxSpeed: 26, // m/s (≈ 94 km/h)
+    hp: 520, // hält am meisten aus (Panzerfaust: 2 Volltreffer)
+    occupant: 0.5, // Anteil des Schadens, der bei Insassen ankommt (Karosserie schützt am besten)
+    maxSpeed: 28, // m/s (≈ 101 km/h)
     reverse: 8,
     accel: 10, // m/s² beim Anfahren (wird bis zur Höchstgeschwindigkeit flacher)
     brake: 24,
@@ -29,10 +31,11 @@ export const VEHICLES = {
   },
   moto: {
     id: 'moto', name: 'Motorrad',
-    hp: 200,
-    maxSpeed: 30, // ≈ 108 km/h
+    hp: 200, // hält am wenigsten aus (Panzerfaust: 1 Volltreffer)
+    occupant: 1, // keine Karosserie: voller Schaden
+    maxSpeed: 24, // ≈ 86 km/h (langsamstes Fahrzeug)
     reverse: 4,
-    accel: 13,
+    accel: 12,
     brake: 26,
     steer: 2.25,
     length: 2.0, width: 0.7, height: 1.15,
@@ -42,7 +45,31 @@ export const VEHICLES = {
     // Fahrer und Sozius hintereinander
     seats: [{ a: -0.08, b: 0 }, { a: -0.5, b: 0 }],
   },
+  sport: {
+    id: 'sport', name: 'Sportwagen',
+    hp: 380, // zwischen Motorrad und Jeep (Panzerfaust: 2 Volltreffer)
+    occupant: 0.75, // leichte Karosserie: schützt weniger als der Jeep
+    maxSpeed: 38, // ≈ 137 km/h (schnellstes Fahrzeug)
+    reverse: 8,
+    accel: 15,
+    brake: 30,
+    steer: 1.95,
+    length: 4.4, width: 1.95, height: 1.4,
+    ram: 4.0,
+    crash: 10,
+    mass: 2.5,
+    // Fahrer und Beifahrer (tief sitzend)
+    seats: [{ a: -0.2, b: -0.4 }, { a: -0.2, b: 0.4 }],
+  },
 };
+
+// Fahrzeuge mit Karosserie (Insassen sitzen drinnen, Mitfahrer lehnen sich zum Schießen hinaus)
+export function hasCabin(type) {
+  return type !== 'moto';
+}
+
+// Höhe der Trefferzone beim Hinauslehnen (über dem Fahrzeugboden) je Typ
+const LEAN_HIT = { car: [1.3, 2.0], sport: [0.75, 1.5] };
 
 export const VEHICLE_STEP = 0.5; // so hohe Hindernisse (Bordstein, Brückenrand) überfährt man
 export const ENTER_RANGE = 2.0; // m Abstand zur Fahrzeugkante zum Einsteigen
@@ -99,7 +126,8 @@ export function leanOutSpot(v, seat) {
   const S = T.seats[seat] || T.seats[0];
   const side = (S.b < 0 ? -1 : 1) * (T.width / 2 + 0.05);
   const p = vehicleWorld(v, S.a, side);
-  return { x: p.x, z: p.z, y0: v.y + 1.3, y1: v.y + 2.0 };
+  const [y0, y1] = LEAN_HIT[v.type] || LEAN_HIT.car;
+  return { x: p.x, z: p.z, y0: v.y + y0, y1: v.y + y1 };
 }
 
 // Steigung des Geländes in Fahrtrichtung (nur das Gelände, keine Bordsteine oder Brücken)

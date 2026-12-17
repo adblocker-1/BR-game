@@ -17,7 +17,7 @@ import { applyPaperScene, applyMapMood } from './scene/paper.js';
 import { Predictor } from './prediction.js';
 import { NetClock, pickSnapshots, moveFactor, perfNetText } from './netclock.js';
 import { characterStats } from '../../shared/characters.js';
-import { VEHICLE_KINDS, ENTER_RANGE, vehicleStats, vehicleDistance, rayVehicle, seatPosition, leanOutSpot } from '../../shared/vehicles.js';
+import { VEHICLE_KINDS, ENTER_RANGE, hasCabin, vehicleStats, vehicleDistance, rayVehicle, seatPosition, leanOutSpot } from '../../shared/vehicles.js';
 import { VehicleModel } from './scene/vehicles.js';
 import { MateMarker } from './scene/mateMarker.js';
 import { RocketView } from './scene/rockets.js';
@@ -1316,7 +1316,7 @@ export class Game {
           const at = seatPosition({ type: car.type, x: car.pos.x, z: car.pos.z, h: car.h }, seat);
           p.pos.set(at.x, car.pos.y, at.z);
           if ((this.lastKeys & KEY.FIRE) || this.input.aiming) this.leanUntil = this.time + 1;
-          lean = car.type === 'car' && this.time < (this.leanUntil || 0);
+          lean = hasCabin(car.type) && this.time < (this.leanUntil || 0);
         } else this.prediction.displayPosition(p.pos, this.inputAcc / TICK_DT);
         p.yaw = riding ? dragonYaw(this.dragonRoute) : this.input.yaw;
         p.pitch = this.input.pitch;
@@ -1495,7 +1495,7 @@ export class Game {
       const distant = p.id !== this.myId && camD2 > 55 ** 2;
       const [lodNear, lodFar] = this.quality.lod || [22, 60];
       m.setLod(camD2 > lodFar ** 2 ? 2 : camD2 > lodNear ** 2 ? 1 : 0);
-      m.update(dt, { distant, heightAt:this.world.heightAt, speed: riding ? 0 : p.speed, moveF: p.moveF, moveR: p.moveR, vy: riding ? 0 : p.vy, grounded: grounded || riding, gliding, freefall, alive: p.alive, pitch: p.pitch, sprint, crouch, slide, riding, climb, downed: downed && p.alive, twist, seated: !!car && car.type === 'car', bars: !!car && car.type === 'moto' && seat === 0 });
+      m.update(dt, { distant, heightAt:this.world.heightAt, speed: riding ? 0 : p.speed, moveF: p.moveF, moveR: p.moveR, vy: riding ? 0 : p.vy, grounded: grounded || riding, gliding, freefall, alive: p.alive, pitch: p.pitch, sprint, crouch, slide, riding, climb, downed: downed && p.alive, twist, seated: !!car && hasCabin(car.type) && (car.type === 'sport' ? 'low' : true), bars: !!car && car.type === 'moto' && seat === 0 });
       p.downed = downed && p.alive;
       if (m.nameTag) {
         const d = p.pos.distanceTo(this.camera.position);
@@ -1505,7 +1505,7 @@ export class Game {
         // Teammitglied: Markierung über dem Kopf (am Boden tiefer und rot), nicht direkt vor der Kamera
         const d = p.pos.distanceTo(this.camera.position);
         p.marker.sprite.visible = d > 3.5 && !this.ended;
-        p.marker.sprite.position.set(p.pos.x, p.pos.y + (downed ? 1.0 : car && car.type === 'car' ? 2.1 : 2.15), p.pos.z);
+        p.marker.sprite.position.set(p.pos.x, p.pos.y + (downed ? 1.0 : car && car.type === 'sport' ? 1.6 : car && car.type === 'car' ? 2.1 : 2.15), p.pos.z);
         p.marker.setState(downed ? (this.reviveOf(p.id) ? 'revive' : 'down') : 'ok');
       }
     }
@@ -1551,7 +1551,7 @@ export class Game {
     const yaw = this.input.yaw;
     const pitch = this.input.pitch;
     const piv = drive
-      ? { x: target.x, y: target.y + (drive.type === 'moto' ? 1.75 : 2.1), z: target.z }
+      ? { x: target.x, y: target.y + (drive.type === 'moto' ? 1.75 : drive.type === 'sport' ? 1.6 : 2.1), z: target.z }
       : pass ? aimPivot({ ...this.local, crouching: false, downed: false, x: target.x, y: target.y, z: target.z }, yaw)
       : aimPivot(riding ? { x: target.x, y: target.y + 0.6, z: target.z } : this.myAlive && this.local ? { ...this.local, x: target.x, y: target.y, z: target.z } : target, yaw);
     const dir = aimDirection(yaw, pitch);
@@ -1894,7 +1894,7 @@ export class Game {
     // Freie Fahrzeuge in Sichtweite als Punkte auf der Minikarte
     const markers = [];
     for (const v of this.vehicles.values()) {
-      if (v.inView && !v.dead && !v.driver) markers.push({ x: v.pos.x, z: v.pos.z, color: v.type === 'car' ? '#5fc8ff' : '#9fe4ff' });
+      if (v.inView && !v.dead && !v.driver) markers.push({ x: v.pos.x, z: v.pos.z, color: v.type === 'car' ? '#5fc8ff' : v.type === 'sport' ? '#ff9f5f' : '#9fe4ff' });
     }
     // Teammitglieder als größere Punkte in ihrer Teamfarbe (am Boden rot)
     for (const id of this.mates) {

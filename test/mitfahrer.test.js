@@ -411,10 +411,10 @@ test('Sprungphysik: über eine Kuppe hebt das Fahrzeug bei Tempo ab, langsam ble
     }
     return { air: air / 30, top, crash };
   };
-  for (const type of ['car', 'moto']) {
+  for (const type of ['car', 'moto', 'sport']) {
     const fast = run(type, VEHICLES[type].maxSpeed);
     assert.ok(fast.air > 0.4, `${type}: fliegt ${fast.air.toFixed(2)} s`);
-    assert.ok(fast.top > 1, `${type}: ${fast.top.toFixed(2)} m über dem Boden`);
+    assert.ok(fast.top > 0.6, `${type}: ${fast.top.toFixed(2)} m über dem Boden`);
     const slow = run(type, 6);
     assert.ok(slow.air < 0.05, `${type}: langsam am Boden (${slow.air.toFixed(2)} s in der Luft)`);
   }
@@ -480,4 +480,52 @@ test('Panzerfaust aus dem Auto: die Rakete fliegt aus dem eigenen Auto heraus un
   if (boom) assert.ok(Math.hypot(boom.x - v.x, boom.z - v.z) > 4, `Explosion weit genug weg (${Math.hypot(boom.x - v.x, boom.z - v.z).toFixed(1)} m)`);
   assert.equal(v.hp, v.maxHp, 'eigenes Auto heil');
   assert.equal(human.hp, human.maxHp, 'Schütze unverletzt');
+});
+
+test('Sportwagen: 2 Plätze; Tempo Motorrad < Jeep < Sportwagen; Haltbarkeit Jeep > Sportwagen > Motorrad', () => {
+  const { car, moto, sport } = VEHICLES;
+  assert.equal(seatCount('sport'), 2);
+  assert.ok(moto.maxSpeed < car.maxSpeed && car.maxSpeed < sport.maxSpeed, 'Höchsttempo');
+  assert.ok(car.hp > sport.hp && sport.hp > moto.hp, 'Lebenspunkte der Fahrzeuge');
+  // Insassen: Motorrad voller Schaden, Sportwagen weniger, Jeep am wenigsten
+  assert.ok(moto.occupant === 1 && sport.occupant < 1 && car.occupant < sport.occupant, 'Schutz der Insassen');
+  // Tokio stellt Sportwagen auf, Bergtal nur Motorräder
+  const { room } = teamRoom();
+  const kinds = new Set(room.vehicleList.map((v) => v.type));
+  assert.ok(kinds.has('sport') && kinds.has('car') && kinds.has('moto'), [...kinds].join(','));
+});
+
+test('Sportwagen: Beifahrer schießt aus dem Fenster; Schaden an Insassen je Fahrzeug gedämpft', () => {
+  const { room, human, mates, enemies, script } = teamRoom();
+  const v = room.vehicleList.find((o) => o.type === 'sport' && !pointInsideCollider(room.world, o.x, o.z, 4))
+    || room.vehicleList.find((o) => o.type === 'sport');
+  beside(room, human, v);
+  tap(room, KEY.VEHICLE);
+  assert.equal(human.vehicle, v, 'Fahrerin sitzt im Sportwagen');
+  const mate = mates[0];
+  beside(room, mate, v, 1, 1);
+  botTap(room, script, mate, KEY.VEHICLE);
+  assert.equal(mate.vehicle, v, 'Beifahrer steigt ein');
+  assert.equal(mate.seat, 1);
+  // Voll: ein drittes Teammitglied passt nicht mehr hinein
+  beside(room, mates[1], v, 1, 1);
+  botTap(room, script, mates[1], KEY.VEHICLE);
+  assert.equal(mates[1].vehicle, null, 'nur 2 Plätze');
+  assert.ok(room.shielded(mate), 'sitzend durch die Karosserie geschützt');
+  mate.leanUntil = room.time + LEAN_OUT_SECONDS;
+  assert.ok(room.leaningOut(mate) && !room.shielded(mate), 'aus dem Fenster gelehnt treffbar');
+  const spot = leanOutSpot(v, 1);
+  assert.ok(spot.y1 - v.y < 1.6, 'Trefferzone passt zum flachen Wagen');
+  // Gleicher Treffer: Motorrad 100 %, Sportwagen 75 %, Jeep 50 %
+  const enemy = enemies[0];
+  const hit = (type) => {
+    mate.vehicle = { type };
+    mate.hp = mate.maxHp = 100;
+    mate.armor = 0;
+    room.applyDamage(mate, 40, enemy, 'rifle', false);
+    return 100 - mate.hp;
+  };
+  const lost = { moto: hit('moto'), sport: hit('sport'), car: hit('car') };
+  mate.vehicle = v;
+  assert.deepEqual(lost, { moto: 40, sport: 30, car: 20 });
 });

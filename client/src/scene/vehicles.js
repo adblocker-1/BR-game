@@ -4,9 +4,10 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { mesh, canvasTexture, darken } from './toon.js';
 import { groundHeight } from '../../../shared/world.js';
-import { vehicleStats } from '../../../shared/vehicles.js';
+import { vehicleStats, hasCabin } from '../../../shared/vehicles.js';
 
 const CAR_COLORS = ['#6b7a4a', '#c8b07a', '#e94f4f', '#3a7ca5', '#f4f1ea', '#2f3a48', '#f08a24', '#4f6b5a'];
+const SPORT_COLORS = ['#e01f2b', '#f2c230', '#1f6fe0', '#f4f1ea', '#1d1f24', '#ff7a1a'];
 const MOTO_COLORS = ['#e94f4f', '#2f6fd6', '#2b2b31', '#f2c230', '#3fae6a', '#f08a24'];
 const LINE = 0.012;
 
@@ -32,8 +33,10 @@ const glass = () => shared('glass', () => new THREE.MeshPhongMaterial({
   transparent: true, opacity: GLASS_OPACITY, depthWrite: false,
 }));
 // Sitzhöhe der Figuren (Wurzel der Figur über dem Fahrzeugboden) je Typ, beim Hinauslehnen weiter außen und höher
-const SEAT_Y = { car: 0.9, moto: 0.74 };
+const SEAT_Y = { car: 0.9, moto: 0.74, sport: 0.2 };
 const MOTO_PILLION_Y = 0.8;
+// Lenkrad im Sportwagen (vor den Händen des Fahrers)
+const SPORT_WHEEL = { y: 0.72, z: -0.3 };
 // Gabel des Motorrads: Lage der Radachse (z) und Lenkkopfwinkel (oben zum Fahrer)
 const MOTO_FORK = { z: -0.86, rake: 0.32 };
 // Lenkergriffe in Fahrzeuglage (y hoch, z nach hinten, w = halbe Breite): dort liegen die Hände des Fahrers
@@ -110,12 +113,14 @@ export class VehicleModel {
     this.spin = 0;
     this.lean = 0;
     this.pitch = 0;
-    this.color = type === 'moto' ? MOTO_COLORS[id % MOTO_COLORS.length] : CAR_COLORS[(id * 3) % CAR_COLORS.length];
+    this.color = type === 'moto' ? MOTO_COLORS[id % MOTO_COLORS.length]
+      : type === 'sport' ? SPORT_COLORS[id % SPORT_COLORS.length] : CAR_COLORS[(id * 3) % CAR_COLORS.length];
     if (type === 'moto') this.buildMoto();
+    else if (type === 'sport') this.buildSport();
     else this.buildCar();
     this.shadow = new THREE.Mesh(shared('shadowGeo', () => new THREE.PlaneGeometry(1, 1)), shadowMaterial());
     this.shadow.rotation.x = -Math.PI / 2;
-    this.shadow.scale.set(type === 'moto' ? 1.1 : 2.5, type === 'moto' ? 2.4 : 5, 1);
+    this.shadow.scale.set(type === 'moto' ? 1.1 : 2.4, type === 'moto' ? 2.4 : 5, 1);
     this.shadow.position.y = 0.03;
     this.root.add(this.shadow);
   }
@@ -204,6 +209,80 @@ export class VehicleModel {
       if (z < 0) this.steerers.push(w.pivot);
     }
     this.wheelRadius = 0.42;
+  }
+
+  // Sportwagen: flacher Zweisitzer mit Keilnase, schmalen Scheinwerfern, Rennstreifen, Glaskuppel mit kurzem
+  // Dach, breiten Hinterbacken, Heckflügel und Doppelauspuff. Innen tiefe Schalensitze, Konsole, Lenkrad.
+  buildSport() {
+    const b = this.body;
+    const c = this.color;
+    const dark = '#1f2024', trim = '#2b2d32';
+    const stripe = this.color === '#f4f1ea' ? '#1d1f24' : '#f4f1ea';
+    const seats = vehicleStats('sport').seats;
+    // Unterboden, hohle Wanne (Seiten, Spritzwand, Rückwand), Haube, Nase, Heckdeck
+    add(b, box(1.7, 0.14, 4.0), dark, 0, 0.2, 0, { outline: 0 });
+    for (const sx of [-1, 1]) add(b, rbox(0.1, 0.42, 4.2, 0.05), c, sx * 0.9, 0.48, 0);
+    add(b, box(1.7, 0.42, 0.08), c, 0, 0.48, -0.95, { outline: 0 });
+    add(b, box(1.7, 0.42, 0.08), c, 0, 0.48, 0.95, { outline: 0 });
+    add(b, rbox(1.8, 0.22, 1.24, 0.08), c, 0, 0.6, -1.56);
+    add(b, rbox(1.84, 0.22, 0.5, 0.1), c, 0, 0.42, -1.98);
+    add(b, rbox(1.84, 0.3, 1.24, 0.08), c, 0, 0.6, 1.56);
+    // Kotflügel über den Rädern (hinten breiter)
+    for (const sx of [-1, 1]) {
+      add(b, rbox(0.16, 0.26, 0.9, 0.08), c, sx * 0.93, 0.6, -1.38);
+      add(b, rbox(0.2, 0.3, 1.0, 0.09), c, sx * 0.95, 0.6, 1.35);
+      add(b, box(0.02, 0.12, 0.45), dark, sx * 0.955, 0.48, 0.6, { outline: 0, cast: false }); // Lufteinlass
+      add(b, box(0.012, 0.4, 0.02), '#15161a', sx * 0.955, 0.48, -0.9, { outline: 0, cast: false }); // Türfuge
+      add(b, box(0.012, 0.4, 0.02), '#15161a', sx * 0.955, 0.48, 0.34, { outline: 0, cast: false });
+      add(b, box(0.03, 0.04, 0.14), trim, sx * 0.96, 0.62, 0.2, { outline: 0 }); // Türgriff
+      add(b, rbox(0.05, 0.1, 0.16, 0.02), c, sx * 0.98, 0.82, -0.72); // Spiegel
+    }
+    // Rennstreifen über Haube, Dach und Heck
+    for (const sx of [-1, 1]) {
+      add(b, box(0.16, 0.012, 1.2), stripe, sx * 0.14, 0.715, -1.56, { outline: 0, cast: false });
+      add(b, box(0.16, 0.012, 0.8), stripe, sx * 0.14, 1.345, 0.2, { outline: 0, cast: false });
+      add(b, box(0.16, 0.012, 1.2), stripe, sx * 0.14, 0.755, 1.56, { outline: 0, cast: false });
+    }
+    // Front: schmale Scheinwerfer, Lufteinlass, Spoilerlippe
+    for (const sx of [-1, 1]) add(b, box(0.42, 0.06, 0.05), glow('#fff3c4'), sx * 0.6, 0.55, -2.19, { ry: sx * 0.15 });
+    add(b, box(1.1, 0.12, 0.04), dark, 0, 0.36, -2.23, { outline: 0 });
+    add(b, box(1.8, 0.04, 0.22), dark, 0, 0.27, -2.14, { outline: 0 });
+    // Heck: Leuchtband, Diffusor, Doppelauspuff, Flügel
+    add(b, box(1.5, 0.06, 0.04), glow('#ff3b30'), 0, 0.68, 2.2);
+    add(b, box(1.5, 0.12, 0.06), dark, 0, 0.3, 2.17, { outline: 0 });
+    for (const sx of [-1, 1]) add(b, cyl(0.06, 0.06, 0.14, 10), '#c9ced6', sx * 0.32, 0.33, 2.2, { rx: Math.PI / 2, outline: 0 });
+    add(b, box(0.4, 0.1, 0.02), glow('#f6f1df'), 0, 0.5, 2.22);
+    for (const sx of [-1, 1]) add(b, box(0.05, 0.22, 0.12), dark, sx * 0.55, 0.85, 1.95, { outline: 0 });
+    add(b, rbox(1.72, 0.05, 0.34, 0.02), c, 0, 0.98, 1.98);
+    // Innenraum: Boden, Mittelkonsole, Schalensitze, Armaturenbrett, Lenkrad
+    add(b, box(1.66, 0.02, 1.84), '#26282d', 0, 0.21, 0, { outline: 0, cast: false });
+    add(b, box(0.22, 0.2, 1.2), '#1f2125', 0, 0.38, -0.25, { outline: 0, cast: false });
+    for (const S of seats) {
+      const z = -S.a;
+      add(b, rbox(0.5, 0.1, 0.5, 0.04), '#2c2e35', S.b, 0.27, z - 0.1, { outline: 0, cast: false });
+      add(b, rbox(0.5, 0.64, 0.12, 0.05), '#2c2e35', S.b, 0.62, z + 0.24, { outline: 0, cast: false, rx: 0.28 });
+      for (const sx of [-1, 1]) add(b, box(0.06, 0.4, 0.14), '#c33b2f', S.b + sx * 0.24, 0.58, z + 0.2, { outline: 0, cast: false, rx: 0.28 });
+    }
+    add(b, rbox(1.56, 0.16, 0.32, 0.05), '#24262b', 0, 0.74, -0.8, { outline: 0, cast: false });
+    add(b, shared('wheelRing', () => new THREE.TorusGeometry(0.17, 0.025, 6, 16)), '#1b1c20', seats[0].b, SPORT_WHEEL.y, SPORT_WHEEL.z, { outline: 0, cast: false, rx: -0.35 });
+    // Glaskuppel: schräge Frontscheibe, Seitenscheiben, flache Heckscheibe, kurzes Dach
+    add(b, box(1.6, 0.04, 1.02), glass(), 0, 0.99, -0.55, { rx: -0.62 });
+    for (const sx of [-1, 1]) add(b, box(0.06, 0.06, 1.02), trim, sx * 0.8, 0.99, -0.55, { rx: -0.62, outline: 0 });
+    add(b, rbox(1.66, 0.62, 0.86, 0.04), glass(), 0, 1.0, 0.2);
+    add(b, box(1.56, 0.04, 0.9), glass(), 0, 1.04, 0.9, { rx: 0.62 });
+    // Dachrahmen: Mittelsäule und schräge Heckpfosten in Wagenfarbe
+    for (const sx of [-1, 1]) {
+      add(b, box(0.07, 0.6, 0.08), c, sx * 0.81, 1.0, 0.4, { outline: 0 });
+      add(b, box(0.1, 0.06, 0.92), c, sx * 0.78, 1.04, 0.9, { rx: 0.62 });
+    }
+    add(b, rbox(1.62, 0.06, 0.82, 0.03), c, 0, 1.31, 0.2);
+    // Breite Räder (vorn lenkbar)
+    for (const [x, z] of [[-0.84, -1.38], [0.84, -1.38], [-0.84, 1.35], [0.84, 1.35]]) {
+      const w = wheel(this.tilt, 0.34, 0.3, x, 0.34, z);
+      this.wheels.push(w);
+      if (z < 0) this.steerers.push(w.pivot);
+    }
+    this.wheelRadius = 0.34;
   }
 
   // Motorrad: vorn die Gabel mit Lenkkopfwinkel (oben zum Fahrer geneigt), Lenker mit Griffen genau dort,
@@ -302,7 +381,7 @@ export class VehicleModel {
         // Stufen (Bordstein) nicht als Schräge zeigen
         const dF = THREE.MathUtils.clamp(front - back, -0.6 * half * 2, 0.6 * half * 2);
         tx = Math.atan2(dF, half * 2);
-        if (this.type === 'car') {
+        if (hasCabin(this.type)) {
           const w = T.width * 0.5;
           const right = groundHeight(this.world, s.x - fz * w, s.z + fx * w, ref);
           const left = groundHeight(this.world, s.x + fz * w, s.z - fx * w, ref);
@@ -335,8 +414,8 @@ export class VehicleModel {
     let x = S.b;
     let y = this.type === 'moto' && seat > 0 ? MOTO_PILLION_Y : SEAT_Y[this.type];
     this.seatRoll = 0;
-    if (lean && this.type === 'car') {
-      x = (S.b < 0 ? -1 : 1) * LEAN_OUT.side;
+    if (lean && hasCabin(this.type)) {
+      x = (S.b < 0 ? -1 : 1) * (this.type === 'sport' ? 0.5 : LEAN_OUT.side);
       this.seatRoll = (S.b < 0 ? 1 : -1) * LEAN_OUT.roll; // im Fahrzeugsystem um die Längsachse
     }
     out.set(x, y, -S.a);
