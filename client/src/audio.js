@@ -683,6 +683,95 @@ export class Sfx {
     this.layerNoise(v.out, v.t, { dur: 0.5, type: 'lowpass', f: 260, f2: 110, q: 0.9, gain: 0.12, attack: 0.12, brown: true });
   }
 
+  // ---------- Shinkansen ----------
+
+  // Warnglocke am Gleis (ein Schlag; der Aufrufer läutet im Takt)
+  railBell(spot = 1) {
+    const v = this.voice(spot, 0.5, 0.15);
+    if (!v) return;
+    this.layerTone(v.out, v.t, { f: 1480, dur: 0.42, gain: 0.16, type: 'triangle' });
+    this.layerTone(v.out, v.t, { f: 2210, dur: 0.3, gain: 0.07, type: 'sine' });
+    this.layerTone(v.out, v.t, { f: 3720, dur: 0.12, gain: 0.03, type: 'sine' });
+  }
+
+  // Signalhorn des Zuges: zwei hohe, gezogene Töne
+  trainHorn(spot = 1) {
+    const v = this.voice(spot, 1.7, 0.35);
+    if (!v) return;
+    for (const [at, f] of [[0, 660], [0.75, 554]]) {
+      this.layerTone(v.out, v.t + at, { f, dur: 0.68, gain: 0.2, type: 'sawtooth', attack: 0.03, lp: 2400 });
+      this.layerTone(v.out, v.t + at, { f: f * 1.5, dur: 0.68, gain: 0.08, type: 'square', attack: 0.03, lp: 2400 });
+    }
+  }
+
+  // Fahrgeräusch als Dauerklang: Rollen, Fahrtwind und das helle Singen der Motoren.
+  // Rückgabe { set(volume, pan, far, approach), stop() } oder null; approach −1 … 1 (Doppler-Anteil)
+  trainLoop() {
+    if (!this.ensure()) return null;
+    const ctx = this.ctx;
+    const out = ctx.createGain();
+    out.gain.value = 0;
+    const roll = ctx.createBufferSource();
+    roll.buffer = this.brown;
+    roll.loop = true;
+    const rollF = ctx.createBiquadFilter();
+    rollF.type = 'lowpass';
+    rollF.frequency.value = 380;
+    const rollG = ctx.createGain();
+    rollG.gain.value = 0.9;
+    roll.connect(rollF).connect(rollG).connect(out);
+    const wind = ctx.createBufferSource();
+    wind.buffer = this.white;
+    wind.loop = true;
+    const windF = ctx.createBiquadFilter();
+    windF.type = 'bandpass';
+    windF.frequency.value = 1300;
+    windF.Q.value = 0.6;
+    const windG = ctx.createGain();
+    windG.gain.value = 0.35;
+    wind.connect(windF).connect(windG).connect(out);
+    const whine = ctx.createOscillator();
+    whine.type = 'triangle';
+    whine.frequency.value = 1180;
+    const whineG = ctx.createGain();
+    whineG.gain.value = 0.05;
+    whine.connect(whineG).connect(out);
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 9000;
+    out.connect(lp);
+    let tail = lp;
+    let panner = null;
+    if (ctx.createStereoPanner) {
+      panner = ctx.createStereoPanner();
+      lp.connect(panner);
+      tail = panner;
+    }
+    tail.connect(this.sfxBus);
+    const nodes = [roll, wind, whine];
+    for (const n of nodes) n.start();
+    let stopped = false;
+    return {
+      set: (volume, pan = 0, far = 0, approach = 0) => {
+        if (stopped) return;
+        const t = ctx.currentTime;
+        out.gain.setTargetAtTime(Math.max(0, Math.min(1, volume)) * 0.55, t, 0.06);
+        lp.frequency.setTargetAtTime(700 + 12000 * (1 - far) ** 2, t, 0.06);
+        whine.frequency.setTargetAtTime(1180 * (1 + 0.12 * approach), t, 0.05);
+        if (panner) panner.pan.setTargetAtTime(Math.max(-1, Math.min(1, pan)), t, 0.05);
+      },
+      stop: () => {
+        if (stopped) return;
+        stopped = true;
+        const t = ctx.currentTime;
+        out.gain.cancelScheduledValues(t);
+        out.gain.setTargetAtTime(0, t, 0.08);
+        for (const n of nodes) n.stop(t + 0.5);
+        setTimeout(() => tail.disconnect(), 600);
+      },
+    };
+  }
+
   // ---------- Fahrzeuge ----------
 
   // Laufender Motor als Dauerklang (null, wenn kein Audio möglich). Rückgabe: { set(rpm, last, volume, pan), stop() }
