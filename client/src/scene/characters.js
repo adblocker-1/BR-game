@@ -685,6 +685,9 @@ export function forearm(def, side) {
   return elbow;
 }
 
+// Armhaltung am Motorradlenker: [Schulter vor, Schulter seitlich, Ellbogen]
+const BARS_POSE = [1.2, 0.15, 0.4];
+
 export class CharacterModel {
   constructor(characterId, { name = '', isBot = false, nameTag = true } = {}) {
     this.def = getCharacter(characterId);
@@ -1652,6 +1655,13 @@ export class CharacterModel {
       shR = { x: Math.PI - 0.15, z: 0.35 };
       elL = 0.1;
       elR = 0.1;
+    } else if (riding && s.bars) {
+      // Motorradlenker: Arme fast gestreckt nach vorn, Hände an den Griffen
+      const B = globalThis.__barsPose || BARS_POSE;
+      shL = { x: B[0], z: -B[1] };
+      shR = { x: B[0], z: B[1] };
+      elL = B[2];
+      elR = B[2];
     } else if (riding) {
       // Zügel halten, Hände vor dem Körper
       shL = { x: 0.85 + Math.sin(this.idleT * 1.7) * 0.04, z: 0.25 };

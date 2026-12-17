@@ -6,6 +6,7 @@
 // Ein- und Aussteigen (KEY.VEHICLE) erledigt der Server, nicht diese Physik.
 import { KEY, GRAVITY, WATER_LEVEL, PLAYER_RADIUS, ARENA_HALF } from './constants.js';
 import { collidersNear, groundHeight, pointInsideCollider, rayBox, bodyHeight } from './world.js';
+import { fireAt } from './ruins.js';
 
 export const VEHICLE_KINDS = ['car', 'moto'];
 
@@ -39,7 +40,7 @@ export const VEHICLES = {
     crash: 7,
     mass: 1,
     // Fahrer und Sozius hintereinander
-    seats: [{ a: -0.22, b: 0 }, { a: -0.62, b: 0 }],
+    seats: [{ a: -0.08, b: 0 }, { a: -0.5, b: 0 }],
   },
 };
 
@@ -96,9 +97,9 @@ export function seatPosition(v, seat) {
 export function leanOutSpot(v, seat) {
   const T = vehicleStats(v.type);
   const S = T.seats[seat] || T.seats[0];
-  const side = (S.b < 0 ? -1 : 1) * (T.width / 2 + 0.12);
+  const side = (S.b < 0 ? -1 : 1) * (T.width / 2 + 0.05);
   const p = vehicleWorld(v, S.a, side);
-  return { x: p.x, z: p.z, y0: v.y + 1.1, y1: v.y + 2.0 };
+  return { x: p.x, z: p.z, y0: v.y + 1.3, y1: v.y + 2.0 };
 }
 
 // Steigung des Geländes in Fahrtrichtung (nur das Gelände, keine Bordsteine oder Brücken)
@@ -409,6 +410,8 @@ export function placeVehicles(world, rand, counts, lines = null) {
     if (out.some((o) => Math.hypot(o.x - x, o.z - z) < 9)) return false;
     const y = world.heightAt(x, z);
     if (y < WATER_LEVEL + 0.4) return false;
+    // nicht in oder direkt neben brennenden Trümmern (verwüstetes Tokio)
+    if (fireAt(world, x, y + 0.5, z, 4)) return false;
     const e = 1.5;
     const sx = (world.heightAt(x + e, z) - world.heightAt(x - e, z)) / (2 * e);
     const sz = (world.heightAt(x, z + e) - world.heightAt(x, z - e)) / (2 * e);

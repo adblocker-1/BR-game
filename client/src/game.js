@@ -63,6 +63,12 @@ const HIP = {
   revolver: [0.15, -0.13, 0.22, 0.12],
 };
 
+const _qLean = new THREE.Quaternion();
+const _qRoll = new THREE.Quaternion();
+const _qYaw = new THREE.Quaternion();
+const _axisY = new THREE.Vector3(0, 1, 0);
+const _axisZ = new THREE.Vector3(0, 0, 1);
+
 export class Game {
   // Vorhergesagter Zustand der eigenen Figur (null vor dem ersten Snapshot)
   get local() {
@@ -1454,7 +1460,7 @@ export class Game {
       m.root.position.copy(p.pos);
       // Das Pflaster im Zentrum liegt 5 cm über dem Gelände.
       if (grounded && Math.hypot(p.pos.x,p.pos.z)<13.5) m.root.position.y+=0.05;
-      m.root.rotation.y = p.yaw;
+      m.root.rotation.set(0, p.yaw, 0);
       if (car) {
         // Sitzend auf dem eigenen Platz (Auto: hinter den getönten Scheiben). Die Lage folgt der geneigten
         // Karosserie. Mitfahrer drehen sich zum Ziel; im Auto lehnen sie sich dabei aus dem Fenster.
@@ -1470,6 +1476,13 @@ export class Game {
           yaw = car.h + d - twist;
         }
         m.root.rotation.y = yaw;
+        // Hinauslehnen: um die Längsachse des Fahrzeugs gekippt (Hüfte bleibt auf dem Sitz)
+        if (car.model.seatRoll) {
+          _qLean.setFromAxisAngle(_axisY, car.h)
+            .multiply(_qRoll.setFromAxisAngle(_axisZ, car.model.seatRoll))
+            .multiply(_qYaw.setFromAxisAngle(_axisY, yaw - car.h));
+          m.root.quaternion.copy(_qLean);
+        }
       }
       const gap = p.pos.y - groundHeight(this.world, p.pos.x, p.pos.z, p.pos.y);
       m.shadow.visible = p.alive && !riding && gap < 4 && gap > -0.15;
@@ -1482,7 +1495,7 @@ export class Game {
       const distant = p.id !== this.myId && camD2 > 55 ** 2;
       const [lodNear, lodFar] = this.quality.lod || [22, 60];
       m.setLod(camD2 > lodFar ** 2 ? 2 : camD2 > lodNear ** 2 ? 1 : 0);
-      m.update(dt, { distant, heightAt:this.world.heightAt, speed: riding ? 0 : p.speed, moveF: p.moveF, moveR: p.moveR, vy: riding ? 0 : p.vy, grounded: grounded || riding, gliding, freefall, alive: p.alive, pitch: p.pitch, sprint, crouch, slide, riding, climb, downed: downed && p.alive, twist, hideLegs: !!car && car.type === 'car' });
+      m.update(dt, { distant, heightAt:this.world.heightAt, speed: riding ? 0 : p.speed, moveF: p.moveF, moveR: p.moveR, vy: riding ? 0 : p.vy, grounded: grounded || riding, gliding, freefall, alive: p.alive, pitch: p.pitch, sprint, crouch, slide, riding, climb, downed: downed && p.alive, twist, hideLegs: !!car && car.type === 'car', bars: !!car && car.type === 'moto' && seat === 0 });
       p.downed = downed && p.alive;
       if (m.nameTag) {
         const d = p.pos.distanceTo(this.camera.position);

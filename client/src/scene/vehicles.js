@@ -34,7 +34,17 @@ const glass = () => shared('glass', () => new THREE.MeshPhongMaterial({
 // Sitzhöhe der Figuren (Wurzel der Figur über dem Fahrzeugboden) je Typ, beim Hinauslehnen weiter außen und höher
 const SEAT_Y = { car: 0.9, moto: 0.74 };
 const MOTO_PILLION_Y = 0.8;
-const LEAN_OUT = { side: 0.98, y: 1.0 };
+// Gabel des Motorrads: Lage der Radachse (z) und Lenkkopfwinkel (oben zum Fahrer)
+const MOTO_FORK = { z: -0.86, rake: 0.32 };
+// Lenkergriffe in Fahrzeuglage (y hoch, z nach hinten, w = halbe Breite): dort liegen die Hände des Fahrers
+export const MOTO_GRIP = { y: 1.24, z: -0.45, w: 0.27 };
+// Griffpunkt im (gedrehten) Gabelsystem
+function gripLocal() {
+  const wy = MOTO_GRIP.y, wz = MOTO_GRIP.z - MOTO_FORK.z;
+  const c = Math.cos(MOTO_FORK.rake), s = Math.sin(MOTO_FORK.rake);
+  return new THREE.Vector3(0, wy * c + wz * s, -wy * s + wz * c);
+}
+const LEAN_OUT = { side: 0.6, roll: 0.75 }; // Hüfte bleibt im Wagen, Oberkörper kippt aus dem Fenster
 const shadowMaterial = () => shared('shadow', () => {
   const map = canvasTexture(64, 64, (ctx) => {
     const g = ctx.createRadialGradient(32, 32, 4, 32, 32, 32);
@@ -134,11 +144,18 @@ export class VehicleModel {
     }
     // Kotflügelverbreiterungen über allen Rädern
     for (const z of [-1.38, 1.32]) for (const sx of [-1, 1]) add(b, rbox(0.24, 0.12, 1.1, 0.04), dark, sx * 0.88, 0.94, z);
-    // Innenraum
-    add(b, box(1.6, 0.02, 2.75), '#26282d', 0, 1.02, 0.5, { outline: 0, cast: false });
-    for (const S of seats) add(b, rbox(0.5, 0.52, 0.12, 0.04), '#2b2e35', S.b, 1.5, -S.a + 0.36, { outline: 0, cast: false });
-    add(b, rbox(1.56, 0.2, 0.28, 0.05), '#24262b', 0, 1.38, -0.8, { outline: 0, cast: false });
-    add(b, shared('wheelRing', () => new THREE.TorusGeometry(0.17, 0.025, 6, 16)), '#1b1c20', seats[0].b, 1.5, -0.6, { outline: 0, cast: false, rx: -0.5 });
+    // Innenraum: Boden, Sitze (Polster, Lehne, Kopfstütze) unter den Figuren, Armaturenbrett, Lenkrad vor dem Fahrer
+    add(b, box(1.6, 0.02, 2.75), '#26282d', 0, 0.74, 0.5, { outline: 0, cast: false });
+    for (const S of seats) {
+      const z = -S.a;
+      add(b, box(0.4, 0.12, 0.36), '#1d1f23', S.b, 0.8, z - 0.1, { outline: 0, cast: false });
+      add(b, rbox(0.52, 0.14, 0.52, 0.05), '#3a3d45', S.b, 0.92, z - 0.12, { outline: 0, cast: false });
+      add(b, rbox(0.52, 0.62, 0.13, 0.05), '#3a3d45', S.b, 1.27, z + 0.2, { outline: 0, cast: false, rx: 0.12 });
+      add(b, rbox(0.3, 0.16, 0.1, 0.04), '#2f3239', S.b, 1.68, z + 0.25, { outline: 0, cast: false, rx: 0.12 });
+    }
+    add(b, rbox(1.56, 0.24, 0.3, 0.05), '#24262b', 0, 1.36, -0.8, { outline: 0, cast: false });
+    add(b, cyl(0.03, 0.03, 0.3, 6), '#1b1c20', seats[0].b, 1.38, -0.66, { outline: 0, cast: false, rx: 1.0 });
+    add(b, shared('wheelRing', () => new THREE.TorusGeometry(0.17, 0.025, 6, 16)), '#1b1c20', seats[0].b, 1.45, -0.54, { outline: 0, cast: false, rx: -0.5 });
     // Steile Frontscheibe im Rahmen, dahinter die Fahrgastzelle aus getöntem Glas mit Hardtop
     add(b, box(1.6, 0.62, 0.04), glass(), 0, 1.6, -0.95, { rx: -0.1 });
     for (const sx of [-1, 1]) add(b, box(0.07, 0.66, 0.08), c, sx * 0.8, 1.6, -0.95, { rx: -0.1, outline: 0 });
@@ -165,32 +182,50 @@ export class VehicleModel {
     this.wheelRadius = 0.42;
   }
 
+  // Motorrad: vorn die Gabel mit Lenkkopfwinkel (oben zum Fahrer geneigt), Lenker mit Griffen genau dort,
+  // wo die Hände des Fahrers liegen (MOTO_GRIP). Langer Sitz für Fahrer und Sozius, Fußrasten.
   buildMoto() {
     const b = this.body;
     const c = this.color;
-    // Rahmen, Tank, Sitz, Heck
-    add(b, rbox(0.16, 0.3, 1.0, 0.05), '#3b3f46', 0, 0.55, 0.05);
-    add(b, rbox(0.38, 0.26, 0.56, 0.1), c, 0, 0.84, -0.18);
-    add(b, rbox(0.3, 0.1, 0.62, 0.05), '#26272c', 0, 0.9, 0.34);
-    add(b, rbox(0.26, 0.14, 0.4, 0.06), c, 0, 0.88, 0.72);
-    // Motorblock und Auspuff
-    add(b, rbox(0.34, 0.3, 0.42, 0.07), '#7d838c', 0, 0.42, 0.02);
-    add(b, cyl(0.055, 0.07, 0.7, 10), '#c9ced6', 0.2, 0.38, 0.45, { rx: Math.PI / 2 - 0.12 });
-    add(b, box(0.14, 0.06, 0.03), glow('#ff3b30'), 0, 0.9, 0.93);
-    // Gabel und Lenker lenken mit dem Vorderrad
+    const steel = '#3b3f46', chrome = '#c9ced6', black = '#26272c';
+    // Rahmen: Rückgrat vom Lenkkopf zum Heck, Unterzug zum Motor
+    add(b, rbox(0.16, 0.3, 1.0, 0.05), steel, 0, 0.55, 0.1);
+    add(b, box(0.1, 0.1, 0.62), steel, 0, 0.84, -0.42, { rx: 0.42, outline: 0 });
+    add(b, box(0.1, 0.1, 0.5), steel, 0, 0.6, -0.5, { rx: -0.75, outline: 0 });
+    // Tank, Sitzbank (Fahrer + Sozius), Heck
+    add(b, rbox(0.38, 0.26, 0.5, 0.1), c, 0, 0.86, -0.3);
+    add(b, rbox(0.3, 0.1, 0.78, 0.05), black, 0, 0.9, 0.3);
+    add(b, rbox(0.26, 0.14, 0.34, 0.06), c, 0, 0.9, 0.78);
+    // Motorblock, Auspuff, Rücklicht
+    add(b, rbox(0.34, 0.3, 0.42, 0.07), '#7d838c', 0, 0.42, -0.02);
+    add(b, cyl(0.055, 0.07, 0.7, 10), chrome, 0.2, 0.38, 0.45, { rx: Math.PI / 2 - 0.12 });
+    add(b, box(0.14, 0.06, 0.03), glow('#ff3b30'), 0, 0.92, 0.96);
+    // Fußrasten: Fahrer vorn, Sozius hinten
+    for (const sx of [-1, 1]) {
+      add(b, box(0.16, 0.03, 0.05), black, sx * 0.26, 0.32, -0.25, { outline: 0 });
+      add(b, box(0.16, 0.03, 0.05), black, sx * 0.26, 0.36, 0.17, { outline: 0 });
+    }
+    // Gabel (lenkt), Lenkkopf oben zum Fahrer geneigt
     const fork = new THREE.Group();
-    fork.position.set(0, 0, -0.68);
+    fork.position.set(0, 0, MOTO_FORK.z);
+    fork.rotation.x = MOTO_FORK.rake;
     b.add(fork);
-    fork.rotation.x = -0.32; // Lenkkopfwinkel
-    add(fork, box(0.05, 0.78, 0.05), '#c9ced6', -0.09, 0.66, 0, { outline: 0 });
-    add(fork, box(0.05, 0.78, 0.05), '#c9ced6', 0.09, 0.66, 0, { outline: 0 });
-    add(fork, cyl(0.025, 0.025, 0.72, 8), '#26272c', 0, 1.06, 0.02, { rz: Math.PI / 2 });
-    add(fork, rbox(0.2, 0.16, 0.12, 0.05), c, 0, 0.98, -0.05);
-    add(fork, box(0.12, 0.08, 0.02), glow('#fff3c4'), 0, 0.98, -0.115);
+    add(fork, box(0.05, 0.84, 0.05), chrome, -0.09, 0.66, 0, { outline: 0 });
+    add(fork, box(0.05, 0.84, 0.05), chrome, 0.09, 0.66, 0, { outline: 0 });
+    add(fork, rbox(0.26, 0.07, 0.12, 0.03), steel, 0, 1.06, 0, { outline: 0 }); // Gabelbrücke
+    add(fork, rbox(0.2, 0.16, 0.12, 0.05), c, 0, 0.94, -0.1); // Lampenmaske
+    add(fork, box(0.12, 0.08, 0.02), glow('#fff3c4'), 0, 0.94, -0.165);
+    // Lenker: Steigrohr von der Gabelbrücke zum Griffrohr (Griffe in Weltlage MOTO_GRIP)
+    const grip = gripLocal();
+    const rise = new THREE.Vector3(0, 1.06, 0).distanceTo(grip);
+    const riser = add(fork, box(0.05, rise, 0.05), black, 0, (1.06 + grip.y) / 2, grip.z / 2, { outline: 0 });
+    riser.rotation.x = Math.atan2(grip.z, grip.y - 1.06);
+    add(fork, cyl(0.022, 0.022, MOTO_GRIP.w * 2 - 0.1, 8), black, 0, grip.y, grip.z, { rz: Math.PI / 2, outline: 0 });
+    for (const sx of [-1, 1]) add(fork, cyl(0.032, 0.032, 0.12, 8), '#18191c', sx * (MOTO_GRIP.w - 0.02), grip.y, grip.z, { rz: Math.PI / 2, outline: 0 });
     this.steerers.push(fork);
     // Räder
     const front = wheel(fork, 0.33, 0.13, 0, 0.33, 0);
-    front.pivot.rotation.x = 0.32; // Rad bleibt senkrecht
+    front.pivot.rotation.x = -MOTO_FORK.rake; // Rad bleibt senkrecht
     const back = wheel(this.body, 0.33, 0.15, 0, 0.33, 0.68);
     this.wheels.push(front, back);
     this.wheelRadius = 0.33;
@@ -269,15 +304,16 @@ export class VehicleModel {
   }
 
   // Weltposition der Figur auf einem Sitzplatz (folgt Neigung und Federung der Karosserie).
-  // lean: im Auto zum Schießen aus dem Fenster gelehnt (weiter außen und höher)
+  // lean: im Jeep zum Schießen aus dem Fenster gelehnt (Oberkörper gekippt; Winkel danach in this.seatRoll)
   seatWorld(seat, lean, out) {
     const T = vehicleStats(this.type);
     const S = T.seats[seat] || T.seats[0];
     let x = S.b;
     let y = this.type === 'moto' && seat > 0 ? MOTO_PILLION_Y : SEAT_Y[this.type];
+    this.seatRoll = 0;
     if (lean && this.type === 'car') {
       x = (S.b < 0 ? -1 : 1) * LEAN_OUT.side;
-      y = LEAN_OUT.y;
+      this.seatRoll = (S.b < 0 ? 1 : -1) * LEAN_OUT.roll; // im Fahrzeugsystem um die Längsachse
     }
     out.set(x, y, -S.a);
     return this.body.localToWorld(out);
