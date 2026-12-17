@@ -6,6 +6,18 @@
 
 export const CHANGELOG = [
   {
+    version: '1.24.0',
+    date: '2026-12-17',
+    title: 'Echte Waffenmodelle',
+    changes: [
+      { type: 'neu', text: 'Alle zehn Waffen sind jetzt detaillierte 3D-Modelle echter Vorbilder (Pistole, Revolver, Uzi, Pump-Flinte, Saiga, AR-Gewehr, RPK, Dragunov, Repetierer, RPG) mit Metall-, Holz- und Kunststoff-Oberflächen.' },
+      { type: 'besser', text: 'Hände sitzen am echten Griff: Stützhand an Pumpe, Handschutz oder Vordergriff, beide Hände an Pistole und Revolver.' },
+      { type: 'besser', text: 'Beim Zielen liegen Kimme und Korn bzw. Rotpunkt und Zielfernrohr genau auf der Schusslinie der neuen Modelle.' },
+      { type: 'besser', text: 'Seltenheit bleibt sichtbar: Emblem, Leuchtringe am Lauf und Kristall bei legendären Waffen.' },
+      { type: 'besser', text: 'Kleine Downloads: alle Waffen zusammen etwa 3,5 MB (komprimierte Texturen und Geometrie). Quellen und Lizenzen in models/weapons/LIZENZ.txt.' },
+    ],
+  },
+  {
     version: '1.23.0',
     date: '2026-12-16',
     title: 'Konten und Gastzugang',

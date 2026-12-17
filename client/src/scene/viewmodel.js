@@ -4,7 +4,7 @@
 // Alles liegt auf der Ebene VIEW_LAYER und wird nach der Welt gezeichnet (eigene Tiefe), damit die Waffe
 // nicht in Wänden verschwindet.
 import * as THREE from 'three';
-import { createWeaponMesh, HOLD } from './weapons.js';
+import { createWeaponMesh, holdOf, sightMount } from './weapons.js';
 import { makeGripHand, makeHand } from './wardrobe.js';
 import { forearm } from './characters.js';
 import { mesh, toon } from './toon.js';
@@ -75,7 +75,7 @@ function attachForearm(def, side, wrist, toward) {
 // Hände und Unterarme an die Waffe (Waffenraum = Raum der Gruppe). Griffhand rechts wie an der Figur, Stützhand
 // links an Handschutz oder Griff. Nahkampfklinge: Faust um den Griff.
 function addHands(group, id, def) {
-  const H = HOLD[id];
+  const H = holdOf(id);
   const wrist = new THREE.Group(); // Handgelenk der Schusshand
   group.add(wrist);
   if (!H) {
@@ -121,11 +121,17 @@ export function createViewModel(id, rarity, def = null) {
   const gun = createWeaponMesh(id, rarity);
   group.add(gun);
   if (def) addHands(group, id, def);
-  const m = MOUNT[id] || { y: 0.1, mid: -0.1 };
+  const m = sightMount(id) || MOUNT[id] || { y: 0.1, mid: -0.1 };
   const sight = W.aim?.sight || 'iron';
   let line = m.y;
   if (id === 'blade') {
     line = 0;
+  } else if (sight === 'iron' && m.line !== undefined) {
+    // Echtes Modell mit eigener Kimme und eigenem Korn: nur der Leuchtpunkt auf dem Korn kommt dazu
+    line = m.line;
+    const dot = new THREE.Mesh(new THREE.SphereGeometry(0.0035, 8, 6), glowDot);
+    dot.position.set(0, line - 0.0025, m.front);
+    group.add(dot);
   } else if (sight === 'iron') {
     // Korn vorn (mit Leuchtpunkt), Kimme hinten mit Kerbe; Oberkante beider = Visierlinie
     line = m.y + 0.028;

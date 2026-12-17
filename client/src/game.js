@@ -6,6 +6,7 @@ import { WEAPON_IDS, RARITY_COLORS, weaponStats, weaponLabel, addBloom, decayBlo
 import { dragonAt, dragonYaw } from '../../shared/dragon.js';
 import { DragonModel } from './scene/dragon.js';
 import { createViewModel } from './scene/viewmodel.js';
+import { weaponModelEpoch } from './scene/weapons.js';
 import { buildWorldMesh } from './scene/worldMesh.js';
 import { initSurfaces, setSurfaceResolution } from './scene/surfaces.js';
 import { CharacterModel } from './scene/characters.js';
@@ -1681,7 +1682,7 @@ export class Game {
     }
     const me = this.players.get(this.myId);
     const def = me?.model.def || null;
-    const key = `${id}:${held[2] || 0}:${def?.id}`;
+    const key = `${id}:${held[2] || 0}:${def?.id}:${weaponModelEpoch()}`;
     if (this.viewModel?.key !== key) {
       if (this.viewModel) {
         this.camera.remove(this.viewModel.group);

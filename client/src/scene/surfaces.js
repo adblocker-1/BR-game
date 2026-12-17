@@ -64,6 +64,11 @@ export function initSurfaces(renderer) {
   loader = new WorkerFileKTX2Loader().setTranscoderPath(`${BASE}basis/`).detectSupport(renderer);
 }
 
+// Derselbe KTX2-Lader für andere Dateien mit KTX2-Texturen (Waffenmodelle)
+export function ktx2Loader() {
+  return loader;
+}
+
 export function setSurfaceResolution(px) {
   const next = [1024, 2048, 4096].includes(px) ? px : 0;
   if (next === resolution) return;
