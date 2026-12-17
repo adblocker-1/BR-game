@@ -4,7 +4,7 @@
 // Schulterperspektive. Kosten: ein Bogen mit wenigen hundert Dreiecken, zwei Hände und eine Textur, die nur
 // bei offener Karte ein paar Mal pro Sekunde neu hochgeladen wird.
 import * as THREE from 'three';
-import { VIEW_LAYER } from './viewmodel.js';
+import { VIEW_LAYER, viewCamera } from './viewmodel.js';
 import { makeHand } from './wardrobe.js';
 import { forearm } from './characters.js';
 import { mesh, toon } from './toon.js';
@@ -126,13 +126,14 @@ export class HeldMap {
       this.sheet.draw(state);
       this.texture.needsUpdate = true;
     }
-    // Gleich groß auf dem Bildschirm, egal welches Sichtfeld eingestellt ist
-    const k = Math.tan(THREE.MathUtils.degToRad(baseFov / 2)) / Math.tan(THREE.MathUtils.degToRad(fov / 2));
+    // Gleich groß auf dem Bildschirm, egal welches Sichtfeld eingestellt ist: gezeichnet wird mit der
+    // Waffenkamera (festes Sichtfeld, siehe viewmodel.js), abgestimmt war der Bogen auf 70°. Weiter weg statt kleiner.
+    const k = Math.tan(THREE.MathUtils.degToRad(70 / 2)) / Math.tan(THREE.MathUtils.degToRad(viewCamera.fov / 2));
     const e = THREE.MathUtils.smootherstep(this.t, 0, 1);
     this.bob += dt * (moving ? 7 : 1.2);
     const sway = moving ? 0.006 : 0.002;
     this.group.position.set(Math.sin(this.bob * 0.5) * sway, -0.01 - (1 - e) * 0.55 + Math.abs(Math.cos(this.bob * 0.5)) * sway * -0.8, -DIST).multiplyScalar(k);
-    this.group.scale.setScalar(k);
+    this.group.scale.setScalar(1);
     this.group.rotation.set(-0.12 - (1 - e) * 0.9, 0, 0);
   }
 

@@ -342,7 +342,9 @@ export function makeHand(def,elbow,side) {
 // z-Achse, sein Querschnitt ist a (quer zur Hand) mal b (entlang des Unterarms) halbe Breite.
 // Der Handrücken liegt außen (side·x), die Finger legen sich vorn um den Griff, der Daumen um die
 // Rückseite. Rückgabe: Mesh und Mitte des Griffs im Handraum (für die Waffenlage).
-export function makeGripHand(def,elbow,side,a,b) {
+// thumb 'side': Daumen liegt seitlich am Handschutz nach vorn statt über die Oberkante zu greifen (Stützhand
+// in der Ich-Sicht: sonst ragt die Daumenspitze über Handschutz oder Lauf ins Bild)
+export function makeGripHand(def,elbow,side,a,b,thumb='wrap') {
   const {skin,accent,pants}=def.colors;
   const leather=darken(pants,0.28);
   const p=new Panels();
@@ -367,8 +369,13 @@ export function makeGripHand(def,elbow,side,a,b) {
   }
   // Daumen: über die Rückseite des Griffs auf die Innenseite
   oval([cx+a*0.6,cy+b+0.008,-0.036],[0.014,0.011,0.013],leather);
-  oval([cx-a*0.2,cy+b+0.009,-0.038],[0.015,0.009,0.011],skin,[0,0,side*0.2]);
-  oval([cx-a-0.006,cy+b*0.45,-0.038],[0.009,0.015,0.011],skin,[0,0,-side*0.25]);
+  if(thumb==='side') {
+    oval([cx+a*0.45,cy+b*0.7+0.006,-0.046],[0.012,0.009,0.013],skin,[0,0,side*0.2]);
+    oval([cx+a*0.2,cy+b*0.65+0.004,-0.064],[0.009,0.008,0.014],skin);
+  } else {
+    oval([cx-a*0.2,cy+b+0.009,-0.038],[0.015,0.009,0.011],skin,[0,0,side*0.2]);
+    oval([cx-a-0.006,cy+b*0.45,-0.038],[0.009,0.015,0.011],skin,[0,0,-side*0.25]);
+  }
   const hand=p.finish(elbow);
   hand.position.y=-0.253;
   hand.visible=false;

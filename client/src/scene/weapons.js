@@ -66,7 +66,10 @@ const REAL = {
   dmr: { ...LONG, grip: [-0.068, 0.1, 0.025, 0.03, 0.35], fore: { at: [0, -0.0063, -0.3083], a: 0.03, b: 0.032, axis: 'z' },
     bore: 0.0028, muzzle: -0.875, flank: [0.0103, -0.0417, 0.55], mount: { y: 0.0737 } },
   sniper: { ...LONG, grip: [-0.08, 0.095, 0.026, 0.03, 0.6], fore: { at: [0, -0.0547, -0.2934], a: 0.03, b: 0.035, axis: 'z' },
-    bore: -0.0303, muzzle: -0.9256, flank: [-0.0593, -0.0676, 0.5], mount: { y: 0.0067 } },
+    bore: -0.0303, muzzle: -0.9256, flank: [-0.0593, -0.0676, 0.5], mount: { y: 0.0067 },
+    // Kammerstängel (Repetieren): Dreiecke ganz in box [x0,x1,y0,y1,z0,z1] werden ein eigenes Teil, das sich um
+    // die Verschlussachse axis [x, y] dreht (lift, rad) und zurückgleitet (pull, m); knob = Knauf
+    bolt: { box: [0.01, 1, -0.08, -0.012, -0.04, 0.012], axis: [-0.005, -0.031], knob: [0.03, -0.064, -0.015], lift: 1.45, pull: 0.075 } },
   rocket: { ...LONG, grip: [-0.075, 0.0, 0.02, 0.022, -0.05], fore: { at: [0, -0.1124, -0.1721], a: 0.02, b: 0.022, axis: 'y' },
     bore: 0.0167, muzzle: -0.8036, flank: [0.0185, -0.0318, 0.6], mount: { y: 0.0167, mid: -0.32, side: -0.17, rear: 0.2 } },
 };
@@ -391,6 +394,26 @@ const MODELS = {
   },
 };
 
+// Ablauf des Repetierens (t = 0 … 1 über BOLT_TIME): Hand zum Kammerstängel, hoch, zurück (Hülse fliegt),
+// vor, runter, Hand zurück an den Griff. Rückgabe: Hand am Stängel (0–1), Drehung (0–1), Weg (0–1), Waffe gekippt (0–1)
+export const BOLT_TIME = 0.95;
+export function boltPhase(t) {
+  const s = THREE.MathUtils.smoothstep;
+  if (t <= 0 || t >= 1) return { hand: 0, lift: 0, pull: 0, tilt: 0 };
+  const hand = s(t, 0, 0.16) * (1 - s(t, 0.78, 0.97));
+  const lift = s(t, 0.14, 0.3) * (1 - s(t, 0.62, 0.76));
+  const pull = s(t, 0.3, 0.44) * (1 - s(t, 0.48, 0.62));
+  const tilt = s(t, 0, 0.2) * (1 - s(t, 0.75, 1));
+  return { hand, lift, pull, tilt };
+}
+
+// Kammerstängel am Modell bewegen (Ich-Sicht und Figur); bolt = gun.userData.bolt
+export function poseBolt(bolt, p) {
+  if (!bolt) return;
+  bolt.pivot.rotation.z = bolt.lift * p.lift;
+  bolt.pivot.position.set(bolt.axis[0], bolt.axis[1], bolt.pull * p.pull);
+}
+
 // ---- Echte Modelle ----------------------------------------------------------------------------------------
 const BASE = import.meta.env?.BASE_URL || '/';
 const models = new Map(); // id → { scene, flankX, ringR }
@@ -471,13 +494,66 @@ export function loadWeaponModels(renderer, onProgress) {
       m.userData.shared = true;
       if (m.transparent) m.depthWrite = false;
     });
-    models.set(id, { scene, ...measure(scene, REAL[id]) });
+    const measured = measure(scene, REAL[id]);
+    if (REAL[id].bolt) splitBolt(scene, REAL[id].bolt);
+    models.set(id, { scene, ...measured });
   }).catch((err) => {
     console.warn(`Waffenmodell ${id} nicht geladen:`, err?.message || err);
   }).finally(() => onProgress?.(++done / ids.length))))).then(() => {
     epoch++;
   });
   return loading;
+}
+
+// Kammerstängel aus dem Modell lösen: alle Dreiecke, die ganz in der Kiste liegen, wandern in eigene Netze unter
+// einem Drehpunkt auf der Verschlussachse. Dazu ein Verschlusszylinder, der beim Zurückziehen hinten aus dem
+// Gehäuse kommt (geschlossen steckt er unsichtbar darin).
+function splitBolt(scene, B) {
+  const [x0, x1, y0, y1, z0, z1] = B.box;
+  const pivot = new THREE.Group();
+  pivot.name = 'kumo-bolt';
+  pivot.position.set(B.axis[0], B.axis[1], 0);
+  const meshes = [];
+  scene.updateMatrixWorld(true);
+  scene.traverse((o) => { if (o.isMesh && o.geometry.index) meshes.push(o); });
+  const v = new THREE.Vector3(), n = new THREE.Vector3();
+  const inside = (p) => p.x > x0 && p.x < x1 && p.y > y0 && p.y < y1 && p.z > z0 && p.z < z1;
+  for (const o of meshes) {
+    const geo = o.geometry, idx = geo.index, pos = geo.attributes.position, nor = geo.attributes.normal, uv = geo.attributes.uv;
+    const nm = new THREE.Matrix3().getNormalMatrix(o.matrixWorld);
+    const keep = [], P = [], N = [], U = [];
+    for (let i = 0; i < idx.count; i += 3) {
+      const tri = [idx.getX(i), idx.getX(i + 1), idx.getX(i + 2)];
+      if (!tri.every((k) => inside(v.fromBufferAttribute(pos, k).applyMatrix4(o.matrixWorld)))) {
+        keep.push(...tri);
+        continue;
+      }
+      for (const k of tri) {
+        v.fromBufferAttribute(pos, k).applyMatrix4(o.matrixWorld).sub(pivot.position);
+        P.push(v.x, v.y, v.z);
+        if (nor) {
+          n.fromBufferAttribute(nor, k).applyMatrix3(nm).normalize();
+          N.push(n.x, n.y, n.z);
+        }
+        if (uv) U.push(uv.getX(k), uv.getY(k));
+      }
+    }
+    if (!P.length) continue;
+    geo.setIndex(keep);
+    const part = new THREE.BufferGeometry();
+    part.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+    if (N.length) part.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3));
+    else part.computeVertexNormals();
+    if (U.length) part.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2));
+    part.userData.shared = true;
+    pivot.add(new THREE.Mesh(part, o.material));
+  }
+  const steel = new THREE.MeshStandardMaterial({ color: '#8c8f96', metalness: 0.85, roughness: 0.32, envMap, envMapIntensity: 0.85 });
+  steel.userData.shared = true;
+  const body = new THREE.CylinderGeometry(0.0085, 0.0085, 0.085, 14).rotateX(Math.PI / 2).translate(0, 0, -0.045);
+  body.userData.shared = true;
+  pivot.add(new THREE.Mesh(body, steel));
+  scene.add(pivot);
 }
 
 function createRealMesh(id, rarity) {
@@ -522,6 +598,8 @@ function createRealMesh(id, rarity) {
     group.add(mesh);
   });
   group.userData.muzzle = new THREE.Vector3(0, R.bore, R.muzzle);
+  const pivot = R.bolt && model.getObjectByName('kumo-bolt');
+  if (pivot) group.userData.bolt = { pivot, ...R.bolt };
   return group;
 }
 

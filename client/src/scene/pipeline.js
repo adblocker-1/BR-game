@@ -10,25 +10,38 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { SMAAPass } from 'three/examples/jsm/postprocessing/SMAAPass.js';
 import { Pass } from 'three/examples/jsm/postprocessing/Pass.js';
 import { PaperShader } from './paper.js';
-import { VIEW_LAYER } from './viewmodel.js';
+import { VIEW_LAYER, viewCamera } from './viewmodel.js';
 
 // Waffe und Hände in der Ich-Sicht (Ebene VIEW_LAYER) nach der Welt zeichnen, mit frischer Tiefe:
 // so ragt die Waffe nie in Wände oder Gegner hinein. Schatten werden dafür nicht neu berechnet.
+// Eigene Kamera am Ort der Spielkamera, mit festem Sichtfeld (siehe viewmodel.js)
 function drawViewLayer(renderer, scene, camera) {
-  const mask = camera.layers.mask;
+  if (!hasViewLayer(scene)) return;
   const autoClear = renderer.autoClear;
   const shadows = renderer.shadowMap.autoUpdate;
   const bg = scene.background;
-  camera.layers.set(VIEW_LAYER);
+  if (viewCamera.aspect !== camera.aspect) {
+    viewCamera.aspect = camera.aspect;
+    viewCamera.updateProjectionMatrix();
+  }
+  viewCamera.matrix.copy(camera.matrixWorld);
+  viewCamera.matrixWorldNeedsUpdate = true;
   renderer.autoClear = false;
   renderer.shadowMap.autoUpdate = false;
   scene.background = null;
   renderer.clearDepth();
-  renderer.render(scene, camera);
+  renderer.render(scene, viewCamera);
   scene.background = bg;
   renderer.shadowMap.autoUpdate = shadows;
   renderer.autoClear = autoClear;
-  camera.layers.mask = mask;
+}
+
+// Nur zeichnen, wenn gerade etwas in der Ich-Sicht zu sehen ist (spart einen ganzen Durchgang über die Szene)
+function hasViewLayer(scene) {
+  for (const c of scene.children) {
+    if (c.isCamera) for (const o of c.children) if (o.visible && o.layers.isEnabled(VIEW_LAYER)) return true;
+  }
+  return false;
 }
 
 class ViewLayerPass extends Pass {

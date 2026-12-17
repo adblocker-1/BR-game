@@ -162,7 +162,9 @@ test('Zielen: jede Schusswaffe hat ein eigenes Visier und wird beim Zielen präz
   for (const id of GUN_IDS) {
     const W = WEAPONS[id];
     assert.ok(W.aim, `${id} hat kein Visier`);
-    assert.ok(W.aim.zoom >= 1.1 && W.aim.zoom <= 4, `${id}: Zoom ${W.aim.zoom}`);
+    // Spürbare Vergrößerung: offene Visiere mindestens 1,3-fach, Zielfernrohre mindestens 3-fach
+    const min = W.aim.sight === 'scope' ? 3 : 1.3;
+    assert.ok(W.aim.zoom >= min && W.aim.zoom <= 8, `${id}: Zoom ${W.aim.zoom}`);
     assert.ok(W.aim.spread < 1 && W.aim.spread >= 0, `${id}: Streuung beim Zielen ${W.aim.spread}`);
     assert.ok(['iron', 'red', 'holo', 'scope', 'rocket'].includes(W.aim.sight), id);
   }
@@ -175,6 +177,9 @@ test('Zielen: jede Schusswaffe hat ein eigenes Visier und wird beim Zielen präz
   assert.equal(aimSpreadFactor(sniper, { aiming: false }), 1);
   // Vergrößerung passt zur Reichweite: weiter tragende Waffen zoomen stärker
   assert.ok(WEAPONS.sniper.aim.zoom > WEAPONS.dmr.aim.zoom && WEAPONS.dmr.aim.zoom > WEAPONS.rifle.aim.zoom && WEAPONS.rifle.aim.zoom > WEAPONS.shotgun.aim.zoom);
+  // Nur das Präzisionsgewehr ist ein Repetierer, und das Durchladen passt in die Pause zwischen zwei Schüssen
+  assert.deepEqual(GUN_IDS.filter((id) => WEAPONS[id].bolt), ['sniper']);
+  for (let r = 0; r < 4; r++) assert.ok(weaponStats('sniper', r).cooldown > 1.1, 'Repetieren (ca. 1,1 s) passt in den Schusstakt');
 });
 
 test('Server: Zielen (Tastenbit) verringert die Streuung der Schüsse', () => {

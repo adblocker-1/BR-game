@@ -6,6 +6,17 @@
 
 export const CHANGELOG = [
   {
+    version: '1.32.0',
+    date: '2026-12-17',
+    title: 'Ich-Sicht überarbeitet, echter Zoom und Repetieren',
+    changes: [
+      { type: 'fix', text: 'Waffen in der 1. Person sind immer gut zu sehen: Präzisionsgewehr, Falkenauge, MG, MP und Sturmflinte saßen bis zu 65 cm vor dem Auge und wirkten winzig, der Revolver verschwand aus der Hüfte fast ganz unter dem Bildrand. Jetzt liegt jede Waffe am Griff in der Hand, gleich weit vor dem Auge.' },
+      { type: 'fix', text: 'Die Waffe in der Ich-Sicht hat jetzt ein eigenes, festes Sichtfeld: Sie sieht bei jedem eingestellten Sichtfeld (60–100°) und jedem Zoom gleich aus und wird nicht mehr am Bildrand oder direkt vor der Kamera abgeschnitten.' },
+      { type: 'besser', text: 'Echter Zoom beim Zielen: Die Vergrößerung wird jetzt richtig berechnet (vorher teilte das Spiel nur das Sichtfeld, bei 100° Sichtfeld blieb kaum Zoom übrig) und ist spürbarer: Pistole 1,35×, Revolver 1,5×, MP 1,5×, Schrotflinte 1,3×, Sturmflinte 1,4×, Gewehr 1,8×, MG 1,7×, Panzerfaust 1,6×, Falkenauge 3,5×, Präzisionsgewehr 6×.' },
+      { type: 'neu', text: 'Das Präzisionsgewehr ist ein Repetierer: Nach jedem Schuss zieht die rechte Hand den Kammerstängel hoch, zurück und wieder vor, die leere Hülse fliegt heraus, dazu das Klacken des Verschlusses. Im Zielfernrohr nimmst du dafür kurz das Auge vom Okular. Andere Spieler sehen das Durchladen an deiner Figur.' },
+    ],
+  },
+  {
     version: '1.31.0',
     date: '2026-12-17',
     title: 'Große Karte in der Hand (M)',
