@@ -8,6 +8,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { mesh, addOutline, toon, getSoftGradientMap, canvasTexture, lighten, darken, paperBackingMaterial } from './toon.js';
 import { BOLT_TIME, boltPhase, createWeaponMesh, holdOf, poseBolt, weaponModelEpoch } from './weapons.js';
+import { reloadPose, reloadState, resetReload } from './reload.js';
 import { getCharacter } from '../../../shared/characters.js';
 import { WEAPON_IDS } from '../../../shared/weapons.js';
 import { FREEFALL_SPEED } from '../../../shared/constants.js';
@@ -894,6 +895,9 @@ export class CharacterModel {
     this.swingT = 0;
     this.recoilT = 0;
     this.boltT = 0; // Repetieren (< 0: kurz warten nach dem Schuss, 0–1: Ablauf)
+    this.reloadPlan = null; // Nachladen (reload.js reloadPlan), reloadEl = vergangene Zeit (s)
+    this.reloadEl = 0;
+    this.reloadSt = reloadState();
     this.deadT = 0;
     this.hitT = 0;
     this.idleT = Math.random() * 10;
@@ -1034,6 +1038,7 @@ export class CharacterModel {
       poseBolt(this.currentWeaponMesh()?.userData.bolt, boltPhase(0));
       this.boltT = 0;
     }
+    this.stopReload();
     if (this.currentWeapon >= 0) this.equipT = 0.24;
     this.currentWeapon = code;
     for (const m of this.weaponMeshes.values()) m.visible = false;
@@ -1115,7 +1120,9 @@ export class CharacterModel {
     const A = this.arms, h = this.hold;
     for (const o of [A[1].shoulder, A[1].elbow, this.wrist, this.weaponMount]) o.updateMatrix();
     const M = _m1.multiplyMatrices(A[1].shoulder.matrix, A[1].elbow.matrix).multiply(this.wrist.matrix).multiply(this.weaponMount.matrix);
-    const T = _v1.copy(h.fore).applyMatrix4(M);
+    const T = _v1.copy(h.fore);
+    if (this.reloadSt.active) T.add(this.reloadSt.hand); // Nachladen: Hand am Magazin statt am Handschutz
+    T.applyMatrix4(M);
     // Hand: z entlang des umfassten Teils, x zeigt von der Handfläche zur Waffe
     const Z = _v2.copy(h.axis).transformDirection(M);
     const X = _v3.copy(h.palm).transformDirection(M);
@@ -1160,6 +1167,22 @@ export class CharacterModel {
   cycleBolt() {
     this.boltT = -0.12 / BOLT_TIME;
     this.fireHoldT = Math.max(this.fireHoldT, 1.3);
+  }
+
+  // Nachladen abspielen (plan aus reload.js reloadPlan; el: schon vergangene Zeit, z. B. bei spät eintreffender Nachricht)
+  reload(plan, el = 0) {
+    if (!plan) return;
+    this.reloadPlan = plan;
+    this.reloadEl = el;
+    this.fireHoldT = Math.max(this.fireHoldT, plan.time - el + 0.3); // Waffe im Anschlag, nicht vor der Brust
+  }
+
+  stopReload() {
+    if (!this.reloadPlan) return;
+    this.reloadPlan = null;
+    this.reloadSt.active = false;
+    this.reloadSt.hand.set(0, 0, 0);
+    resetReload(this.currentWeaponMesh());
   }
 
   currentWeaponMesh() {
@@ -1777,6 +1800,18 @@ export class CharacterModel {
       if (armed) {
         shR.x -= 0.16 * B.tilt;
         shL.x -= 0.12 * B.tilt;
+      }
+    }
+    // Nachladen: Waffe etwas gesenkt und gekippt, linke Hand folgt dem Magazin (solveSupport)
+    if (this.reloadPlan) {
+      this.reloadEl += dt;
+      if (this.reloadEl >= this.reloadPlan.time) this.stopReload();
+      else {
+        const R = reloadPose(this.currentWeaponMesh(), this.reloadPlan, this.reloadEl, this.hold?.fore || _v1.set(0, 0, 0), this.reloadSt);
+        if (armed) {
+          shR.x -= 0.22 * R.tilt + 0.1 * R.pitch - 0.05 * R.kick;
+          shL.x -= 0.18 * R.tilt;
+        }
       }
     }
     if (equip > 0) {

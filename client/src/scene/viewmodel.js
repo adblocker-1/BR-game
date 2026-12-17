@@ -102,6 +102,8 @@ function attachForearm(def, side, wrist, toward) {
   wrist.updateMatrix();
   const dir = toward.clone().normalize().applyQuaternion(_q.copy(wrist.quaternion).invert());
   pivot.quaternion.setFromUnitVectors(UP, dir);
+  wrist.userData.arm = pivot;
+  wrist.userData.armQ = pivot.quaternion.clone();
   const elbow = forearm(def, side);
   elbow.position.y = 0.253;
   pivot.add(elbow);
@@ -156,6 +158,9 @@ function addHands(group, id, def) {
   left.quaternion.setFromRotationMatrix(_m.makeBasis(X, Y, Z));
   left.position.fromArray(f.at).sub(L.center.clone().applyQuaternion(left.quaternion));
   if (V.l) left.position.add(_t.fromArray(V.l));
+  left.userData.rest = left.position.clone();
+  left.userData.restQ = left.quaternion.clone();
+  group.userData.left = left;
   const pistol = f.axis === 'y';
   attachForearm(def, -1, left, pistol ? new THREE.Vector3(-0.2, -1, 0.5) : new THREE.Vector3(-0.6, -1, 0.45));
 }
@@ -216,6 +221,10 @@ export function createViewModel(id, rarity, def = null) {
     group, line, sight, side, grip, aimZ,
     hip: HIP[id] || HIP.long,
     wrist: group.userData.wrist || null,
+    left: group.userData.left || null,
+    gun,
+    fore: H ? new THREE.Vector3(...H.fore.at) : null,
+    reloadKind: gun.userData.reload?.key || null,
     bolt: gun.userData.bolt || null,
     muzzle: gun.userData.muzzle?.clone() || new THREE.Vector3(0, Math.min(line - 0.04, 0.04), box.min.z),
   };
@@ -234,8 +243,20 @@ function knobAt(bolt, p, target) {
     .add(_g.set(bolt.axis[0], bolt.axis[1], bolt.pull * p.pull));
 }
 
+// Nachladen in der Ich-Sicht: Kippen (tilt) und Mündung hoch (pitch) je Art [Drehung x, y, z, Lage x, y, z]
+const RELOAD_TILT = {
+  mag: [0.12, 0.08, -0.55, -0.06, 0.02, -0.05],
+  port: [0.05, 0.12, -0.9, -0.06, 0.02, -0.04],
+  cyl: [0.05, 0.1, 0.35, -0.07, 0.0, -0.1],
+};
+const LEFT_SHOULDER = new THREE.Vector3(-0.22, -0.42, 0.12); // Kameraraum
+const RELOAD_PITCH = {
+  cyl: [0.8, 0.2, 0.2, -0.02, 0.02, -0.02],
+  warhead: [0.25, 0.6, 0.1, 0.18, -0.1, 0.29],
+};
+
 // Lage der Waffe vor der Kamera. s: e (0 = Hüfte, 1 = Zielen), bob [x, y], sway [x, y], run (Sprint 0–1),
-// kick (Rückstoß 0–1), bolt (Repetieren 0–1). Gedreht wird um den Griff, beim Zielen liegt die Visierlinie
+// kick (Rückstoß 0–1), bolt (Repetieren 0–1), reload (Zustand aus reload.js reloadPose oder nichts). Gedreht wird um den Griff, beim Zielen liegt die Visierlinie
 // genau auf der Bildmitte.
 export function poseViewModel(vm, s) {
   const g = vm.group, e = s.e, free = 1 - e, run = s.run * free;
@@ -247,17 +268,47 @@ export function poseViewModel(vm, s) {
   const gz = THREE.MathUtils.lerp(hip.at[2], vm.aimZ + vm.grip.z, e);
   // Repetieren: Waffe nach links gekippt und etwas tiefer, damit die rechte Hand an den Stängel kommt
   const tilt = B.tilt;
+  // Nachladen: Waffe gekippt bzw. Mündung hoch, kleiner Stoß beim Einrasten
+  const R = s.reload?.active ? s.reload : null;
+  const rt = (R && RELOAD_TILT[vm.reloadKind || 'mag']) || RELOAD_TILT.mag, rp = (R && RELOAD_PITCH[vm.reloadKind]) || null;
+  const a = R ? R.tilt : 0, b = R && rp ? R.pitch : 0, rk = R ? R.kick : 0;
+  const rx = a * rt[0] + (rp ? b * rp[0] : 0) + rk * 0.04, ry = a * rt[1] + (rp ? b * rp[1] : 0), rz = a * rt[2] + (rp ? b * rp[2] : 0);
   _e.set(
-    s.kick * 0.05 + free * hip.rot[0] - run * 0.45 + tilt * 0.12,
-    free * hip.rot[1] + run * 0.55 + tilt * 0.1,
-    free * hip.rot[2] - run * 0.2 + tilt * 0.38,
+    s.kick * 0.05 + free * hip.rot[0] - run * 0.45 + tilt * 0.12 + rx,
+    free * hip.rot[1] + run * 0.55 + tilt * 0.1 + ry,
+    free * hip.rot[2] - run * 0.2 + tilt * 0.38 + rz,
   );
   g.quaternion.setFromEuler(_e);
+  // Stützhand und Unterarm drehen das Kippen nur zum Teil mit, sonst läge der Arm quer im Bild
+  if (R && vm.left) {
+    _qa.setFromEuler(_e.set(_e.x - rx, _e.y - ry, _e.z - rz));
+    _qb.copy(g.quaternion).invert().multiply(_qa).multiply(vm.left.userData.restQ);
+    vm.left.quaternion.copy(vm.left.userData.restQ).slerp(_qb, 0.75);
+  } else if (vm.left?.userData.restQ) vm.left.quaternion.copy(vm.left.userData.restQ);
   g.position.set(
-    gx + s.bob[0] - s.sway[0] * free - run * 0.04 + tilt * 0.02,
-    gy + s.bob[1] - s.sway[1] * free - run * 0.06 - tilt * 0.05,
-    gz + s.kick * 0.04 - tilt * 0.07,
+    gx + s.bob[0] - s.sway[0] * free - run * 0.04 + tilt * 0.02 + a * rt[3] + (rp ? b * rp[3] : 0),
+    gy + s.bob[1] - s.sway[1] * free - run * 0.06 - tilt * 0.05 + a * rt[4] + (rp ? b * rp[4] : 0) + rk * 0.012,
+    gz + s.kick * 0.04 - tilt * 0.07 + a * rt[5] + (rp ? b * rp[5] : 0),
   ).sub(_v.copy(vm.grip).applyQuaternion(g.quaternion));
+  // Stützhand: beim Nachladen vom Handschutz weg (Weg aus reload.js), sonst in Ruhelage. Der Unterarm zeigt
+  // dabei zur linken Schulter (unten links hinter der Kamera), damit er nicht quer durchs Bild ragt
+  const L = vm.left;
+  if (L?.userData.rest) {
+    L.position.copy(L.userData.rest).add(R ? R.hand : _v.set(0, 0, 0));
+    const arm = L.userData.arm;
+    if (arm) {
+      const w = R ? THREE.MathUtils.smoothstep(R.hand.length(), 0, 0.08) : 0;
+      arm.quaternion.copy(L.userData.armQ);
+      if (w > 0) {
+        g.updateMatrix();
+        L.updateMatrix();
+        _m.multiplyMatrices(g.matrix, L.matrix).invert();
+        _t.copy(LEFT_SHOULDER).applyMatrix4(_m).normalize(); // Schulter im Raum der Hand (Hand liegt im Ursprung)
+        _qa.setFromUnitVectors(UP, _t);
+        arm.quaternion.slerp(_qa, w);
+      }
+    }
+  }
   poseBolt(vm.bolt, B);
   // Rechte Hand: vom Griff an den Knauf und mit ihm mit
   const w = vm.wrist;
