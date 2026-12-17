@@ -24,6 +24,7 @@ import { Zone } from './Zone.js';
 import { getMap } from '../../shared/maps.js';
 import { BotBrain } from './Bot.js';
 import { FIRE, fireAt } from '../../shared/ruins.js';
+import { shinkansenSchedule, shinkansenAt, shinkansenHits } from '../../shared/shinkansen.js';
 
 const FIRE_CHUNK = 3;
 import {
@@ -58,6 +59,9 @@ const GRENADE_KEYS = [KEY.FRAG, KEY.SMOKE];
 
 const r2 = (v) => Math.round(v * 100) / 100;
 const r3 = (v) => Math.round(v * 1000) / 1000;
+// Absprungschutz: wer vom Drachen abspringt, ist bis zur Landung nicht treffbar und nimmt keinen Zonen-
+// oder Feuerschaden. Der Fallschirm im Spiel (jumpChute) schützt nicht.
+const dropShielded = (p) => p.gliding && !p.jumpChute;
 
 // Seltenheit der Bodenbeute: Standard, Selten, Episch, Legendär
 const RARITY_WEIGHTS = [[0, 52], [1, 30], [2, 14], [3, 4]];
@@ -134,6 +138,8 @@ export class Room {
     this.finale = null; // { winner, left }: Siegeszeitlupe läuft
     this.vehicles = new Map(); // Fahrzeuge der Partie (shared/vehicles.js)
     this.vehicleList = []; // dieselben als Array (für die Schiebetests der Figuren)
+    this.shinkansen = null; // Fahrplan des Zuges auf der Hochbahn (nur Tokio)
+    this.train = { phase: 0 }; // Zustand des Zuges in diesem Tick (shinkansenAt)
   }
 
   // ---------- Verwaltung ----------
@@ -344,6 +350,7 @@ export class Room {
 
     // Alle starten auf dem Drachen, der in gerader Linie über die Karte fliegt (Leertaste: abspringen)
     this.dragon = createDragonRoute(mulberry32(this.seed ^ 0x6d2b79f5), this.map.half, this.map.dragon?.offset);
+    this.shinkansen = shinkansenSchedule(this.seed, this.world);
     // Schnelle Karten: alle starten mit einer Pistole im zweiten Feld
     const startWeapon = this.map.fast?.startWeapon;
     const seat = dragonAt(this.dragon, 0);
@@ -354,6 +361,7 @@ export class Room {
       p.vx = p.vz = p.vy = 0;
       p.riding = true;
       p.gliding = true; // wie im Gleitflug: nicht treffbar, keine Beute, kein Zonenschaden
+      p.jumpChute = false;
       p.onGround = false;
       p.yaw = dragonYaw(this.dragon);
       p.lastInputAt = 0;
@@ -568,7 +576,7 @@ export class Room {
     this.zone.update(sdt);
     const dps = this.zone.dps;
     for (const p of this.players.values()) {
-      if (!p.alive || p.gliding || this.finale) continue;
+      if (!p.alive || dropShielded(p) || this.finale) continue;
       if (this.zone.isOutside(p.x, p.z)) {
         p.zoneAcc += dps * dt;
         if (p.zoneAcc >= 1) {
@@ -582,6 +590,8 @@ export class Room {
       }
     }
     if (this.world.fires?.length) this.tickFires(dt);
+    if (this.shinkansen) this.tickShinkansen();
+    if (this.state !== 'playing') return;
 
     this.autoPickups();
     if (this.finale) {
@@ -849,7 +859,7 @@ export class Room {
     if ((edge & KEY.SEAT) && this.switchSeat(p)) return;
     stepVehicle(this.world, v, keys, dt);
     this.seatAll(v);
-    if (v.crash > 0) this.vehicleImpact(v, v.crash);
+    if (v.crash > 0) this.vehicleImpact(v, v.crash, null, v.harm);
   }
 
   // Mitfahrer: kann nicht lenken, aber zielen und schießen (keine Klinge), Platz wechseln und aussteigen.
@@ -888,7 +898,10 @@ export class Room {
     p.vy = v.vy;
     p.onGround = true;
     p.gliding = false;
+    p.chute = undefined;
+    p.jumpChute = false;
     p.climbing = false;
+    p.climbSpent = false;
     p.crouching = false;
     p.crouchHeld = false;
     p.sliding = false;
@@ -1017,7 +1030,7 @@ export class Room {
         continue;
       }
       stepVehicle(this.world, v, 0, dt);
-      if (v.crash > 0) this.vehicleImpact(v, v.crash);
+      if (v.crash > 0) this.vehicleImpact(v, v.crash, null, v.harm);
       if (v.onGround && Math.abs(v.speed) < 0.05) {
         v.speed = 0;
         v.vx = v.vz = 0;
@@ -1096,7 +1109,7 @@ export class Room {
       const T = vehicleStats(v.type);
       const reach = T.length / 2 + 1.5;
       for (const q of this.players.values()) {
-        if (!q.alive || q.vehicle || q.gliding || q.riding) continue;
+        if (!q.alive || q.vehicle || dropShielded(q) || q.riding) continue;
         const dx = q.x - v.x;
         const dz = q.z - v.z;
         if (dx * dx + dz * dz > reach * reach) continue;
@@ -1127,15 +1140,16 @@ export class Room {
   }
 
   // Aufprall (Wand, Boden, anderes Fahrzeug): Karosserieschaden, bei harten Stößen auch für die Insassen
-  // (im Auto gedämpft, siehe applyDamage)
-  vehicleImpact(v, impact, other = null) {
+  // (im Auto gedämpft, siehe applyDamage). harm = Anteil mit Schaden (niedrige Hindernisse und kleine
+  // Sprünge sind nur zu hören, siehe stepVehicle)
+  vehicleImpact(v, impact, other = null, harm = impact) {
     if (v.dead) return;
     if (impact > 4) this.fx.push({ k: 'vc', v: v.id, i: r2(impact), x: r2(v.x), z: r2(v.z) });
-    const dmg = crashDamage(v.type, impact);
+    const dmg = crashDamage(v.type, harm);
     if (dmg > 0) this.damageVehicle(v, dmg, other, 'crash');
-    if (!v.dead && impact > 11) {
+    if (!v.dead && harm > 11) {
       for (const rider of [...v.seats]) {
-        if (rider && rider.alive) this.applyDamage(rider, (impact - 11) * 3, other && other !== rider ? other : null, 'crash', false);
+        if (rider && rider.alive) this.applyDamage(rider, (harm - 11) * 3, other && other !== rider ? other : null, 'crash', false);
       }
     }
   }
@@ -1159,7 +1173,7 @@ export class Room {
     this.fx.push({ k: 'vx', v: v.id, t: v.type, x: r2(v.x), y: r2(v.y), z: r2(v.z) });
     const attacker = v.lastAttacker || null;
     for (const q of [...this.players.values()]) {
-      if (!q.alive || q.gliding || q.riding) continue;
+      if (!q.alive || dropShielded(q) || q.riding) continue;
       const d = Math.hypot(q.x - v.x, q.y + 0.9 - cy, q.z - v.z);
       if (d >= EXPLOSION_RADIUS) continue;
       const dmg = EXPLOSION_DAMAGE * (1 - d / EXPLOSION_RADIUS);
@@ -1196,6 +1210,7 @@ export class Room {
     p.riding = false;
     p.gliding = true;
     p.chute = false;
+    p.jumpChute = false;
     p.jumpHeld = true; // die Absprungtaste öffnet den Schirm nicht gleich mit
     p.onGround = false;
     p.brain?.onDismount();
@@ -1262,8 +1277,8 @@ export class Room {
       const seg = rocketStep(r, dt);
       let best = rocketWorldHit(this.world, r, seg);
       for (const q of this.players.values()) {
-        // Wie Kugeln: nicht der Schütze, nicht das eigene Team, nicht Gleitende, nicht im Auto (das Auto wird getroffen)
-        if (q === r.owner || !q.alive || q.gliding || q.riding || q.team === r.team) continue;
+        // Wie Kugeln: nicht der Schütze, nicht das eigene Team, nicht beim Absprung, nicht im Auto (das Auto wird getroffen)
+        if (q === r.owner || !q.alive || dropShielded(q) || q.riding || q.team === r.team) continue;
         if (this.shielded(q)) continue;
         const c = this.hitShape(q, null);
         const t = rayCylinder(r.x, r.y, r.z, seg.dx, seg.dy, seg.dz, c.x, c.z, ROCKET.hitRadius, c.y0, c.y1);
@@ -1304,7 +1319,7 @@ export class Room {
   splash(attacker, team, x, y, z, B, cause) {
     const R = B.radius;
     for (const q of [...this.players.values()]) {
-      if (!q.alive || q.gliding || q.riding) continue;
+      if (!q.alive || dropShielded(q) || q.riding) continue;
       if (q !== attacker && q.team === team) continue;
       const h = bodyHeight(q);
       // Abstand zum nächsten Punkt der Figur (senkrechte Achse von Fuß bis Kopf)
@@ -1345,7 +1360,7 @@ export class Room {
       e.z = p.z;
       e.crouching = p.crouching;
       e.downed = p.downed;
-      e.gliding = p.gliding || !!p.riding;
+      e.gliding = dropShielded(p) || !!p.riding; // nicht treffbar
       h.push(e);
     }
   }
@@ -1401,11 +1416,11 @@ export class Room {
     let victimHeight = PLAYER_HEIGHT;
     const rewind = this.rewindTime(p);
     for (const q of this.players.values()) {
-      if (q === p || !q.alive || q.gliding) continue; // Absprungschutz: Gleitende sind nicht treffbar
+      if (q === p || !q.alive || dropShielded(q)) continue; // Absprungschutz (Schirm im Spiel schützt nicht)
       if (q.team === p.team) continue; // Kugeln fliegen durch das eigene Team (kein Eigenbeschuss)
       if (this.shielded(q)) continue; // im Auto schützt die Karosserie (sie wird getroffen), außer aus dem Fenster gelehnt
       const s = this.stateAt(q, rewind);
-      if (s.gliding) continue;
+      if (s === q ? dropShielded(q) : s.gliding) continue;
       const c = this.hitShape(q, s);
       const t = rayCylinder(piv.x, piv.y, piv.z, dx, dy, dz, c.x, c.z, HIT_RADIUS, c.y0, c.y1);
       if (t < best) {
@@ -1454,7 +1469,7 @@ export class Room {
     let bestD = Infinity;
     const rewind = this.rewindTime(p);
     for (const q of this.players.values()) {
-      if (q === p || !q.alive || q.gliding || q.team === p.team || this.shielded(q)) continue;
+      if (q === p || !q.alive || dropShielded(q) || q.team === p.team || this.shielded(q)) continue;
       const s = this.stateAt(q, rewind);
       const dx = s.x - p.x;
       const dz = s.z - p.z;
@@ -1498,7 +1513,7 @@ export class Room {
   tickFires(dt) {
     if (this.finale) return;
     for (const p of this.players.values()) {
-      if (!p.alive || p.gliding) continue;
+      if (!p.alive || dropShielded(p)) continue;
       if (!fireAt(this.world, p.x, p.y, p.z)) {
         p.fireAcc = 0;
         continue;
@@ -1509,6 +1524,18 @@ export class Room {
         this.applyDamage(p, FIRE_CHUNK, null, 'fire', false, 0.5);
         if (this.state !== 'playing') return;
       }
+    }
+  }
+
+  // Shinkansen: Wer auf dem Gleis steht, wenn der Zug kommt, scheidet sofort aus (auch im Team ohne Niederschlagen)
+  tickShinkansen() {
+    const st = shinkansenAt(this.shinkansen, this.time, this.train);
+    if (st.phase !== 2 || this.finale) return;
+    for (const p of this.players.values()) {
+      if (!p.alive || p.riding) continue;
+      if (!shinkansenHits(st, this.shinkansen, p.x, p.y, p.z)) continue;
+      this.eliminate(p, null, 'train');
+      if (this.state !== 'playing') return;
     }
   }
 
@@ -1806,7 +1833,7 @@ export class Room {
    * Zuschauer (ausgeschiedene Spieler) sehen alle.
    */
   canSee(viewer, target) {
-    if (viewer === target || !viewer.alive || !target.alive || target.gliding) return true;
+    if (viewer === target || !viewer.alive || !target.alive || dropShielded(target)) return true;
     if (viewer.team === target.team) return true; // Das eigene Team sieht man immer (Markierungen, Minikarte)
     const dx = target.x - viewer.x;
     const dz = target.z - viewer.z;
@@ -1896,7 +1923,7 @@ export class Room {
         gl: viewer.gliding ? (viewer.chute === false ? 2 : 1) : 0, // 2 = freier Fall (Schirm noch zu)
         // Für den Abgleich der Vorhersage: [Ducktaste gehalten, geduckt, rutscht, Slidezeit, Abklingzeit, klettert, Sprungtaste gehalten, Luftsprünge]
         // Index 8: niedergeschlagen (kriecht)
-        mv: [viewer.crouchHeld ? 1 : 0, viewer.crouching ? 1 : 0, viewer.sliding ? 1 : 0, r3(viewer.slideT || 0), r3(viewer.slideCd || 0), viewer.climbing ? 1 : 0, viewer.jumpHeld ? 1 : 0, viewer.airJumps || 0, viewer.downed ? 1 : 0],
+        mv: [viewer.crouchHeld ? 1 : 0, viewer.crouching ? 1 : 0, viewer.sliding ? 1 : 0, r3(viewer.slideT || 0), r3(viewer.slideCd || 0), viewer.climbing ? 1 : 0, viewer.jumpHeld ? 1 : 0, viewer.airJumps || 0, viewer.downed ? 1 : 0, viewer.climbSpent ? 1 : 0, r3(viewer.climbBase || 0)],
         // Wiederbeleben: [Fortschritt 0–1, ID der anderen Person, 1 = ich helfe / 2 = mir wird geholfen] oder 0
         rv: reviveInfo(viewer),
         rd: viewer.riding ? 1 : 0,

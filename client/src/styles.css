@@ -435,7 +435,7 @@ tr.me { color:var(--ink); background: var(--gold); font-weight: 900; }
 
 /* Die Mitte bleibt beim Gleiten für die Figur und den Landeplatz frei. */
 #glide-tip { display: none; position: absolute; top: 72%; left: 50%; transform: translateX(-50%); width: max-content; max-width: 90vw; text-align: center; }
-.gliding #glide-tip { display: block; }
+.gliding #glide-tip, .chute-ready #glide-tip { display: block; }
 .gliding #crosshair, .gliding .hud-br { display: none; }
 @media (max-width: 900px), (max-height: 600px) {
   #glide-tip { font-size: 0.8rem; top: 68%; }

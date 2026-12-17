@@ -12,7 +12,7 @@ import {
   FREEFALL_SPEED, FREEFALL_DIVE_SPEED, FREEFALL_MOVE_SPEED, CHUTE_AUTO_HEIGHT, CHUTE_BRAKE,
   EYE_HEIGHT, SHOULDER_OFFSET, CROUCH_HEIGHT, CROUCH_EYE_HEIGHT, CROUCH_SPEED, SLIDE_MIN_SPEED,
   SLIDE_BOOST_SPEED, SLIDE_FRICTION, SLIDE_SLOPE_GRAVITY, SLIDE_END_SPEED, SLIDE_MAX_TIME, SLIDE_COOLDOWN, SLIDE_STEER,
-  AIR_JUMPS, AIR_JUMP_SPEED, FALL_SAFE_HEIGHT, FALL_DAMAGE_PER_M, DOWN_SPEED, DOWN_HEIGHT, DOWN_EYE_HEIGHT,
+  AIR_JUMPS, AIR_JUMP_SPEED, CLIMB_MAX_HEIGHT, CLIMB_SLIDE_SPEED, CHUTE_MIN_HEIGHT, FALL_SAFE_HEIGHT, FALL_DAMAGE_PER_M, DOWN_SPEED, DOWN_HEIGHT, DOWN_EYE_HEIGHT,
 } from './constants.js';
 
 const CELL = 16;
@@ -539,7 +539,7 @@ function cellKey(cx, cz) {
   return cx * 4096 + cz;
 }
 
-function buildGrid(world) {
+export function buildGrid(world) {
   world.grid.clear();
   for (const c of world.colliders) {
     const ex = c.t === 'b' ? c.hx : c.r;
@@ -722,6 +722,10 @@ export function groundHeight(world, x, z, y) {
  * Absprung (s.gliding): mit s.chute === false fällt man frei (schnell, wenig seitliche Strecke, Sprint =
  * Kopf voraus). Ein neuer Druck auf die Sprungtaste oder CHUTE_AUTO_HEIGHT über dem Boden öffnet den
  * Fallschirm (s.chute = true): sanft abbremsen, dann weit und langsam gleiten. Gelandet wird immer sicher.
+ * Fallschirm im Spiel: ist der Doppelsprung verbraucht, öffnet die Sprungtaste in der Luft den Schirm, wenn
+ * man mindestens CHUTE_MIN_HEIGHT über dem Boden ist (s.gliding + s.chute, dazu s.jumpChute: kein Absprungschutz).
+ * Klettern: höchstens CLIMB_MAX_HEIGHT über dem Boden am Anfang (s.climbBase); danach ist die Kraft
+ * verbraucht (s.climbSpent), man rutscht an der Wand herunter und klettert erst nach der Landung wieder.
  */
 export function stepPlayer(world, s, keys, yaw, dt) {
   // Niedergeschlagen: nur kriechen (kein Springen, Sprinten, Klettern oder Slide)
@@ -810,13 +814,14 @@ export function stepPlayer(world, s, keys, yaw, dt) {
     // Gerade geöffnet: der Schirm bremst den freien Fall gleichmäßig ab (kein Ruck)
     s.vy = s.vy < -maxFall ? Math.min(-maxFall, s.vy + CHUTE_BRAKE * dt) : Math.max(s.vy - GRAVITY * 0.5 * dt, -maxFall);
   } else if (s.climbing) {
-    // Klettern: gleichmäßig nach oben, solange vorwärts gedrückt wird; Springen stößt sich ab
+    // Klettern: gleichmäßig nach oben, solange vorwärts gedrückt wird; Springen stößt sich ab.
+    // Ist die Kraft verbraucht (Klettergrenze), rutscht man langsam herunter.
     if (keys & KEY.JUMP) {
       s.climbing = false;
       s.vy = JUMP_SPEED * 0.7 * (st ? st.jump : 1);
       s.vx = Math.sin(yaw) * 4;
       s.vz = Math.cos(yaw) * 4;
-    } else s.vy = f > 0 ? climbSpeed : Math.max(s.vy - GRAVITY * dt, -45);
+    } else s.vy = f > 0 ? (s.climbSpent ? -CLIMB_SLIDE_SPEED : climbSpeed) : Math.max(s.vy - GRAVITY * dt, -45);
   } else {
     // Springen: aus dem Slide mit vollem Schwung, geduckt nur, wenn über einem Platz ist
     if ((keys & KEY.JUMP) && s.onGround && (!s.crouching || s.sliding || canStand(world, s))) {
@@ -833,6 +838,12 @@ export function stepPlayer(world, s, keys, yaw, dt) {
         s.vx = (mx / speed) * h;
         s.vz = (mz / speed) * h;
       }
+    } else if (jumpEdge && canOpenChute(world, s)) {
+      // Doppelsprung verbraucht: Fallschirm öffnen (bremst im nächsten Schritt sanft ab)
+      s.gliding = true;
+      s.chute = true;
+      s.jumpChute = true;
+      s.fallTop = null;
     }
     s.vy = Math.max(s.vy - GRAVITY * dt, -45);
   }
@@ -869,12 +880,35 @@ export function stepPlayer(world, s, keys, yaw, dt) {
   const wall = !s.gliding && !s.crouching && f > 0 && !(keys & KEY.JUMP) ? climbWall(world, s) : null;
   // Beginnen nur, wenn man frontal gegen die Wand läuft (nicht beim seitlichen Entlangstreifen)
   const facing = normalSq > 1e-10 && (nx * -sin + nz * -cos) / Math.sqrt(normalSq) < -0.55;
-  if (wall && (s.climbing || facing)) {
+  if (wall && (s.climbing || (facing && !s.climbSpent))) {
+    if (!s.climbing) s.climbBase = groundHeight(world, s.x, s.z, s.y);
+    // Klettergrenze: höher als CLIMB_MAX_HEIGHT über dem Anfangsboden geht es nicht (die Kante muss bis
+    // dahin erreicht sein); danach rutscht man herunter, bis man wieder steht
+    if (!s.climbSpent && wall.top - s.climbBase > CLIMB_MAX_HEIGHT && s.y - s.climbBase >= CLIMB_MAX_HEIGHT - STEP_HEIGHT) {
+      s.climbSpent = true;
+    }
+    if (s.climbSpent) {
+      const g = groundHeight(world, s.x, s.z, s.y);
+      if (s.y <= g + 0.02) {
+        // unten angekommen: wieder stehen (kein Fallschaden)
+        s.y = g;
+        s.vy = 0;
+        s.vx = 0;
+        s.vz = 0;
+        s.climbing = false;
+        s.climbSpent = false;
+        s.onGround = true;
+        s.fallTop = null;
+        s.airJumps = 0;
+        return s;
+      }
+    }
     s.climbing = true;
     s.onGround = false;
     s.airJumps = 0; // an der Wand gibt es den Doppelsprung zurück
     s.fallTop = null; // Fallhöhe zählt ab dem Loslassen
-    if (s.vy < climbSpeed) s.vy = climbSpeed;
+    if (s.climbSpent) s.vy = -CLIMB_SLIDE_SPEED;
+    else if (s.vy < climbSpeed) s.vy = climbSpeed;
     // an der Wand halten (kein Wegdriften), Vorwärtsdruck bleibt für das Übersteigen
     s.vx = -sin * f * 2;
     s.vz = -cos * f * 2;
@@ -906,11 +940,14 @@ export function stepPlayer(world, s, keys, yaw, dt) {
     s.onGround = true;
     s.gliding = false;
     s.chute = undefined;
+    s.jumpChute = false;
+    s.climbSpent = false;
   } else if (s.onGround && s.vy <= 0 && s.y - g < 0.45) {
     s.y = g;
     s.vy = 0;
     s.fallTop = null;
     s.airJumps = 0;
+    s.climbSpent = false;
   } else {
     // In der Luft: höchsten Punkt merken (Gleiten und Klettern zählen nicht als Fall)
     s.fallTop = s.gliding || s.climbing ? null : Math.max(s.fallTop ?? prevY, s.y);
@@ -920,6 +957,13 @@ export function stepPlayer(world, s, keys, yaw, dt) {
     s.crouching = false;
   }
   return s;
+}
+
+// Fallschirm im Spiel möglich: in der Luft (nicht kletternd, nicht schon am Schirm), Doppelsprung verbraucht
+// und mindestens CHUTE_MIN_HEIGHT über dem Boden
+export function canOpenChute(world, s) {
+  return !s.onGround && !s.gliding && !s.climbing && !s.downed && (s.airJumps ?? 0) >= AIR_JUMPS
+    && s.y - groundHeight(world, s.x, s.z, s.y) >= CHUTE_MIN_HEIGHT;
 }
 
 // Schaden einer Landung aus `drop` Metern Höhe. Bessere Springer (stats.jump) fangen sich etwas höher ab.

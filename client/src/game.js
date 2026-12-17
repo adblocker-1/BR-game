@@ -1,6 +1,6 @@
 // Spielansicht: Three.js-Szene, Client-Vorhersage mit Server-Abgleich, Interpolation, Kamera, Effekte.
 import * as THREE from 'three';
-import { createWorld, groundHeight, reachableLoot, aimPivot, aimDirection, raycastWorld, eyeHeight } from '../../shared/world.js';
+import { createWorld, groundHeight, reachableLoot, aimPivot, aimDirection, raycastWorld, canOpenChute, eyeHeight } from '../../shared/world.js';
 import { TICK_DT, FLAG, WATER_LEVEL, PICKUP_RANGE, KEY, MAX_PITCH, DOWN_HP, DOWN_BLEED, REVIVE_RANGE, CHUTE_AUTO_HEIGHT } from '../../shared/constants.js';
 import { WEAPON_IDS, RARITY_COLORS, weaponStats, weaponLabel, addBloom, decayBloom, spreadFactor, aimSpreadFactor } from '../../shared/weapons.js';
 import { dragonAt, dragonYaw } from '../../shared/dragon.js';
@@ -26,6 +26,8 @@ import { throwOrigin, throwVelocity, smokeBlocks, GRENADE_KINDS } from '../../sh
 import { dropAngle } from '../../shared/rocket.js';
 import { MATE_COLORS } from './ui.js';
 import { riverZ, CROSSING } from '../../shared/city.js';
+import { shinkansenSchedule, shinkansenAt, inShinkansenLane } from '../../shared/shinkansen.js';
+import { ShinkansenModel } from './scene/shinkansen.js';
 
 const sunOffset = new THREE.Vector3(-60,48,-50);
 const lightRight = new THREE.Vector3(0,1,0).cross(sunOffset).normalize();
@@ -451,6 +453,14 @@ export class Game {
       this.scene.add(this.dragon.root);
     }
     this.dragonRoared = false;
+    // Shinkansen auf der Hochbahn (Tokio): Fahrplan aus dem Seed, wie auf dem Server
+    this.shinkansen = shinkansenSchedule(data.seed, this.world);
+    this.trainState = { phase: 0 };
+    this.trainFx = { pass: null, bellT: 0, horned: 0, warned: null, loop: null };
+    if (this.shinkansen) {
+      this.trainModel = new ShinkansenModel(this.world);
+      this.scene.add(this.trainModel.root);
+    }
     this.wasSliding = false;
     this.minimap.setWorld(this.world);
     this.minimap.setDragon(this.dragonRoute);
@@ -477,6 +487,11 @@ export class Game {
     if (this.zoneMesh) this.zoneMesh.wall.removeFromParent();
     if (this.dragon) this.dragon.dispose();
     this.dragon = null;
+    this.trainModel?.dispose();
+    this.trainModel = null;
+    this.trainFx?.loop?.stop();
+    this.trainFx = null;
+    this.shinkansen = null;
     if (this.vehicles) for (const v of this.vehicles.values()) v.model.dispose();
     this.stopEngines();
     this.sfx.stopAmbience();
@@ -1174,6 +1189,7 @@ export class Game {
     this.clock.update(dt);
 
     this.updateDragon(sdt);
+    this.updateShinkansen(sdt);
     this.updateVehicles(sdt, dt);
     this.updatePlayers(sdt);
     this.updateCamera(dt);
@@ -1229,6 +1245,67 @@ export class Game {
       this.dragonRoared = true;
       d.roar();
       this.sfx.roar(this.sfx.spot(P.x, P.z, 320, 1, P.y));
+    }
+  }
+
+  // Shinkansen: Modell an die Zugspitze, Warnlampen, Glocke, Horn, Fahrgeräusch und Hinweis, wenn man auf dem Gleis steht
+  updateShinkansen(dt) {
+    const sched = this.shinkansen;
+    if (!sched || this.timeOffset === null) return;
+    const st = shinkansenAt(sched, this.serverNow(), this.trainState);
+    this.trainModel.update(st, dt);
+    const fx = this.trainFx;
+    const L = this.sfx.listener;
+    if (!st.phase) {
+      if (fx.loop) {
+        fx.loop.stop();
+        fx.loop = null;
+      }
+      fx.pass = null;
+      return;
+    }
+    const newPass = fx.pass !== st.pass;
+    if (newPass) {
+      fx.pass = st.pass;
+      fx.bellT = 0;
+      fx.horned = 0;
+      const me = this.myAlive ? this.local : null;
+      if (st.phase === 1 && me && Math.abs(me.x - sched.x) < 150) this.hud.toast('Ein Shinkansen nähert sich – Gleis der Hochbahn räumen!', 3500);
+    }
+    // Nächster Punkt des Zuges (bzw. des Gleises) zum Zuhörer
+    const lz = L ? L.z : 0;
+    const passed = st.phase === 2 && (lz - st.tail) * st.dir < -40; // Zug ist am Zuhörer vorbei
+    // Glocke an den Signalen, bis der Zug vorbei ist
+    if (!passed) {
+      fx.bellT -= dt;
+      if (fx.bellT <= 0) {
+        fx.bellT = 0.36;
+        this.sfx.railBell(this.sfx.spot(sched.x + 2.4, lz, 70, 0.55, sched.y + 3));
+      }
+    }
+    if (st.phase === 2) {
+      const lo = Math.min(st.head, st.tail), hi = Math.max(st.head, st.tail);
+      const nz = Math.max(lo, Math.min(hi, lz));
+      const s = this.sfx.spot(sched.x, nz, 520, 1, sched.y + 2);
+      if (!fx.loop) fx.loop = this.sfx.trainLoop();
+      // Doppler-Anteil: kommt der Zug auf einen zu (+) oder fährt er weg (−)
+      const approach = Math.max(-1, Math.min(1, ((lz - st.head) * st.dir) / 60));
+      fx.loop?.set(s.gain, s.pan, s.far, approach);
+      // Horn beim Einfahren und noch einmal, kurz bevor die Spitze den Zuhörer erreicht
+      if (fx.horned === 0) {
+        fx.horned = 1;
+        this.sfx.trainHorn(this.sfx.spot(sched.x, st.head, 700, 1, sched.y + 3));
+      } else if (fx.horned === 1 && (lz - st.head) * st.dir > 0 && (lz - st.head) * st.dir < 220) {
+        fx.horned = 2;
+        this.sfx.trainHorn(this.sfx.spot(sched.x, st.head, 700, 1, sched.y + 3));
+      }
+    }
+    // Hinweis für die eigene Figur auf dem Gleis
+    const me = this.myAlive ? this.local : null;
+    if (me && !passed && fx.warned !== st.pass && inShinkansenLane(sched, me.x, me.y, 0.5)) {
+      fx.warned = st.pass;
+      const when = st.phase === 1 ? `in ${Math.ceil(st.left)} s` : 'gleich';
+      this.hud.center('Shinkansen kommt!', `Runter vom Gleis – der Zug ist ${when} da`, 3500);
     }
   }
 
@@ -1399,12 +1476,13 @@ export class Game {
         p.pitch = this.input.pitch;
         gliding = this.local.gliding && !riding;
         freefall = gliding && this.local.chute === false;
-        // Fallschirm geht auf (Taste oder automatisch): Ruck, Geräusch
-        if (p.freefallSeen && !freefall && gliding) {
+        // Fallschirm geht auf (Taste oder automatisch, auch im Spiel nach einem Sprung): Ruck, Geräusch
+        if (gliding && !freefall && (p.freefallSeen || !p.glideSeen)) {
           this.sfx.chuteOpen();
           this.trauma = Math.min(1, this.trauma + 0.3);
         }
         p.freefallSeen = freefall;
+        p.glideSeen = gliding;
         grounded = this.local.onGround;
         sprint = !!this.local.sprinting;
         crouch = !!this.local.crouching;
@@ -1864,6 +1942,7 @@ export class Game {
       const auto = `öffnet bei ${CHUTE_AUTO_HEIGHT} m · <b>${h} m</b>`;
       return `${key('move')} Lenken · ${key('jump')} Fallschirm öffnen · ${key('sprint')} Sturzflug · ${auto}`;
     }
+    if (!this.riding && L && !L.gliding) return `${key('jump')} Fallschirm öffnen`;
     if (!this.riding) return `${key('move')} Gleiten · ${key('sprint')} Schneller sinken`;
     const t = this.serverNow();
     const r = this.dragonRoute;
@@ -1954,6 +2033,8 @@ export class Game {
       });
     } else hud.setVehicle(null);
     hud.setGliding(!!(this.myAlive && this.local?.gliding));
+    const L = this.local;
+    hud.setChuteReady(!!(this.myAlive && L && !drive && !this.riding && !L.passenger && L.vy < -1 && canOpenChute(this.world, L)));
     hud.setGlideTip(this.glideTip());
     hud.setPrompt(prompt);
 

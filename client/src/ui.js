@@ -22,6 +22,7 @@ const CAUSE_TEXT = {
   zone: 'die Zone', fall: 'einen Sturz', disconnect: 'Verbindungsabbruch', leave: 'Verlassen',
   car: 'Jeep', moto: 'Motorrad', crash: 'einen Unfall', explosion: 'eine Explosion', bleed: 'Ausbluten', fire: 'Feuer',
   frag: 'Sprenggranate',
+  train: 'den Shinkansen',
 };
 
 // Teamfarben (Duo/Squad): eigenes Team grün, Nummern 1–4 im Team mit eigenen Tönen
@@ -206,6 +207,11 @@ export class Hud {
 
   setGliding(active) {
     this.root.classList.toggle('gliding', active);
+  }
+
+  // In der Luft über Schirmhöhe: Hinweis, dass die Sprungtaste den Fallschirm öffnet
+  setChuteReady(active) {
+    this.root.classList.toggle('chute-ready', active);
   }
 
   // Fahrzeuganzeige am Steuer: null blendet sie aus, sonst { name, hp (0…1), kmh, hint }
