@@ -11,7 +11,6 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { addOutline } from './toon.js';
-import { ktx2Loader } from './surfaces.js';
 import { RARITY_COLORS, weaponStats } from '../../../shared/weapons.js';
 
 const box = (w,h,d) => new RoundedBoxGeometry(w,h,d,1,Math.min(w,h,d)*0.16);
@@ -60,8 +59,8 @@ const REAL = {
     bore: 0.0482, muzzle: -0.7045, flank: [0.0236, 0.0824, 0.5], mount: { line: 0.0652, front: -0.6941, rear: 0.3 } },
   autoshotgun: { ...LONG, grip: [-0.075, 0.15, 0.024, 0.03, 0.8], fore: { at: [0, -0.0366, -0.2436], a: 0.035, b: 0.035, axis: 'z' },
     bore: -0.0136, muzzle: -0.7514, flank: [-0.0241, -0.0036, 0.55], mount: { y: 0.0085, mid: -0.1476 } },
-  rifle: { ...LONG, grip: [-0.075, 0.09, 0.02, 0.026, 0.46], fore: { at: [0, 0.0522, -0.2429], a: 0.032, b: 0.03, axis: 'z' },
-    bore: 0.0642, muzzle: -0.6819, flank: [0.0618, -0.0324, 0.55], mount: { y: 0.102, mid: -0.1281 } },
+  rifle: { ...LONG, grip: [-0.075, 0.09, 0.02, 0.026, 0.46], fore: { at: [0, -0.045, -0.315], a: 0.02, b: 0.022, axis: 'y' },
+    bore: 0.0642, muzzle: -0.6819, flank: [0.0618, -0.0324, 0.55], mount: { y: 0.102, mid: -0.1281, rear: 0.15 } },
   lmg: { ...LONG, grip: [-0.08, 0.12, 0.02, 0.025, 0.35], fore: { at: [0, 0.0162, -0.2598], a: 0.035, b: 0.035, axis: 'z' },
     bore: 0.0354, muzzle: -0.7963, flank: [0.0065, -0.0098, 0.6], mount: { y: 0.0767, mid: -0.0771 } },
   dmr: { ...LONG, grip: [-0.068, 0.1, 0.025, 0.03, 0.35], fore: { at: [0, -0.0063, -0.3083], a: 0.03, b: 0.032, axis: 'z' },
@@ -393,7 +392,7 @@ const MODELS = {
 };
 
 // ---- Echte Modelle ----------------------------------------------------------------------------------------
-const BASE = import.meta.env.BASE_URL || '/';
+const BASE = import.meta.env?.BASE_URL || '/';
 const models = new Map(); // id → { scene, flankX, ringR }
 let epoch = 0;
 let loading = null;
@@ -455,11 +454,13 @@ export function loadWeaponModels(renderer, onProgress) {
   envMap = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
   pmrem.dispose();
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
-  const ktx2 = ktx2Loader();
-  if (ktx2) loader.setKTX2Loader(ktx2);
   const ids = Object.keys(REAL);
   let done = 0;
-  loading = Promise.all(ids.map((id) => loader.loadAsync(`${BASE}models/weapons/${id}.glb`).then((gltf) => {
+  // surfaces.js erst hier holen (dynamisch), damit Server-Tests weapons.js ohne Texturliste laden können
+  loading = import('./surfaces.js').then(({ ktx2Loader }) => {
+    const ktx2 = ktx2Loader();
+    if (ktx2) loader.setKTX2Loader(ktx2);
+  }).then(() => Promise.all(ids.map((id) => loader.loadAsync(`${BASE}models/weapons/${id}.glb`).then((gltf) => {
     const scene = gltf.scene;
     scene.traverse((o) => {
       if (!o.isMesh) return;
@@ -471,10 +472,9 @@ export function loadWeaponModels(renderer, onProgress) {
       if (m.transparent) m.depthWrite = false;
     });
     models.set(id, { scene, ...measure(scene, REAL[id]) });
-    if (import.meta.env.DEV) console.debug('waffe', id, JSON.stringify(models.get(id).rings), models.get(id).flankX);
   }).catch((err) => {
     console.warn(`Waffenmodell ${id} nicht geladen:`, err?.message || err);
-  }).finally(() => onProgress?.(++done / ids.length)))).then(() => {
+  }).finally(() => onProgress?.(++done / ids.length))))).then(() => {
     epoch++;
   });
   return loading;

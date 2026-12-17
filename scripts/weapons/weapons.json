@@ -1,6 +1,6 @@
 {
  "pistol": {
-  "src": "/tmp/dl/ph_service_pistol/service_pistol_1k.gltf",
+  "src": "ph_service_pistol/service_pistol_1k.gltf",
   "keep": [
    "service_pistol_pistol_a",
    "service_pistol_slide_a",
@@ -29,7 +29,7 @@
   ]
  },
  "revolver": {
-  "src": "/tmp/dl/detective-special-revolver/detectivespecial46.blend",
+  "src": "detective-special-revolver/detectivespecial46.blend",
   "rot": [
    0,
    0,
@@ -47,7 +47,7 @@
   ]
  },
  "smg": {
-  "src": "/tmp/dl/micro-uzi-untextured/uzi.blend",
+  "src": "micro-uzi-untextured/uzi.blend",
   "drop": [
    "Cylinder"
   ],
@@ -68,7 +68,7 @@
   ]
  },
  "shotgun": {
-  "src": "/tmp/dl/shotgun-1/Shotgun_2_x/Shotgun.blend",
+  "src": "shotgun-1/Shotgun_2_x/Shotgun.blend",
   "rot": [
    0,
    0,
@@ -88,7 +88,7 @@
   ]
  },
  "autoshotgun": {
-  "src": "/tmp/dl/saiga-12-shotgun-lowpoly/saiga.blend",
+  "src": "saiga-12-shotgun-lowpoly/saiga.blend",
   "drop": [
    "Plane"
   ],
@@ -112,7 +112,7 @@
   ]
  },
  "rifle": {
-  "src": "/tmp/dl/machine-gun/MachineGun_x/MachineGun/MachineGun.fbx",
+  "src": "machine-gun/MachineGun_x/MachineGun/MachineGun.fbx",
   "rot": [
    0,
    0,
@@ -132,7 +132,7 @@
   ]
  },
  "lmg": {
-  "src": "/tmp/dl/ak-trio-pack/ak47_1_x/RPK.fbx",
+  "src": "ak-trio-pack/ak47_1_x/RPK.fbx",
   "rot": [
    0,
    0,
@@ -140,10 +140,10 @@
   ],
   "length": 1.25,
   "imgmap": {
-   "RPK": "/tmp/dl/ak-trio-pack/ak47_1_x/tex/RPKtex.tga",
-   "akmatex": "/tmp/dl/ak-trio-pack/ak47_1_x/tex/akmatex.TGA",
-   "akrough": "/tmp/dl/ak-trio-pack/ak47_1_x/tex/akrough.TGA",
-   "akspec": "/tmp/dl/ak-trio-pack/ak47_1_x/tex/akspec.TGA"
+   "RPK": "ak-trio-pack/ak47_1_x/tex/RPKtex.tga",
+   "akmatex": "ak-trio-pack/ak47_1_x/tex/akmatex.TGA",
+   "akrough": "ak-trio-pack/ak47_1_x/tex/akrough.TGA",
+   "akspec": "ak-trio-pack/ak47_1_x/tex/akspec.TGA"
   },
   "shift": [
    0,
@@ -162,7 +162,7 @@
   ]
  },
  "dmr": {
-  "src": "/tmp/dl/various-small-arms-assault-rifles-sniper-pistol/smallarms_x/dragunov.blend",
+  "src": "various-small-arms-assault-rifles-sniper-pistol/smallarms_x/dragunov.blend",
   "rot": [
    0,
    0,
@@ -185,7 +185,7 @@
   ]
  },
  "sniper": {
-  "src": "/tmp/dl/ph_bolt_action_rifle_7_62/bolt_action_rifle_7_62_1k.gltf",
+  "src": "ph_bolt_action_rifle_7_62/bolt_action_rifle_7_62_1k.gltf",
   "keep": [
    "bolt_action_rifle_7_62_scope",
    "bolt_action_rifle_7_62_wrap",
@@ -207,7 +207,7 @@
   ]
  },
  "rocket": {
-  "src": "/tmp/dl/low-poly-rpg7/RPG7_x/RPG7.fbx",
+  "src": "low-poly-rpg7/RPG7_x/RPG7.fbx",
   "rot": [
    0,
    0,

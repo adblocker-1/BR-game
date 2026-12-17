@@ -1,7 +1,8 @@
 # Blender: build one normalized weapon GLB. Config JSON passed as arg.
 import bpy,sys,os,json,math,mathutils,bmesh
 cfg=json.loads(sys.argv[sys.argv.index('--')+1])
-src=cfg['src']; out=cfg['out']
+SRC=cfg.get('srcdir','.')
+src=os.path.join(SRC,cfg['src']); out=cfg['out']
 ext=os.path.splitext(src)[1].lower()
 bpy.ops.wm.read_factory_settings(use_empty=True)
 if ext=='.blend': bpy.ops.wm.open_mainfile(filepath=src)
@@ -11,7 +12,7 @@ else: bpy.ops.import_scene.gltf(filepath=src)
 sc=bpy.context.scene
 for im in bpy.data.images:
     for k,p in cfg.get('imgmap',{}).items():
-        if im.name==k: im.filepath=p; im.reload()
+        if im.name==k: im.filepath=os.path.join(SRC,p); im.reload()
 keep=cfg.get('keep'); drop=cfg.get('drop',[])
 offs=cfg.get('offset',{})
 for o in list(sc.objects):
@@ -94,7 +95,7 @@ if tgt and n>tgt:
 cls=cfg.get('classes',{})
 KIND={'metal':((0.055,0.058,0.065),0.85,0.38),'metallight':((0.33,0.33,0.35),0.9,0.3),'polymer':((0.03,0.03,0.035),0.0,0.62),
       'olive':((0.13,0.125,0.075),0.0,0.6),'wood':((1,1,1),0.0,0.55),'darkwood':((0.55,0.5,0.5),0.0,0.55),'glass':((0.1,0.12,0.14),0.2,0.1)}
-WOOD='/tmp/dl/acg/Wood049/Wood049_1K-JPG_Color.jpg'
+WOOD=os.path.join(SRC,'acg/Wood049/Wood049_1K-JPG_Color.jpg')
 done={}
 for i,slot in enumerate(ob.material_slots):
     mat=slot.material
