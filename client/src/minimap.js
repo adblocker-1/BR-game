@@ -10,16 +10,37 @@ export class Minimap {
   }
 
   setWorld(world) {
+    this.half = world.half ?? ARENA_HALF;
+    this.bg = drawMapBase(world, 512);
+  }
+
+  // Route des Drachen (Linie über die Karte), solange er fliegt
+  setDragon(route) {
+    this.dragonRoute = route;
+  }
+
+  draw(me, yaw, zone, markers = [], dragon = null) {
+    const { ctx, canvas } = this;
+    const W = canvas.width;
+    ctx.clearRect(0, 0, W, W);
+    if (this.bg) ctx.drawImage(this.bg, 0, 0, W, W);
+    drawMapLayers(ctx, W, this.half ?? ARENA_HALF, { me, yaw, zone, markers, dragon, route: this.dragonRoute });
+  }
+}
+
+// Grundkarte (Gelände, Häuser, Orte) in einem eigenen Canvas mit Kantenlänge out. Gezeichnet wird immer im
+// Raster einer 512er-Karte und bei Bedarf hochskaliert (große Karte auf M: 1024).
+export function drawMapBase(world, out = 512) {
     const size = 512;
     const bg = document.createElement('canvas');
-    bg.width = size;
-    bg.height = size;
+    bg.width = out;
+    bg.height = out;
     const ctx = bg.getContext('2d');
+    ctx.scale(out / size, out / size);
     const H = world.half ?? ARENA_HALF;
-    this.half = H;
     const s = size / (H * 2);
     const tx = (x) => (x + H) * s;
-    if (world.map?.kind === 'city') this.drawCity(ctx, world, s, tx);
+    if (world.map?.kind === 'city') drawCity(ctx, world, s, tx);
     else {
       ctx.fillStyle = '#54726a';
       ctx.fillRect(0, 0, size, size);
@@ -140,11 +161,11 @@ export class Minimap {
       ctx.fillStyle='#ffe3d2';
       ctx.fillText(h.label,x,y-14);
     }
-    this.bg = bg;
-  }
+    return bg;
+}
 
-  // Stadtplan: Gehwege, Straßen, Park und Fluss
-  drawCity(ctx, world, s, tx) {
+// Stadtplan: Gehwege, Straßen, Park und Fluss
+function drawCity(ctx, world, s, tx) {
     const H = world.half;
     ctx.fillStyle = '#9b958a';
     ctx.fillRect(0, 0, tx(H), tx(H));
@@ -181,102 +202,94 @@ export class Minimap {
     }
   }
 
-  // Route des Drachen (Linie über die Karte), solange er fliegt
-  setDragon(route) {
-    this.dragonRoute = route;
-  }
-
-  draw(me, yaw, zone, markers = [], dragon = null) {
-    const { ctx, canvas } = this;
-    const W = canvas.width;
-    const H = this.half ?? ARENA_HALF;
-    const s = W / (H * 2);
-    const tx = (x) => (x + H) * s;
-    ctx.clearRect(0, 0, W, W);
-    if (this.bg) ctx.drawImage(this.bg, 0, 0, W, W);
-    if (zone) {
-      // Außenbereich abdunkeln
-      ctx.save();
-      ctx.fillStyle = 'rgba(120,40,200,0.35)';
+// Zone, Drachenroute, Markierungen und eigener Pfeil über der Grundkarte (Kantenlänge W, Kartenhälfte H).
+// k skaliert Linien und Symbole (Minikarte 1, große Karte größer).
+export function drawMapLayers(ctx, W, H, { me, yaw, zone, markers = [], dragon = null, route = null, k = 1 }) {
+  const s = W / (H * 2);
+  const tx = (x) => (x + H) * s;
+  if (zone) {
+    // Außenbereich abdunkeln
+    ctx.save();
+    ctx.fillStyle = 'rgba(120,40,200,0.35)';
+    ctx.beginPath();
+    ctx.rect(0, 0, W, W);
+    ctx.arc(tx(zone.cx), tx(zone.cz), Math.max(0, zone.r) * s, 0, Math.PI * 2, true);
+    ctx.fill('evenodd');
+    ctx.restore();
+    ctx.strokeStyle = '#c58bff';
+    ctx.lineWidth = 2 * k;
+    ctx.beginPath();
+    ctx.arc(tx(zone.cx), tx(zone.cz), Math.max(0, zone.r) * s, 0, Math.PI * 2);
+    ctx.stroke();
+    if (zone.st !== 'final' && zone.tr > 0) {
+      ctx.setLineDash([5 * k, 4 * k]);
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1.5 * k;
       ctx.beginPath();
-      ctx.rect(0, 0, W, W);
-      ctx.arc(tx(zone.cx), tx(zone.cz), Math.max(0, zone.r) * s, 0, Math.PI * 2, true);
-      ctx.fill('evenodd');
-      ctx.restore();
-      ctx.strokeStyle = '#c58bff';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.arc(tx(zone.cx), tx(zone.cz), Math.max(0, zone.r) * s, 0, Math.PI * 2);
-      ctx.stroke();
-      if (zone.st !== 'final' && zone.tr > 0) {
-        ctx.setLineDash([5, 4]);
-        ctx.strokeStyle = '#ffffff';
-        ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        ctx.arc(tx(zone.tx), tx(zone.tz), Math.max(0.5, zone.tr) * s, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.setLineDash([]);
-      }
-    }
-    const route = this.dragonRoute;
-    if (route && dragon) {
-      // Gestrichelte Flugroute und Drachensymbol
-      const ax = route.x0 + route.dx * (route.sStart - 50), az = route.z0 + route.dz * (route.sStart - 50);
-      const bx = route.x0 + route.dx * (route.sStart + 2000), bz = route.z0 + route.dz * (route.sStart + 2000);
-      ctx.save();
-      ctx.setLineDash([7, 5]);
-      ctx.strokeStyle = 'rgba(255,255,255,0.85)';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.moveTo(tx(ax), tx(az));
-      ctx.lineTo(tx(bx), tx(bz));
+      ctx.arc(tx(zone.tx), tx(zone.tz), Math.max(0.5, zone.tr) * s, 0, Math.PI * 2);
       ctx.stroke();
       ctx.setLineDash([]);
-      ctx.translate(tx(dragon.x), tx(dragon.z));
-      ctx.rotate(Math.atan2(route.dx, -route.dz));
-      ctx.fillStyle = '#9fd0ff';
+    }
+  }
+  if (route && dragon) {
+    // Gestrichelte Flugroute und Drachensymbol
+    const ax = route.x0 + route.dx * (route.sStart - 50), az = route.z0 + route.dz * (route.sStart - 50);
+    const bx = route.x0 + route.dx * (route.sStart + 2000), bz = route.z0 + route.dz * (route.sStart + 2000);
+    ctx.save();
+    ctx.setLineDash([7 * k, 5 * k]);
+    ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+    ctx.lineWidth = 2 * k;
+    ctx.beginPath();
+    ctx.moveTo(tx(ax), tx(az));
+    ctx.lineTo(tx(bx), tx(bz));
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.translate(tx(dragon.x), tx(dragon.z));
+    ctx.rotate(Math.atan2(route.dx, -route.dz));
+    ctx.scale(k, k);
+    ctx.fillStyle = '#9fd0ff';
+    ctx.strokeStyle = '#1d1530';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(0, -9);
+    ctx.lineTo(8, 2);
+    ctx.lineTo(2, 1);
+    ctx.lineTo(0, 7);
+    ctx.lineTo(-2, 1);
+    ctx.lineTo(-8, 2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+  for (const m of markers) {
+    ctx.fillStyle = m.color;
+    ctx.beginPath();
+    ctx.arc(tx(m.x), tx(m.z), (m.r || 3) * k, 0, Math.PI * 2);
+    ctx.fill();
+    if (m.ring) {
+      // Teammitglieder mit dunklem Rand (besser sichtbar auf der Karte)
       ctx.strokeStyle = '#1d1530';
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.moveTo(0, -9);
-      ctx.lineTo(8, 2);
-      ctx.lineTo(2, 1);
-      ctx.lineTo(0, 7);
-      ctx.lineTo(-2, 1);
-      ctx.lineTo(-8, 2);
-      ctx.closePath();
-      ctx.fill();
+      ctx.lineWidth = 1.5 * k;
       ctx.stroke();
-      ctx.restore();
     }
-    for (const m of markers) {
-      ctx.fillStyle = m.color;
-      ctx.beginPath();
-      ctx.arc(tx(m.x), tx(m.z), m.r || 3, 0, Math.PI * 2);
-      ctx.fill();
-      if (m.ring) {
-        // Teammitglieder mit dunklem Rand (besser sichtbar auf der Karte)
-        ctx.strokeStyle = '#1d1530';
-        ctx.lineWidth = 1.5;
-        ctx.stroke();
-      }
-    }
-    if (me) {
-      ctx.save();
-      ctx.translate(tx(me.x), tx(me.z));
-      ctx.rotate(-yaw);
-      ctx.fillStyle = '#fff3a8';
-      ctx.strokeStyle = '#1d1530';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.moveTo(0, -8);
-      ctx.lineTo(5.5, 6);
-      ctx.lineTo(0, 3);
-      ctx.lineTo(-5.5, 6);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-      ctx.restore();
-    }
+  }
+  if (me) {
+    ctx.save();
+    ctx.translate(tx(me.x), tx(me.z));
+    ctx.rotate(-yaw);
+    ctx.scale(k, k);
+    ctx.fillStyle = '#fff3a8';
+    ctx.strokeStyle = '#1d1530';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(0, -8);
+    ctx.lineTo(5.5, 6);
+    ctx.lineTo(0, 3);
+    ctx.lineTo(-5.5, 6);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
   }
 }

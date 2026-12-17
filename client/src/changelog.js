@@ -6,6 +6,16 @@
 
 export const CHANGELOG = [
   {
+    version: '1.31.0',
+    date: '2026-12-17',
+    title: 'Große Karte in der Hand (M)',
+    changes: [
+      { type: 'neu', text: 'Mit M klappst du eine große Papierkarte auf, die deine Figur mit beiden Händen vor sich hält, in der Ich- und in der Schulterperspektive. Noch einmal M, ein Klick oder Zielen klappt sie wieder zu. Laufen geht dabei weiter, schießen nicht.' },
+      { type: 'neu', text: 'Auf der Karte: Gelände und Orte mit Planquadraten A–H und 1–8, aktuelle und nächste Zone mit Restzeit, gestrichelter Laufweg in die nächste Zone, dein Pfeil mit Blickrichtung, dein Team mit Namen und Zustand, gesehene Fahrzeuge, Drachenroute, Maßstab, Kompass und Legende.' },
+      { type: 'besser', text: 'Die Stumm-Taste ist weg (M gehört jetzt der Karte). Die Lautstärke stellst du wie bisher in den Einstellungen ein. Wer den Ton früher mit M abgeschaltet hatte, hört ihn wieder.' },
+    ],
+  },
+  {
     version: '1.26.0',
     date: '2026-12-17',
     title: 'Impressum und Datenschutz',

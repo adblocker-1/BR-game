@@ -22,7 +22,7 @@ export const ACTIONS = [
   { id: 'slot3', label: 'Waffe 3', keys: ['Digit3', ''] },
   { id: 'slot4', label: 'Waffe 4 (nur Yuna)', keys: ['Digit4', ''] },
   { id: 'scores', label: 'Teilnehmerübersicht', keys: ['Tab', ''] },
-  { id: 'mute', label: 'Ton an/aus', keys: ['KeyM', ''] },
+  { id: 'map', label: 'Große Karte', keys: ['KeyM', ''] },
 ];
 
 // Tasten, die der Browser selbst braucht und die nicht belegt werden können

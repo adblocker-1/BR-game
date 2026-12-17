@@ -569,3 +569,6 @@ body.paper #menu dialog .keybinds #keybind-reset { color: var(--ink); background
 #vehicle-panel .bar.vhp.low div { background: linear-gradient(90deg, #ff3d6a, #ff9a7a); animation: pulse 0.6s infinite; }
 #vehicle-speed { min-width: 4.6em; text-align: right; font-variant-numeric: tabular-nums; }
 #hud.driving #crosshair, #hud.driving #hitmarker { display: none; }
+
+/* Große Karte in der Hand (M): kein Fadenkreuz über dem Papier */
+#hud.map-open #crosshair { display: none; }

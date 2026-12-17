@@ -6,6 +6,7 @@ import { WEAPON_IDS, RARITY_COLORS, weaponStats, weaponLabel, addBloom, decayBlo
 import { dragonAt, dragonYaw } from '../../shared/dragon.js';
 import { DragonModel } from './scene/dragon.js';
 import { createViewModel } from './scene/viewmodel.js';
+import { HeldMap } from './scene/heldMap.js';
 import { weaponModelEpoch } from './scene/weapons.js';
 import { buildWorldMesh } from './scene/worldMesh.js';
 import { initSurfaces, setSurfaceResolution } from './scene/surfaces.js';
@@ -22,7 +23,7 @@ import { VehicleModel } from './scene/vehicles.js';
 import { MateMarker } from './scene/mateMarker.js';
 import { RocketView } from './scene/rockets.js';
 import { dropAngle } from '../../shared/rocket.js';
-import { MATE_COLORS } from './ui.js';
+import { MATE_COLORS, zoneGuide } from './ui.js';
 import { riverZ, CROSSING } from '../../shared/city.js';
 
 const sunOffset = new THREE.Vector3(-60,48,-50);
@@ -94,6 +95,8 @@ export class Game {
     this.camera.rotation.order = 'YXZ';
     this.scene.add(this.camera); // Kinder der Kamera (Waffe in der Ich-Sicht) werden mitgezeichnet
     this.viewModel = null;
+    this.heldMap = new HeldMap(this.camera); // große Karte in der Hand (Taste M)
+    this.mapOpen = false;
     this.firstPerson = false; // Ich-Perspektive: kommt mit dem Partiestart vom Server (Modus „1. Person“)
     const lights = setupLights(this.scene);
     this.sun = lights.sun;
@@ -450,6 +453,8 @@ export class Game {
     this.wasSliding = false;
     this.minimap.setWorld(this.world);
     this.minimap.setDragon(this.dragonRoute);
+    this.heldMap.setWorld(this.world, this.world.map?.name);
+    this.setMapOpen(false);
     this.active = true;
     this.input.enabled = true;
   }
@@ -923,8 +928,21 @@ export class Game {
     return null;
   }
 
+  // Große Karte (Taste M) auf- oder zuklappen. Nur lebend und solange die Partie läuft.
+  toggleMap() {
+    this.setMapOpen(!this.mapOpen);
+  }
+
+  setMapOpen(open) {
+    this.mapOpen = !!open && this.active && this.myAlive && !this.ended;
+    this.input.mapOpen = this.mapOpen;
+    if (this.mapOpen) this.input.mouseDown = false;
+    document.getElementById('hud')?.classList.toggle('map-open', this.mapOpen);
+  }
+
   onEliminated() {
     this.myAlive = false;
+    this.setMapOpen(false);
     this.input.mouseDown = false;
     this.sfx.eliminated();
     const killer = this.players.get(this.killerId);
@@ -944,6 +962,7 @@ export class Game {
 
   onMatchEnd() {
     this.ended = true;
+    this.setMapOpen(false);
     this.timeScale = 1;
     this.prediction.timeScale = 1;
     this.photoWanted = true; // nächstes Bild als „Foto“ für das Siegesbild festhalten
@@ -1102,7 +1121,7 @@ export class Game {
     this.updateCamera(dt);
     this.sfx.setListener(this.camera);
     this.updateWorldFx(sdt);
-    this.updateHud();
+    this.updateHud(dt);
     this.paperFigures();
     this.pipeline.render();
     if (this.photoWanted) {
@@ -1683,7 +1702,8 @@ export class Game {
     const held = this.myAlive && !this.ended && !this.local?.downed ? this.me?.sl[this.activeSlot] : null;
     const id = held ? WEAPON_IDS[held[0]] : null;
     const aimable = !!(id && weaponStats(id, held[2]).aim);
-    const show = !!(id && this.viewDist < 1.0 && ((this.scopeT > 0 && aimable) || this.fpT > 0.5));
+    // Bei offener Karte hält die Figur den Bogen statt der Waffe
+    const show = !!(id && this.viewDist < 1.0 && !this.mapOpen && this.heldMap.t <= 0 && ((this.scopeT > 0 && aimable) || this.fpT > 0.5));
     this.vmKick = Math.max(0, this.vmKick - dt * 9);
     this.vmSwing = Math.max(0, this.vmSwing - dt / 0.34);
     if (!show) {
@@ -1793,7 +1813,7 @@ export class Game {
     return `${key('jump')} Abspringen · <kbd>Maus</kbd> Umsehen · ${auto}`;
   }
 
-  updateHud() {
+  updateHud(dt = 0) {
     const me = this.me;
     const hud = this.hud;
     const selfP = this.players.get(this.myId);
@@ -1902,6 +1922,27 @@ export class Game {
       if (p && p.alive && p.seen) markers.push({ x: p.pos.x, z: p.pos.z, color: p.downed ? '#c4392f' : this.mateColors.get(id), r: 4.5, ring: true });
     }
     this.minimap.draw(selfP && this.myAlive ? { x: selfP.pos.x, z: selfP.pos.z } : null, this.input.yaw, this.zone, markers, dragonPos);
+    this.updateHeldMap(dt, selfP, markers, dragonPos);
+  }
+
+  // Große Karte in der Hand: Bogen heben/senken und (nur wenn sichtbar) den Inhalt auffrischen
+  updateHeldMap(dt, selfP, markers, dragonPos) {
+    if (this.mapOpen && (!this.myAlive || this.ended)) this.setMapOpen(false);
+    const map = this.heldMap;
+    if (!this.mapOpen && map.t <= 0) return;
+    map.setFigure(selfP?.model.def || null);
+    const me = selfP && this.myAlive ? { x: selfP.pos.x, z: selfP.pos.z } : null;
+    const mates = [...this.mates].map((id) => {
+      const p = this.players.get(id);
+      return p ? { name: p.name, color: this.mateColors.get(id), alive: p.alive, down: !!p.downed, seen: p.seen, x: p.pos.x, z: p.pos.z } : null;
+    }).filter(Boolean);
+    const guide = me && this.zone ? zoneGuide(this.zone, me, 0, !!this.me?.out).text : '';
+    const L = this.local;
+    const state = {
+      me, yaw: this.input.yaw, zone: this.zone, markers, dragon: dragonPos, route: this.dragonRoute, mates, guide,
+      alive: this.aliveCount, total: this.total, teamMode: this.teamSize > 1, teams: this.aliveTeams,
+    };
+    map.update(dt, this.mapOpen, this.camera.fov, this.baseFov, state, !!L && Math.hypot(L.vx, L.vz) > 1);
   }
 
   // Nächstes Fahrzeug mit freiem Platz in Einstiegsweite der eigenen Figur (wie auf dem Server:
