@@ -12,14 +12,14 @@ export const VEHICLE_KINDS = ['car', 'moto'];
 // Werte sind Startannahmen ohne Playtest
 export const VEHICLES = {
   car: {
-    id: 'car', name: 'Auto',
+    id: 'car', name: 'Jeep',
     hp: 420,
     maxSpeed: 26, // m/s (≈ 94 km/h)
     reverse: 8,
     accel: 10, // m/s² beim Anfahren (wird bis zur Höchstgeschwindigkeit flacher)
     brake: 24,
     steer: 1.75, // rad/s Lenkrate bei mittlerem Tempo
-    length: 4.2, width: 1.8, height: 1.55,
+    length: 4.4, width: 2.0, height: 2.0,
     ram: 4.5, // Schaden je m/s über 3 m/s beim Überfahren
     crash: 9, // Fahrzeugschaden je m/s Aufprall über 7 m/s
     mass: 3,
@@ -96,9 +96,9 @@ export function seatPosition(v, seat) {
 export function leanOutSpot(v, seat) {
   const T = vehicleStats(v.type);
   const S = T.seats[seat] || T.seats[0];
-  const side = (S.b < 0 ? -1 : 1) * (T.width / 2 + 0.22);
+  const side = (S.b < 0 ? -1 : 1) * (T.width / 2 + 0.12);
   const p = vehicleWorld(v, S.a, side);
-  return { x: p.x, z: p.z, y0: v.y + 0.85, y1: v.y + 1.75 };
+  return { x: p.x, z: p.z, y0: v.y + 1.1, y1: v.y + 2.0 };
 }
 
 // Steigung des Geländes in Fahrtrichtung (nur das Gelände, keine Bordsteine oder Brücken)

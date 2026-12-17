@@ -220,18 +220,18 @@ test('Figuren werden aus Fahrzeugen herausgeschoben', () => {
   assert.ok(pushOutOfVehicles(s, [v]));
   assert.ok(vehicleDistance(v, s.x, s.z) >= PLAYER_RADIUS - 1e-6, 'steht außerhalb');
   // Über dem Dach: nicht schieben
-  const top = { x: 10, y: 1.6, z: 10 };
+  const top = { x: 10, y: 2.0, z: 10 }; // Jeep: 2 m hoch
   assert.ok(!pushOutOfVehicles(top, [v]));
 });
 
 test('Strahltest trifft die gedrehte Karosserie', () => {
   const v = createVehicle(1, 'car', 0, 0, 0, Math.PI / 2); // längs der x-Achse
-  // Von der Seite (entlang z): Breite 1,8 m → Treffer bei ~ 10 − 0,9
+  // Von der Seite (entlang z): Breite 2 m (Jeep) → Treffer bei ~ 10 − 1
   const t = rayVehicle(v, 0, 0.8, 10, 0, 0, -1);
-  assert.ok(Math.abs(t - (10 - 0.9)) < 1e-6, `Seite (${t})`);
-  // Von vorn (entlang x): Länge 4,2 m
+  assert.ok(Math.abs(t - (10 - 1)) < 1e-6, `Seite (${t})`);
+  // Von vorn (entlang x): Länge 4,4 m
   const t2 = rayVehicle(v, -10, 0.8, 0, 1, 0, 0);
-  assert.ok(Math.abs(t2 - (10 - 2.1)) < 1e-6, `Front (${t2})`);
+  assert.ok(Math.abs(t2 - (10 - 2.2)) < 1e-6, `Front (${t2})`);
   // Darüber vorbei
   assert.equal(rayVehicle(v, -10, 3, 0, 1, 0, 0), Infinity);
 });
