@@ -541,8 +541,9 @@ Im Browser:
 | `1` `2` `3` / Mausrad | Waffe wählen (1 = Energieklinge) |
 | `E` | Waffe aufnehmen bzw. gegen die aktuelle tauschen (in freie Slots automatisch) |
 | `F` | In Auto/Motorrad ein- und aussteigen; am Steuer: `W` Gas, `S` Bremse/rückwärts, `A` `D` lenken, `Leertaste` Handbremse |
+| `G` / `H` | Sprenggranate / Rauchgranate: gedrückt halten zeigt die Flugbahn, Loslassen wirft |
 | `Tab` | Teilnehmerübersicht |
 | `M` | Große Karte auf- und zuklappen (die Figur hält sie in den Händen; Klick oder Zielen klappt sie zu) |
 | `Esc` | Maus freigeben (Menü zum Verlassen der Partie) |
 
-Munition, Medikits (+40 LP) und Schilde (+50) werden beim Darüberlaufen automatisch aufgenommen. Außerhalb des lila Zonenrings verliert man Lebenspunkte; der gestrichelte weiße Kreis auf der Minikarte zeigt die nächste Zone.
+Munition, Medikits (+40 LP), Schilde (+50) und Granaten (höchstens 4 Spreng-, 3 Rauchgranaten) werden beim Darüberlaufen automatisch aufgenommen. Außerhalb des lila Zonenrings verliert man Lebenspunkte; der gestrichelte weiße Kreis auf der Minikarte zeigt die nächste Zone.

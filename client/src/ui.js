@@ -21,6 +21,7 @@ function fmtTime(s) {
 const CAUSE_TEXT = {
   zone: 'die Zone', fall: 'einen Sturz', disconnect: 'Verbindungsabbruch', leave: 'Verlassen',
   car: 'Jeep', moto: 'Motorrad', crash: 'einen Unfall', explosion: 'eine Explosion', bleed: 'Ausbluten', fire: 'Feuer',
+  frag: 'Sprenggranate',
   train: 'den Shinkansen',
 };
 
@@ -118,7 +119,8 @@ export class Hud {
     $('hp-fill').parentElement.classList.toggle('low', hp <= 30);
   }
 
-  setSlots(slots, active, predictedAmmo) {
+  // gren = [Sprenggranaten, Rauchgranaten], keys = Tastennamen dazu
+  setSlots(slots, active, predictedAmmo, gren = null, keys = ['G', 'H']) {
     const parts = slots.map((s, i) => {
       if (!s) return `<div class="slot empty"><span class="key">${i + 1}</span><span class="name">leer</span><span class="ammo">–</span></div>`;
       const W = weaponStats(WEAPON_IDS[s[0]], s[2]);
@@ -126,7 +128,32 @@ export class Hud {
       const tier = W.type === 'melee' ? '' : `<span class="tier">${RARITY_NAMES[W.rarity]}</span>`;
       return `<div class="slot r${W.rarity} ${i === active ? 'active' : ''}" style="--rc:${RARITY_COLORS[W.rarity]};border-color:${RARITY_COLORS[W.rarity]}"><span class="key">${i + 1}</span> <span class="name">${W.name}</span>${tier}<span class="ammo">${ammo}</span></div>`;
     });
+    if (gren) {
+      const chip = (n, key, cls, name) => `<div class="slot grenade ${cls} ${n ? '' : 'empty'}" title="${name}"><span class="key">${escapeHtml(key)}</span><span class="gicon"></span><span class="name">${name}</span><span class="ammo">${n}</span></div>`;
+      parts.push(`<div class="grenades">${chip(gren[0], keys[0], 'frag', 'Spreng')}${chip(gren[1], keys[1], 'smoke', 'Rauch')}</div>`);
+    }
     this.set('slots', parts.join(''));
+  }
+
+  // Warnung vor einer Sprenggranate in der Nähe: angle = Richtung relativ zur Blickrichtung (null = aus)
+  setGrenadeWarning(angle) {
+    const el = $('grenade-warn');
+    if (!el) return;
+    const on = angle !== null;
+    if (on !== this.cache.grenWarn) {
+      this.cache.grenWarn = on;
+      el.classList.toggle('on', on);
+    }
+    if (on) el.style.setProperty('--a', `${angle.toFixed(2)}rad`);
+  }
+
+  // Grauer Schleier, wenn die Kamera im Rauch steckt (depth 0 = draußen, 1 = Mitte der Wolke)
+  setSmokeVeil(depth) {
+    const v = Math.round(Math.min(0.96, depth * 1.9) * 50) / 50;
+    if (v === this.cache.veil) return;
+    this.cache.veil = v;
+    const el = $('smoke-veil');
+    if (el) el.style.opacity = String(v);
   }
 
   setZone(z) {

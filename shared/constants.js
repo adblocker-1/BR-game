@@ -2,7 +2,7 @@
 // Änderungen hier wirken auf Simulation (Server) und Vorhersage (Client) gleichermaßen.
 
 export const GAME_NAME = 'Kumo Royale';
-export const PROTOCOL_VERSION = 15; // 15: Klettergrenze, Fallschirm im Spiel (mv[9..10]); 14: Mitfahrer (Sitzplätze im Snapshot, KEY.SEAT, FLAG.LEAN, me.vs)
+export const PROTOCOL_VERSION = 16; // 16: Granaten (KEY.FRAG/KEY.SMOKE, Beute frag/smoke, fx gt/gx/gs, me.gr/me.gh); 15: Klettergrenze, Fallschirm im Spiel (mv[9..10]); 14: Mitfahrer
 
 // Simulation
 export const TICK_RATE = 30; // Server-Simulationsschritte pro Sekunde
@@ -96,8 +96,10 @@ export const KEY = Object.freeze({
   VEHICLE: 512, // Ein- und Aussteigen (Flanke)
   AIM: 1024, // Zielen (gehalten): weniger Streuung, im Client Zoom und Visier
   SEAT: 2048, // Platz im Fahrzeug wechseln (Flanke)
+  FRAG: 4096, // Sprenggranate bereithalten (gehalten), Loslassen wirft
+  SMOKE: 8192, // Rauchgranate bereithalten (gehalten), Loslassen wirft
 });
-export const KEY_MASK = 4095;
+export const KEY_MASK = 16383;
 
 export const MAX_PITCH = 1.3;
 
@@ -148,6 +150,6 @@ export const ZONE_PHASES = [
 export const ZONE_MOVE = { time: 75, hop: 7, speed: 3.2, dps: 15 };
 export const ZONE_FINAL_DPS = 20;
 
-export const LOOT_TYPES = Object.freeze(['weapon', 'ammo', 'medkit', 'armor']);
+export const LOOT_TYPES = Object.freeze(['weapon', 'ammo', 'medkit', 'armor', 'frag', 'smoke']);
 export const MEDKIT_HEAL = 40;
 export const ARMOR_PICKUP = 50;
