@@ -86,7 +86,8 @@ export function securityHeaders(req, res, next) {
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: blob:",
     "font-src 'self' data:",
-    "connect-src 'self' ws: wss:",
+    // blob: GLTFLoader/KTX2Loader holen in GLB eingebettete Texturen per fetch über blob:-URLs
+    "connect-src 'self' ws: wss: blob:",
     "media-src 'self' data: blob:",
     "worker-src 'self' blob:",
     "object-src 'none'",
