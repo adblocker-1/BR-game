@@ -26,8 +26,8 @@ const box = (w, h, d) => shared(`b${w},${h},${d}`, () => new THREE.BoxGeometry(w
 const cyl = (r1, r2, h, s = 14) => shared(`c${r1},${r2},${h},${s}`, () => new THREE.CylinderGeometry(r1, r2, h, s));
 const glow = (color) => shared(`glow${color}`, () => new THREE.MeshBasicMaterial({ color }));
 // Getönte Scheiben: man sieht die Insassen gedämpft (opacity = Deckkraft; verwüstet trüber)
-export const GLASS_OPACITY = 0.58;
-export const GLASS_OPACITY_DAMAGED = 0.74;
+export const GLASS_OPACITY = 0.55;
+export const GLASS_OPACITY_DAMAGED = 0.62;
 const glass = (damaged) => shared(`glass${damaged}`, () => new THREE.MeshPhongMaterial({
   color: damaged ? '#4a5560' : '#2f4a63', specular: '#d8ecff', shininess: 90,
   transparent: true, opacity: damaged ? GLASS_OPACITY_DAMAGED : GLASS_OPACITY, depthWrite: false,
@@ -35,7 +35,7 @@ const glass = (damaged) => shared(`glass${damaged}`, () => new THREE.MeshPhongMa
 // Sitzhöhe der Figuren (Wurzel der Figur über dem Fahrzeugboden) je Typ, beim Hinauslehnen weiter außen und höher
 const SEAT_Y = { car: 0.42, moto: 0.74 };
 const MOTO_PILLION_Y = 0.8;
-const LEAN_OUT = { side: 0.62, y: 0.62 };
+const LEAN_OUT = { side: 0.95, y: 0.74 };
 const shadowMaterial = () => shared('shadow', () => {
   const map = canvasTexture(64, 64, (ctx) => {
     const g = ctx.createRadialGradient(32, 32, 4, 32, 32, 32);

@@ -6,6 +6,20 @@
 
 export const CHANGELOG = [
   {
+    version: '1.25.0',
+    date: '2026-12-17',
+    title: 'Mitfahren, Schießen aus Fahrzeugen und Sprünge',
+    changes: [
+      { type: 'neu', text: 'Mitfahren: Auf dem Motorrad haben 2 Personen Platz, im Auto 4. Mit F steigst du ein (ans Steuer, wenn es frei ist, sonst auf den nächsten freien Platz). Zusteigen kann nur dein eigenes Team.' },
+      { type: 'neu', text: 'Mitfahrer können mit allen Schusswaffen zielen und schießen, auch mit der Panzerfaust. Im Auto lehnst du dich dabei aus dem Fenster und bist dann am Oberkörper treffbar, sonst schützt dich die Karosserie. Auf dem Motorrad sind beide treffbar.' },
+      { type: 'neu', text: 'Neue Taste „Platz wechseln“ (Standard X, in der Tastenbelegung änderbar): wechselt auf den nächsten freien Platz, auch ans Steuer.' },
+      { type: 'neu', text: 'Im Duo und Squad steigen KI-Teammitglieder bei dir ein, wenn du in der Nähe hältst, schießen aus dem Fahrzeug mit und steigen mit dir aus.' },
+      { type: 'besser', text: 'Fahrphysik: Fahrzeuge kleben nicht mehr am Boden. Über Kuppen und Kanten heben sie mit Schwung ab, in der Luft lenkt nichts, harte Landungen machen Schaden.' },
+      { type: 'besser', text: 'Fahrzeuge neigen sich mit dem Gelände nach vorn, hinten und zur Seite, in der Luft folgt die Nase der Flugbahn, beim Aufsetzen federn sie ein.' },
+      { type: 'besser', text: 'Die Autoscheiben sind jetzt getönt und durchsichtig: Man sieht Fahrer und Mitfahrer im Innenraum. In Tokio sind die Scheiben verrußt und trüber.' },
+    ],
+  },
+  {
     version: '1.24.0',
     date: '2026-12-17',
     title: 'Echte Waffenmodelle',

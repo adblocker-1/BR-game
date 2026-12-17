@@ -453,3 +453,31 @@ test('Sprungphysik: ebene Fahrt, Rampe hoch und Senke bleiben am Boden; harte La
   stepVehicle(cliff, j, KEY.FWD | KEY.LEFT, TICK_DT);
   assert.equal(j.h, h0, 'in der Luft lenkt nichts');
 });
+
+test('Panzerfaust aus dem Auto: die Rakete fliegt aus dem eigenen Auto heraus und beschädigt es nicht', () => {
+  const { room, human, script, mates } = teamRoom();
+  const v = freeCar(room);
+  const mate = mates[0];
+  beside(room, mate, v);
+  botTap(room, script, mate, KEY.VEHICLE);
+  beside(room, human, v, 1, 1);
+  tap(room, KEY.VEHICLE);
+  assert.equal(human.seat, 1);
+  human.slots[1] = { w: 'rocket', r: 3, ammo: 2 };
+  human.active = 1;
+  room.fx = [];
+  const seen = [];
+  const yaw = v.h - Math.PI / 2; // nach rechts aus dem Fenster
+  send(room, KEY.FIRE, 1, yaw, 0.05);
+  for (let i = 0; i < 30 * 4; i++) {
+    seen.push(...room.fx);
+    send(room, 0, 1, yaw);
+  }
+  const launch = seen.find((f) => f.k === 'rl');
+  assert.ok(launch || human.slots[1].ammo === 1, 'Rakete abgefeuert');
+  assert.equal(human.slots[1].ammo, 1);
+  const boom = seen.find((f) => f.k === 'rx');
+  if (boom) assert.ok(Math.hypot(boom.x - v.x, boom.z - v.z) > 4, `Explosion weit genug weg (${Math.hypot(boom.x - v.x, boom.z - v.z).toFixed(1)} m)`);
+  assert.equal(v.hp, v.maxHp, 'eigenes Auto heil');
+  assert.equal(human.hp, human.maxHp, 'Schütze unverletzt');
+});

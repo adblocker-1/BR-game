@@ -1229,6 +1229,12 @@ export class CharacterModel {
 
   update(dt, s) {
     const L = this.legs;
+    // Im Auto sitzend: Beine ausblenden (sie lägen sonst unter dem Wagenboden bzw. in der Tür)
+    const legsHidden = !!s.hideLegs;
+    if (legsHidden !== this.legsHidden) {
+      this.legsHidden = legsHidden;
+      for (const l of L) l.hip.visible = !legsHidden;
+    }
     // Die Bodenanpassung ist nur für das aktuelle Bild bestimmt und
     // soll die Interpolation der nächsten Pose nicht beeinflussen.
     for(const leg of L) {
