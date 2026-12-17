@@ -32,7 +32,7 @@ const glass = () => shared('glass', () => new THREE.MeshPhongMaterial({
   transparent: true, opacity: GLASS_OPACITY, depthWrite: false,
 }));
 // Sitzhöhe der Figuren (Wurzel der Figur über dem Fahrzeugboden) je Typ, beim Hinauslehnen weiter außen und höher
-const SEAT_Y = { car: 1.0, moto: 0.74 };
+const SEAT_Y = { car: 0.9, moto: 0.74 };
 const MOTO_PILLION_Y = 0.8;
 // Gabel des Motorrads: Lage der Radachse (z) und Lenkkopfwinkel (oben zum Fahrer)
 const MOTO_FORK = { z: -0.86, rake: 0.32 };
@@ -130,51 +130,73 @@ export class VehicleModel {
     const seats = vehicleStats('car').seats;
     // Leiterrahmen, Wanne, Motorhaube, Trittbretter
     add(b, box(1.5, 0.18, 3.9), '#1f2024', 0, 0.62, 0, { outline: 0 });
-    add(b, rbox(1.76, 0.36, 3.02, 0.07), c, 0, 0.88, 0.45);
-    // Schweller unter den Türen bis tief hinunter: verdeckt die Füße der Insassen von außen
-    add(b, rbox(1.76, 0.32, 1.72, 0.05), darken(c, 0.08), 0, 0.6, 0.05);
-    add(b, rbox(1.62, 0.4, 1.2, 0.06), c, 0, 0.88, -1.6);
-    add(b, box(1.0, 0.03, 0.9), darken(c, 0.12), 0, 1.09, -1.55, { outline: 0, cast: false }); // Haubenmitte
-    for (const sx of [-1, 1]) add(b, box(0.2, 0.06, 1.3), dark, sx * 0.94, 0.46, 0.1, { outline: 0 });
+    // Wanne hohl (Seitenwände, Heck, Spritzwand, Bodenblech): von oben sieht man in den Fußraum
+    for (const sx of [-1, 1]) add(b, rbox(0.08, 0.74, 3.02, 0.03), c, sx * 0.84, 0.93, 0.45);
+    add(b, rbox(1.76, 0.74, 0.08, 0.03), c, 0, 0.93, 1.92);
+    add(b, box(1.68, 0.74, 0.08), c, 0, 0.93, -1.02, { outline: 0 });
+    add(b, box(1.76, 0.05, 3.02), '#1f2024', 0, 0.585, 0.45, { outline: 0 });
+    add(b, rbox(1.62, 0.5, 1.2, 0.06), c, 0, 1.03, -1.6);
+    add(b, box(1.0, 0.03, 0.9), darken(c, 0.12), 0, 1.29, -1.55, { outline: 0, cast: false }); // Haubenmitte
+    for (const sx of [-1, 1]) add(b, box(0.2, 0.06, 1.3), dark, sx * 0.94, 0.68, 0.1, { outline: 0 });
     // Grill mit sieben Schlitzen, runde Scheinwerfer, Blinker
-    add(b, box(1.2, 0.3, 0.04), dark, 0, 0.9, -2.21, { outline: 0 });
-    for (let i = -3; i <= 3; i++) add(b, box(0.07, 0.24, 0.02), '#121316', i * 0.12, 0.9, -2.235, { outline: 0, cast: false });
+    add(b, box(1.2, 0.42, 0.04), dark, 0, 1.0, -2.21, { outline: 0 });
+    for (let i = -3; i <= 3; i++) add(b, box(0.07, 0.34, 0.02), '#121316', i * 0.12, 1.0, -2.235, { outline: 0, cast: false });
     for (const sx of [-1, 1]) {
-      add(b, cyl(0.13, 0.13, 0.06, 14), steel, sx * 0.63, 0.94, -2.21, { rx: Math.PI / 2, outline: 0 });
-      add(b, cyl(0.1, 0.1, 0.02, 14), glow('#fff3c4'), sx * 0.63, 0.94, -2.245, { rx: Math.PI / 2 });
-      add(b, box(0.12, 0.06, 0.03), glow('#ffb347'), sx * 0.66, 0.78, -2.215);
+      add(b, cyl(0.13, 0.13, 0.06, 14), steel, sx * 0.63, 1.04, -2.21, { rx: Math.PI / 2, outline: 0 });
+      add(b, cyl(0.1, 0.1, 0.02, 14), glow('#fff3c4'), sx * 0.63, 1.04, -2.245, { rx: Math.PI / 2 });
+      add(b, box(0.12, 0.06, 0.03), glow('#ffb347'), sx * 0.66, 0.86, -2.215);
     }
     // Kotflügelverbreiterungen über allen Rädern
     for (const z of [-1.38, 1.32]) for (const sx of [-1, 1]) add(b, rbox(0.24, 0.12, 1.1, 0.04), dark, sx * 0.88, 0.94, z);
     // Innenraum: Boden, Sitze (Polster, Lehne, Kopfstütze) unter den Figuren, Armaturenbrett, Lenkrad vor dem Fahrer
-    add(b, box(1.6, 0.02, 2.75), '#26282d', 0, 0.56, 0.5, { outline: 0, cast: false });
+    add(b, box(1.6, 0.02, 2.86), '#26282d', 0, 0.62, 0.45, { outline: 0, cast: false });
+    add(b, box(0.26, 0.3, 0.7), '#1f2125', 0, 0.78, -0.3, { outline: 0, cast: false }); // Mittelkonsole
     for (const S of seats) {
       const z = -S.a;
-      add(b, box(0.4, 0.4, 0.36), '#1d1f23', S.b, 0.76, z - 0.02, { outline: 0, cast: false });
-      add(b, rbox(0.52, 0.14, 0.52, 0.05), '#3a3d45', S.b, 1.02, z - 0.12, { outline: 0, cast: false });
-      add(b, rbox(0.52, 0.62, 0.13, 0.05), '#3a3d45', S.b, 1.37, z + 0.2, { outline: 0, cast: false, rx: 0.12 });
-      add(b, rbox(0.3, 0.16, 0.1, 0.04), '#2f3239', S.b, 1.78, z + 0.25, { outline: 0, cast: false, rx: 0.12 });
+      add(b, box(0.4, 0.24, 0.36), '#1d1f23', S.b, 0.74, z - 0.1, { outline: 0, cast: false });
+      add(b, rbox(0.52, 0.14, 0.52, 0.05), '#3a3d45', S.b, 0.92, z - 0.12, { outline: 0, cast: false });
+      add(b, rbox(0.52, 0.62, 0.13, 0.05), '#3a3d45', S.b, 1.27, z + 0.2, { outline: 0, cast: false, rx: 0.12 });
+      add(b, rbox(0.3, 0.16, 0.1, 0.04), '#2f3239', S.b, 1.68, z + 0.25, { outline: 0, cast: false, rx: 0.12 });
     }
-    add(b, rbox(1.56, 0.24, 0.3, 0.05), '#24262b', 0, 1.42, -0.8, { outline: 0, cast: false });
-    add(b, cyl(0.03, 0.03, 0.3, 6), '#1b1c20', seats[0].b, 1.46, -0.66, { outline: 0, cast: false, rx: 1.0 });
-    add(b, shared('wheelRing', () => new THREE.TorusGeometry(0.17, 0.025, 6, 16)), '#1b1c20', seats[0].b, 1.55, -0.54, { outline: 0, cast: false, rx: -0.5 });
+    add(b, rbox(1.56, 0.24, 0.3, 0.05), '#24262b', 0, 1.36, -0.8, { outline: 0, cast: false });
+    add(b, cyl(0.03, 0.03, 0.3, 6), '#1b1c20', seats[0].b, 1.38, -0.66, { outline: 0, cast: false, rx: 1.0 });
+    add(b, shared('wheelRing', () => new THREE.TorusGeometry(0.17, 0.025, 6, 16)), '#1b1c20', seats[0].b, 1.45, -0.54, { outline: 0, cast: false, rx: -0.5 });
+    // Türen: innen Verkleidung mit Armlehne und Griff, außen Fugen, Griffe, Scharniere, Spiegel
+    const seam = '#1a1b1e';
+    for (const sx of [-1, 1]) {
+      for (const [z0, z1] of [[-0.93, 0.35], [0.39, 1.12]]) {
+        add(b, box(0.02, 0.5, z1 - z0 - 0.04), '#4a4d55', sx * 0.79, 1.02, (z0 + z1) / 2, { outline: 0, cast: false });
+        add(b, box(0.07, 0.05, 0.4), '#2a2c31', sx * 0.76, 1.12, (z0 + z1) / 2 + 0.05, { outline: 0, cast: false });
+        add(b, box(0.03, 0.04, 0.12), '#8d939c', sx * 0.775, 1.2, z1 - 0.16, { outline: 0, cast: false });
+        add(b, box(0.04, 0.05, 0.16), dark, sx * 0.9, 1.18, z1 - 0.17, { outline: 0 });
+        for (const y of [0.84, 1.16]) add(b, box(0.04, 0.08, 0.06), dark, sx * 0.9, y, z0 + 0.05, { outline: 0 });
+      }
+      add(b, box(0.012, 0.58, 0.02), seam, sx * 0.885, 1.0, -0.93, { outline: 0, cast: false });
+      add(b, box(0.012, 0.58, 0.02), seam, sx * 0.885, 1.0, 0.37, { outline: 0, cast: false });
+      add(b, box(0.012, 0.02, 1.3), seam, sx * 0.885, 0.72, -0.28, { outline: 0, cast: false });
+      add(b, box(0.012, 0.02, 0.4), seam, sx * 0.885, 0.72, 0.57, { outline: 0, cast: false });
+      add(b, box(0.012, 0.28, 0.02), seam, sx * 0.885, 0.86, 0.77, { outline: 0, cast: false });
+      add(b, box(0.012, 0.3, 0.02), seam, sx * 0.885, 1.15, 1.12, { outline: 0, cast: false });
+      add(b, box(0.14, 0.03, 0.03), dark, sx * 0.94, 1.38, -0.88, { outline: 0 });
+      add(b, rbox(0.05, 0.14, 0.2, 0.02), dark, sx * 1.02, 1.42, -0.86);
+    }
     // Steile Frontscheibe im Rahmen, dahinter die Fahrgastzelle aus getöntem Glas mit Hardtop
-    add(b, box(1.6, 1.0, 0.04), glass(), 0, 1.57, -0.95, { rx: -0.1 });
-    for (const sx of [-1, 1]) add(b, box(0.07, 1.04, 0.08), c, sx * 0.8, 1.57, -0.95, { rx: -0.1, outline: 0 });
-    add(b, box(1.66, 0.07, 0.09), c, 0, 1.08, -0.97, { outline: 0 });
-    add(b, rbox(1.7, 1.02, 2.86, 0.05), glass(), 0, 1.57, 0.5);
-    add(b, rbox(1.76, 0.1, 2.96, 0.04), dark, 0, 2.11, 0.48);
+    add(b, box(1.6, 0.62, 0.04), glass(), 0, 1.6, -0.95, { rx: -0.1 });
+    for (const sx of [-1, 1]) add(b, box(0.07, 0.66, 0.08), c, sx * 0.8, 1.6, -0.95, { rx: -0.1, outline: 0 });
+    add(b, box(1.66, 0.07, 0.09), c, 0, 1.31, -0.97, { outline: 0 });
+    add(b, rbox(1.7, 0.6, 2.86, 0.05), glass(), 0, 1.6, 0.5);
+    add(b, rbox(1.76, 0.1, 2.96, 0.04), dark, 0, 1.95, 0.48);
     // Säulen (B, C) und Querstrebe am Heck
-    for (const z of [0.36, 1.9]) for (const sx of [-1, 1]) add(b, box(0.07, 1.02, 0.12), dark, sx * 0.85, 1.57, z, { outline: 0 });
+    for (const z of [0.36, 1.9]) for (const sx of [-1, 1]) add(b, box(0.07, 0.6, 0.12), dark, sx * 0.85, 1.6, z, { outline: 0 });
     // Stoßfänger aus Stahl, Abschlepphaken, Rücklichter, Nummernschild
     add(b, rbox(1.9, 0.2, 0.22, 0.04), steel, 0, 0.7, -2.2);
     for (const sx of [-1, 1]) add(b, box(0.08, 0.12, 0.12), '#c33b2f', sx * 0.5, 0.7, -2.33, { outline: 0 });
     add(b, rbox(1.84, 0.18, 0.2, 0.04), steel, 0, 0.72, 2.0);
-    for (const sx of [-1, 1]) add(b, box(0.14, 0.26, 0.04), glow('#ff3b30'), sx * 0.78, 0.9, 1.97);
-    add(b, box(0.42, 0.12, 0.02), glow('#f6f1df'), 0, 0.78, 1.97);
+    for (const sx of [-1, 1]) add(b, box(0.14, 0.26, 0.04), glow('#ff3b30'), sx * 0.78, 1.06, 1.97);
+    add(b, box(0.42, 0.12, 0.02), glow('#f6f1df'), 0, 0.9, 1.97);
     // Reserverad an der Hecktür
-    add(b, cyl(0.36, 0.36, 0.22, 16), '#1d1e22', 0, 1.12, 2.1, { rx: Math.PI / 2 });
-    add(b, cyl(0.2, 0.2, 0.24, 10), steel, 0, 1.12, 2.1, { rx: Math.PI / 2, outline: 0 });
+    add(b, cyl(0.36, 0.36, 0.22, 16), '#1d1e22', 0, 1.22, 2.1, { rx: Math.PI / 2 });
+    add(b, cyl(0.2, 0.2, 0.24, 10), steel, 0, 1.22, 2.1, { rx: Math.PI / 2, outline: 0 });
     // Große Stollenreifen (vorn lenkbar)
     for (const [x, z] of [[-0.88, -1.38], [0.88, -1.38], [-0.88, 1.32], [0.88, 1.32]]) {
       const w = wheel(this.tilt, 0.42, 0.32, x, 0.42, z, true);

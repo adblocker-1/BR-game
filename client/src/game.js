@@ -1495,7 +1495,7 @@ export class Game {
       const distant = p.id !== this.myId && camD2 > 55 ** 2;
       const [lodNear, lodFar] = this.quality.lod || [22, 60];
       m.setLod(camD2 > lodFar ** 2 ? 2 : camD2 > lodNear ** 2 ? 1 : 0);
-      m.update(dt, { distant, heightAt:this.world.heightAt, speed: riding ? 0 : p.speed, moveF: p.moveF, moveR: p.moveR, vy: riding ? 0 : p.vy, grounded: grounded || riding, gliding, freefall, alive: p.alive, pitch: p.pitch, sprint, crouch, slide, riding, climb, downed: downed && p.alive, twist, bars: !!car && car.type === 'moto' && seat === 0 });
+      m.update(dt, { distant, heightAt:this.world.heightAt, speed: riding ? 0 : p.speed, moveF: p.moveF, moveR: p.moveR, vy: riding ? 0 : p.vy, grounded: grounded || riding, gliding, freefall, alive: p.alive, pitch: p.pitch, sprint, crouch, slide, riding, climb, downed: downed && p.alive, twist, seated: !!car && car.type === 'car', bars: !!car && car.type === 'moto' && seat === 0 });
       p.downed = downed && p.alive;
       if (m.nameTag) {
         const d = p.pos.distanceTo(this.camera.position);

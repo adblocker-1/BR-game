@@ -687,6 +687,8 @@ export function forearm(def, side) {
 
 // Armhaltung am Motorradlenker: [Schulter vor, Schulter seitlich, Ellbogen]
 const BARS_POSE = [1.2, 0.15, 0.4];
+// Beine auf dem Autositz: [Hüfte vor, Knie, Hüfte seitlich]
+const SEATED_LEGS = [1.4, -0.8, 0.08];
 
 export class CharacterModel {
   constructor(characterId, { name = '', isBot = false, nameTag = true } = {}) {
@@ -1232,12 +1234,6 @@ export class CharacterModel {
 
   update(dt, s) {
     const L = this.legs;
-    // Im Auto sitzend: Beine ausblenden (sie lägen sonst unter dem Wagenboden bzw. in der Tür)
-    const legsHidden = !!s.hideLegs;
-    if (legsHidden !== this.legsHidden) {
-      this.legsHidden = legsHidden;
-      for (const l of L) l.hip.visible = !legsHidden;
-    }
     // Die Bodenanpassung ist nur für das aktuelle Bild bestimmt und
     // soll die Interpolation der nächsten Pose nicht beeinflussen.
     for(const leg of L) {
@@ -1504,7 +1500,13 @@ export class CharacterModel {
       hipRz = lerp(hipRz, 0.32, this.slideK);
     }
     // Im Sattel: Beine seitlich um den Drachenrücken
-    if (this.rideK) {
+    if (this.rideK && s.seated) {
+      // Auf dem Autositz: Oberschenkel fast waagerecht nach vorn, Unterschenkel schräg zum Fußraum
+      hipLx = hipRx = SEATED_LEGS[0];
+      kneeL = kneeR = SEATED_LEGS[1];
+      hipLz = -SEATED_LEGS[2];
+      hipRz = SEATED_LEGS[2];
+    } else if (this.rideK) {
       hipLx = hipRx = 1.25;
       kneeL = kneeR = -1.35;
       hipLz = -0.5;
