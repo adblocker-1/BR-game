@@ -3,6 +3,8 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { mesh, canvasTexture, darken } from './toon.js';
+import { groundHeight } from '../../../shared/world.js';
+import { vehicleStats } from '../../../shared/vehicles.js';
 
 const CAR_COLORS = ['#e94f4f', '#3a7ca5', '#f2c230', '#f4f1ea', '#5c946e', '#8a5cc2', '#f08a24', '#2f3a48'];
 const MOTO_COLORS = ['#e94f4f', '#2f6fd6', '#2b2b31', '#f2c230', '#3fae6a', '#f08a24'];
@@ -23,6 +25,17 @@ const rbox = (w, h, d, r = 0.08) => shared(`rb${w},${h},${d},${r}`, () => new Ro
 const box = (w, h, d) => shared(`b${w},${h},${d}`, () => new THREE.BoxGeometry(w, h, d));
 const cyl = (r1, r2, h, s = 14) => shared(`c${r1},${r2},${h},${s}`, () => new THREE.CylinderGeometry(r1, r2, h, s));
 const glow = (color) => shared(`glow${color}`, () => new THREE.MeshBasicMaterial({ color }));
+// Getönte Scheiben: man sieht die Insassen gedämpft (opacity = Deckkraft; verwüstet trüber)
+export const GLASS_OPACITY = 0.58;
+export const GLASS_OPACITY_DAMAGED = 0.74;
+const glass = (damaged) => shared(`glass${damaged}`, () => new THREE.MeshPhongMaterial({
+  color: damaged ? '#4a5560' : '#2f4a63', specular: '#d8ecff', shininess: 90,
+  transparent: true, opacity: damaged ? GLASS_OPACITY_DAMAGED : GLASS_OPACITY, depthWrite: false,
+}));
+// Sitzhöhe der Figuren (Wurzel der Figur über dem Fahrzeugboden) je Typ, beim Hinauslehnen weiter außen und höher
+const SEAT_Y = { car: 0.42, moto: 0.74 };
+const MOTO_PILLION_Y = 0.8;
+const LEAN_OUT = { side: 0.62, y: 0.62 };
 const shadowMaterial = () => shared('shadow', () => {
   const map = canvasTexture(64, 64, (ctx) => {
     const g = ctx.createRadialGradient(32, 32, 4, 32, 32, 32);
@@ -46,6 +59,8 @@ function add(parent, geometry, color, x, y, z, opts = {}) {
   return m;
 }
 
+const speed = (s) => s.speed || 0;
+
 // Rad: Reifen mit Felge, dreht sich um die x-Achse (Rollen)
 function wheel(parent, r, w, x, y, z) {
   const pivot = new THREE.Group(); // Lenkung (y)
@@ -62,12 +77,19 @@ function wheel(parent, r, w, x, y, z) {
 
 export class VehicleModel {
   // damaged: verwüstete Karte (Tokio) – Lack verrußt, Scheibe gesprungen, Beulen, fehlende Teile (fährt normal)
-  constructor(type, id = 0, { damaged = false } = {}) {
+  constructor(type, id = 0, { damaged = false, world = null } = {}) {
     this.type = type;
     this.damaged = damaged;
+    this.world = world; // für die Neigung mit dem Gelände (ohne Welt bleibt das Fahrzeug waagerecht)
     this.root = new THREE.Group();
-    this.body = new THREE.Group(); // Karosserie (neigt sich, federt)
-    this.root.add(this.body);
+    this.tilt = new THREE.Group(); // Neigung mit dem Gelände bzw. der Flugbahn (mit Rädern)
+    this.body = new THREE.Group(); // Karosserie (wankt, nickt, federt)
+    this.root.add(this.tilt);
+    this.tilt.add(this.body);
+    this.tiltX = 0;
+    this.tiltZ = 0;
+    this.squash = 0; // Einfedern nach der Landung (m)
+    this.squashV = 0;
     this.wheels = [];
     this.steerers = [];
     this.spin = 0;
@@ -91,8 +113,13 @@ export class VehicleModel {
     // Unterbau, Motorhaube, Kofferraum
     add(b, rbox(1.8, 0.62, 4.2, 0.16), c, 0, 0.62, 0);
     add(b, rbox(1.84, 0.16, 4.24, 0.06), darken(c, 0.35), 0, 0.36, 0, { outline: 0 });
-    // Fahrgastzelle mit Scheiben und Dach
-    add(b, rbox(1.62, 0.56, 2.1, 0.12), '#33475b', 0, 1.16, 0.2);
+    // Innenraum: dunkler Boden, Sitzlehnen je Platz, Armaturenbrett mit Lenkrad (sichtbar durch die Scheiben)
+    add(b, box(1.56, 0.02, 2.0), '#26282d', 0, 0.94, 0.2, { outline: 0, cast: false });
+    for (const S of vehicleStats('car').seats) add(b, rbox(0.5, 0.48, 0.12, 0.04), '#2b2e35', S.b, 1.15, -S.a + 0.36, { outline: 0, cast: false });
+    add(b, rbox(1.5, 0.2, 0.3, 0.05), '#24262b', 0, 1.02, -0.68, { outline: 0, cast: false });
+    add(b, shared('wheelRing', () => new THREE.TorusGeometry(0.17, 0.025, 6, 16)), '#1b1c20', vehicleStats('car').seats[0].b, 1.12, -0.42, { outline: 0, cast: false, rx: -0.5 });
+    // Fahrgastzelle aus getöntem Glas, darüber das Dach
+    add(b, rbox(1.62, 0.56, 2.1, 0.12), glass(this.damaged), 0, 1.16, 0.2);
     add(b, rbox(1.66, 0.1, 1.96, 0.05), c, 0, 1.48, 0.22);
     // Fenstersäulen in Wagenfarbe (nur an den Seiten, Front- und Heckscheibe bleiben frei)
     for (const z of [-0.8, 0.2, 1.18]) for (const sx of [-1, 1]) add(b, box(0.06, 0.5, 0.14), c, sx * 0.81, 1.17, z, { outline: 0 });
@@ -111,7 +138,7 @@ export class VehicleModel {
     add(b, box(0.5, 0.14, 0.02), glow('#f6f1df'), 0, 0.52, 2.2);
     // Räder (vorn lenkbar)
     for (const [x, z] of [[-0.9, -1.32], [0.9, -1.32], [-0.9, 1.32], [0.9, 1.32]]) {
-      const w = wheel(this.root, 0.36, 0.26, x, 0.36, z);
+      const w = wheel(this.tilt, 0.36, 0.26, x, 0.36, z);
       this.wheels.push(w);
       if (z < 0) this.steerers.push(w.pivot);
     }
@@ -179,7 +206,7 @@ export class VehicleModel {
     this.wheelRadius = 0.33;
   }
 
-  // Lage und Bewegung darstellen. s = { x, y, z, h, speed, steer, dt }
+  // Lage und Bewegung darstellen. s = { x, y, z, h, speed, steer, grounded }
   update(dt, s) {
     this.root.position.set(s.x, s.y, s.z);
     this.root.rotation.y = s.h;
@@ -197,11 +224,73 @@ export class VehicleModel {
     this.pitch = THREE.MathUtils.damp(this.pitch, THREE.MathUtils.clamp(-accel * 0.004, -0.05, 0.05), 5, dt);
     this.body.rotation.z = this.lean;
     this.body.rotation.x = this.pitch;
+    this.updateTilt(dt, s);
     if (this.type === 'moto') {
       // Räder kippen mit (sie hängen am Körper bzw. an der Gabel)
-      this.body.position.y = Math.abs(this.lean) * 0.08;
-    }
+      this.body.position.y = Math.abs(this.lean) * 0.08 - this.squash * 0.6;
+    } else this.body.position.y = -this.squash;
     this.shadow.visible = s.grounded !== false;
+    this.root.updateMatrixWorld(true);
+  }
+
+  // Am Boden: Neigung nach vorn/hinten und zur Seite aus der Bodenhöhe unter den Rädern.
+  // In der Luft: Nase folgt der Flugbahn. Nach der Landung federt die Karosserie ein.
+  updateTilt(dt, s) {
+    const vy = dt > 1e-4 && this.lastY !== undefined ? (s.y - this.lastY) / dt : 0;
+    this.lastY = s.y;
+    const grounded = s.grounded !== false;
+    let tx = 0;
+    let tz = 0;
+    if (this.world) {
+      const T = vehicleStats(this.type);
+      const fx = -Math.sin(s.h);
+      const fz = -Math.cos(s.h);
+      if (grounded) {
+        const half = T.length * 0.4;
+        const ref = s.y + 0.5;
+        const front = groundHeight(this.world, s.x + fx * half, s.z + fz * half, ref);
+        const back = groundHeight(this.world, s.x - fx * half, s.z - fz * half, ref);
+        // Stufen (Bordstein) nicht als Schräge zeigen
+        const dF = THREE.MathUtils.clamp(front - back, -0.6 * half * 2, 0.6 * half * 2);
+        tx = Math.atan2(dF, half * 2);
+        if (this.type === 'car') {
+          const w = T.width * 0.5;
+          const right = groundHeight(this.world, s.x - fz * w, s.z + fx * w, ref);
+          const left = groundHeight(this.world, s.x + fz * w, s.z - fx * w, ref);
+          tz = Math.atan2(THREE.MathUtils.clamp(right - left, -0.5, 0.5), w * 2);
+        }
+      } else {
+        // Nase folgt der Flugbahn (gedämpft), höchstens ±25°
+        tx = THREE.MathUtils.clamp(Math.atan2(vy, Math.max(4, Math.abs(speed(s)))) * 0.8, -0.45, 0.45);
+        tz = this.tiltZ * 0.98;
+      }
+    }
+    this.tiltX = THREE.MathUtils.damp(this.tiltX, tx, grounded ? 12 : 2.5, dt);
+    this.tiltZ = THREE.MathUtils.damp(this.tiltZ, tz, 10, dt);
+    this.tilt.rotation.set(this.tiltX, 0, this.tiltZ, 'YXZ');
+    // Landung: Einfedern je nach Fallgeschwindigkeit, danach gedämpfte Feder
+    if (grounded && this.airborne && this.fallSpeed > 2) {
+      this.squashV = Math.min(2.2, this.fallSpeed * 0.16);
+    }
+    if (!grounded) this.fallSpeed = Math.max(0, -vy);
+    this.airborne = !grounded;
+    this.squashV += (-this.squash * 140 - this.squashV * 14) * dt;
+    this.squash = THREE.MathUtils.clamp(this.squash + this.squashV * dt, -0.08, 0.16);
+  }
+
+  // Weltposition der Figur auf einem Sitzplatz (folgt Neigung und Federung der Karosserie).
+  // lean: im Auto zum Schießen aus dem Fenster gelehnt (weiter außen und höher)
+  seatWorld(seat, lean, out) {
+    const T = vehicleStats(this.type);
+    const S = T.seats[seat] || T.seats[0];
+    let x = S.b;
+    let y = this.type === 'moto' && seat > 0 ? MOTO_PILLION_Y : SEAT_Y[this.type];
+    if (lean && this.type === 'car') {
+      x = (S.b < 0 ? -1 : 1) * LEAN_OUT.side;
+      y = LEAN_OUT.y;
+    }
+    out.set(x, y, -S.a);
+    return this.body.localToWorld(out);
   }
 
   // Geometrien und Materialien sind geteilt bzw. zwischengespeichert: nur aus der Szene nehmen

@@ -356,6 +356,7 @@ test('Fahrzeuge: Motorrad nach einem Volltreffer zerstört, Auto nach zwei, Insa
   enemy.hp = enemy.maxHp;
   enemy.armor = 0;
   car.driver = enemy;
+  car.seats[0] = enemy;
   enemy.vehicle = car;
   enemy.x = car.x;
   enemy.z = car.z;
@@ -385,6 +386,7 @@ test('Teams: Fahrzeug eines Teammitglieds nimmt keinen Schaden', () => {
   room.vehicles.set(car.id, car);
   room.vehicleList = [...room.vehicles.values()];
   car.driver = mate;
+  car.seats[0] = mate;
   mate.vehicle = car;
   mate.x = car.x;
   mate.z = car.z;

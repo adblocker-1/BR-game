@@ -16,7 +16,7 @@ import { applyPaperScene, applyMapMood } from './scene/paper.js';
 import { Predictor } from './prediction.js';
 import { NetClock, pickSnapshots, moveFactor, perfNetText } from './netclock.js';
 import { characterStats } from '../../shared/characters.js';
-import { VEHICLE_KINDS, ENTER_RANGE, vehicleStats, vehicleDistance, rayVehicle } from '../../shared/vehicles.js';
+import { VEHICLE_KINDS, ENTER_RANGE, vehicleStats, vehicleDistance, rayVehicle, seatPosition, leanOutSpot } from '../../shared/vehicles.js';
 import { VehicleModel } from './scene/vehicles.js';
 import { MateMarker } from './scene/mateMarker.js';
 import { RocketView } from './scene/rockets.js';
@@ -384,9 +384,9 @@ export class Game {
     for (const it of data.loot) this.addLoot(it);
     // Fahrzeuge der Karte (Tokio: Autos und Motorräder, Bergtal: Motorräder)
     this.vehicles = new Map();
-    this.driverOf = new Map(); // Spieler-ID → Fahrzeug-ID (aus dem letzten Snapshot)
+    this.seatOf = new Map(); // Spieler-ID → { v: Fahrzeug-ID, seat: Platz } (aus dem letzten Snapshot)
     this.engines = new Map(); // Fahrzeug-ID → laufendes Motorgeräusch
-    for (const v of data.vehicles || []) this.addVehicle(v.i, v.t, [v.i, VEHICLE_KINDS.indexOf(v.t), v.x, v.y, v.z, v.h, v.hp, 0, 0, 0]);
+    for (const v of data.vehicles || []) this.addVehicle(v.i, v.t, [v.i, VEHICLE_KINDS.indexOf(v.t), v.x, v.y, v.z, v.h, v.hp, 0, 0, 0, [], 1]);
     this.drivingId = 0;
     this.driveHinted = false;
     this.skidT = 0;
@@ -482,10 +482,10 @@ export class Game {
   // Fahrzeug anlegen (Modell + zuletzt bekannter Zustand aus dem Snapshot)
   addVehicle(id, type, entry) {
     const damaged = Boolean(this.world?.ruins);
-    const model = new VehicleModel(type, id, { damaged });
+    const model = new VehicleModel(type, id, { damaged, world: this.world });
     model.root.visible = false;
     this.scene.add(model.root);
-    const v = { id, type, model, entry, hp: entry[6], driver: 0, inView: false, pos: new THREE.Vector3(entry[2], entry[3], entry[4]), h: entry[5], speed: 0, steer: 0, smokeT: 0, dead: false, smolder: damaged && id % 2 === 0 };
+    const v = { id, type, model, entry, hp: entry[6], driver: 0, seats: entry[10] || [], inView: false, pos: new THREE.Vector3(entry[2], entry[3], entry[4]), h: entry[5], speed: 0, steer: 0, smokeT: 0, dead: false, smolder: damaged && id % 2 === 0 };
     this.vehicles.set(id, v);
     return v;
   }
@@ -564,7 +564,7 @@ export class Game {
 
   // Fahrzeugliste aus dem Snapshot: Zustand, Fahrer, Sichtbarkeit; Hindernisse für die eigene Vorhersage
   onVehicles(vmap) {
-    this.driverOf.clear();
+    this.seatOf.clear();
     const obstacles = [];
     for (const v of this.vehicles.values()) v.inView = false;
     for (const arr of vmap.values()) {
@@ -575,8 +575,9 @@ export class Game {
       v.inView = true;
       v.hp = arr[6];
       v.driver = arr[7];
-      if (arr[7]) this.driverOf.set(arr[7], arr[0]);
-      if (arr[7] !== this.myId) obstacles.push({ id: arr[0], type: v.type, x: arr[2], y: arr[3], z: arr[4], h: arr[5] });
+      v.seats = arr[10] || [];
+      v.seats.forEach((id, seat) => id && this.seatOf.set(id, { v: arr[0], seat }));
+      if (!v.seats.includes(this.myId)) obstacles.push({ id: arr[0], type: v.type, x: arr[2], y: arr[3], z: arr[4], h: arr[5] });
     }
     this.prediction.vehicles = obstacles;
   }
@@ -590,8 +591,11 @@ export class Game {
       const countAmmo = (m) => m.sl.reduce((a, s) => a + (s ? s[1] : 0), 0);
       if (me.hp > prevMe.hp || me.ar > prevMe.ar || countAmmo(me) > countAmmo(prevMe) || me.sl.filter(Boolean).length > prevMe.sl.filter(Boolean).length) this.sfx.pickup();
     }
-    const drivingId = me.dv ? me.dv[0] : 0;
-    if (drivingId !== this.drivingId) this.onDrivingChange(drivingId);
+    // Eigenes Fahrzeug (am Steuer oder als Mitfahrer) und Platz
+    const drivingId = me.dv ? me.dv[0] : me.vs ? me.vs[0] : 0;
+    const seat = me.dv ? 0 : me.vs ? me.vs[1] : -1;
+    if (drivingId !== this.drivingId) this.onDrivingChange(drivingId, seat);
+    this.mySeat = seat;
     if (this.prediction.reconcile(me, this.myAlive)) {
       // Erster Zustand: auf dem Drachen in Flugrichtung schauen, sonst zur Kartenmitte
       this.input.yaw = me.rd && this.dragonRoute ? dragonYaw(this.dragonRoute) : Math.atan2(me.x, me.z);
@@ -599,8 +603,8 @@ export class Game {
     }
   }
 
-  // Eigenes Ein- und Aussteigen (vom Server bestätigt)
-  onDrivingChange(id) {
+  // Eigenes Ein- und Aussteigen (vom Server bestätigt). seat 0 = am Steuer, > 0 = Mitfahrer
+  onDrivingChange(id, seat = 0) {
     this.drivingId = id;
     const v = this.vehicles.get(id);
     if (v) {
@@ -608,12 +612,30 @@ export class Game {
       this.input.yaw = v.h;
       this.input.pitch = -0.18;
       this.input.lastLookAt = 0;
-      if (!this.driveHinted) {
+      const b = this.input.binds;
+      if (seat === 0 && !this.driveHinted) {
         this.driveHinted = true;
-        const b = this.input.binds;
-        this.hud.toast(`${b.label('fwd')} Gas · ${b.label('back')} Bremse/Rückwärts · ${b.label('left')}/${b.label('right')} lenken · ${b.label('jump')} Handbremse · ${b.label('vehicle')} aussteigen`);
+        this.hud.toast(`${b.label('fwd')} Gas · ${b.label('back')} Bremse/Rückwärts · ${b.label('left')}/${b.label('right')} lenken · ${b.label('jump')} Handbremse · ${b.label('seat')} Platz wechseln · ${b.label('vehicle')} aussteigen`);
+      } else if (seat > 0 && !this.rideHinted) {
+        this.rideHinted = true;
+        this.hud.toast(`Mitfahrer: zielen und schießen wie zu Fuß · ${b.label('seat')} Platz wechseln · ${b.label('vehicle')} aussteigen`);
       }
     }
+  }
+
+  // Sitzt die Figur in einem Fahrzeug? Liefert { car, seat } oder null
+  occupantOf(id) {
+    const o = this.seatOf.get(id);
+    const car = o ? this.vehicles.get(o.v) : null;
+    return car && !car.dead ? { car, seat: o.seat } : null;
+  }
+
+  // Eigener Platz als Mitfahrer (vom Server bestätigt): { car, seat } oder null
+  myPassengerSeat() {
+    const P = this.myAlive ? this.local?.passenger : null;
+    if (!P) return null;
+    const car = this.vehicles.get(P.id);
+    return car && !car.dead ? { car, seat: P.seat } : null;
   }
 
   // Lautstärke eines Geräuschs an einer Stelle (linear mit der Entfernung zur Kamera)
@@ -977,6 +999,7 @@ export class Game {
     if (!slot) return;
     const id = WEAPON_IDS[slot[0]];
     const W = weaponStats(id, slot[2]);
+    if (this.local.passenger && W.type === 'melee') return; // als Mitfahrer keine Klinge
     const me = this.players.get(this.myId);
     if (W.type === 'melee') {
       this.localCd = W.cooldown;
@@ -993,7 +1016,8 @@ export class Game {
     this.predictedAmmo--;
     this.localCd = W.cooldown;
     this.localBloom = addBloom(W, this.localBloom || 0);
-    const piv = aimPivot(this.local, this.input.yaw);
+    const seatAt = this.local.passenger ? this.players.get(this.myId)?.pos : null; // Mitfahrer: dargestellter Platz
+    const piv = aimPivot(seatAt ? { ...this.local, x: seatAt.x, y: seatAt.y, z: seatAt.z } : this.local, this.input.yaw);
     const dir = aimDirection(this.input.yaw, this.input.pitch);
     if (W.rocket) {
       // Rakete sofort zeigen; der Server bestätigt sie (rl) und meldet die Explosion (rx)
@@ -1011,7 +1035,7 @@ export class Game {
     if (t === Infinity) t = W.range;
     // Leuchtspur endet an einer Karosserie (wie auf dem Server)
     for (const v of this.vehicles.values()) {
-      if (!v.inView || v.dead) continue;
+      if (!v.inView || v.dead || v.id === this.local.passenger?.id) continue;
       const tv = rayVehicle({ type: v.type, x: v.pos.x, y: v.pos.y, z: v.pos.z, h: v.h }, piv.x, piv.y, piv.z, dir.x, dir.y, dir.z);
       if (tv < t) t = tv;
     }
@@ -1152,7 +1176,7 @@ export class Game {
     const [a, b] = pair;
     const va = a.vehicles?.get(id);
     const vb = b.vehicles?.get(id) || va;
-    if (!va) return vb ? { x: vb[2], y: vb[3], z: vb[4], h: vb[5], speed: vb[8], steer: vb[9] } : null;
+    if (!va) return vb ? { x: vb[2], y: vb[3], z: vb[4], h: vb[5], speed: vb[8], steer: vb[9], grounded: vb[11] !== 0 } : null;
     const k = va === vb ? 1 : moveFactor(a.t, b.t, renderT, va[2], va[4], vb[2], vb[4]);
     return {
       x: va[2] + (vb[2] - va[2]) * k,
@@ -1161,6 +1185,7 @@ export class Game {
       h: lerpAngle(va[5], vb[5], k),
       speed: va[8] + (vb[8] - va[8]) * k,
       steer: vb[9],
+      grounded: vb[11] !== 0,
     };
   }
 
@@ -1169,6 +1194,7 @@ export class Game {
     if (!this.vehicles?.size) return;
     const renderT = this.clock.renderTime(performance.now() / 1000);
     const D = this.myAlive ? this.local?.drive : null;
+    const rideId = this.myAlive ? this.local?.passenger?.id : 0;
     const cam = this.camera.position;
     const engines = [];
     for (const v of this.vehicles.values()) {
@@ -1206,7 +1232,7 @@ export class Game {
           this.effects.smoke(at, frac < 0.2 ? '#3d3742' : '#77737d', frac < 0.2 ? 1.5 : 1.1, 1.5, 1.8, 0.3);
         }
       }
-      if ((v.driver || Math.abs(v.speed) > 0.5) && d2 < ENGINE_RANGE ** 2) engines.push({ v, d2, mine: !!D && D.id === v.id });
+      if ((v.driver || Math.abs(v.speed) > 0.5) && d2 < ENGINE_RANGE ** 2) engines.push({ v, d2, mine: (!!D && D.id === v.id) || v.id === rideId });
     }
     // Nach dem Partieende verstummen die Motoren (das Siegesbild hat eigene Musik)
     this.updateEngines(this.ended ? [] : engines, realDt);
@@ -1240,7 +1266,8 @@ export class Game {
       // Vier Gänge: die Drehzahl steigt je Gang und fällt beim Schalten
       const gear = Math.min(3, Math.floor(ratio * 4));
       const rpm = ratio < 0.02 ? 0.05 : 0.18 + (ratio * 4 - gear) * 0.62 + gear * 0.05;
-      const load = mine ? ((this.lastKeys & (KEY.FWD | KEY.BACK)) ? 1 : 0) : Math.min(1, ratio * 1.5);
+      const driving = mine && this.local?.drive?.id === v.id; // als Mitfahrer bestimmt das Tempo die Last
+      const load = driving ? ((this.lastKeys & (KEY.FWD | KEY.BACK)) ? 1 : 0) : Math.min(1, ratio * 1.5);
       const vol = mine ? 1 : (1 - Math.sqrt(d2) / ENGINE_RANGE) ** 2 * 0.8;
       e.set(rpm, load, vol, mine ? 0 : this.sfx.spot(v.pos.x, v.pos.z, ENGINE_RANGE).pan);
     }
@@ -1264,15 +1291,27 @@ export class Game {
       let climb = false;
       let riding = false;
       let car = null; // Fahrzeug, in dem die Figur sitzt
+      let seat = 0; // Platz darin (0 = Fahrer)
+      let lean = false; // Mitfahrer lehnt sich zum Schießen aus dem Autofenster
+      let twist = 0; // Oberkörperdrehung gegenüber der Sitzrichtung
       let downed = false;
       if (p.marker) p.marker.sprite.visible = false;
       if (p.id === this.myId && this.local && this.myAlive) {
         if (this.local.drive) car = this.vehicles.get(this.local.drive.id) || null;
+        const ride = this.myPassengerSeat();
         riding = this.riding;
         if (riding) {
           // Auf dem Sattel sitzen (der Drache fliegt nach der geschätzten Serverzeit)
           this.dragon.seatPosition(p.pos);
           p.prev.copy(p.pos);
+        } else if (ride) {
+          // Mitfahrer: auf dem eigenen Platz des dargestellten Fahrzeugs
+          car = ride.car;
+          seat = ride.seat;
+          const at = seatPosition({ type: car.type, x: car.pos.x, z: car.pos.z, h: car.h }, seat);
+          p.pos.set(at.x, car.pos.y, at.z);
+          if ((this.lastKeys & KEY.FIRE) || this.input.aiming) this.leanUntil = this.time + 1;
+          lean = car.type === 'car' && this.time < (this.leanUntil || 0);
         } else this.prediction.displayPosition(p.pos, this.inputAcc / TICK_DT);
         p.yaw = riding ? dragonYaw(this.dragonRoute) : this.input.yaw;
         p.pitch = this.input.pitch;
@@ -1316,15 +1355,22 @@ export class Game {
           p.seen = false;
           continue;
         }
+        let at = s;
         if (s.flags & FLAG.DRIVE) {
-          car = this.vehicles.get(this.driverOf.get(p.id)) || null;
+          const o = this.occupantOf(p.id);
+          car = o ? o.car : null;
           if (!car || !car.model.root.visible) {
             m.root.visible = false;
             p.prev.set(s.x, s.y, s.z);
             continue;
           }
+          // Auf den Platz des dargestellten Fahrzeugs setzen (gleiche Überblendung wie das Fahrzeug)
+          seat = o.seat;
+          const sp = seatPosition({ type: car.type, x: car.pos.x, z: car.pos.z, h: car.h }, seat);
+          at = { x: sp.x, y: car.pos.y, z: sp.z };
+          lean = (s.flags & FLAG.LEAN) !== 0;
         }
-        p.pos.set(s.x, s.y, s.z);
+        p.pos.set(at.x, at.y, at.z);
         p.yaw = s.yaw;
         p.pitch = s.pitch;
         p.weapon = s.weapon;
@@ -1411,15 +1457,20 @@ export class Game {
       if (grounded && Math.hypot(p.pos.x,p.pos.z)<13.5) m.root.position.y+=0.05;
       m.root.rotation.y = p.yaw;
       if (car) {
-        // Im Auto unsichtbar (hinter den Scheiben), auf dem Motorrad im Sattel in Fahrtrichtung
+        // Sitzend auf dem eigenen Platz (Auto: hinter den getönten Scheiben). Die Lage folgt der geneigten
+        // Karosserie. Mitfahrer drehen sich zum Ziel; im Auto lehnen sie sich dabei aus dem Fenster.
         riding = true;
         gliding = false;
         grounded = true;
-        if (car.type === 'car') m.root.visible = false;
-        else {
-          m.root.position.set(car.pos.x + Math.sin(car.h) * 0.22, car.pos.y + 0.74, car.pos.z + Math.cos(car.h) * 0.22);
-          m.root.rotation.y = car.h;
+        car.model.seatWorld(seat, lean, m.root.position);
+        // Mitfahrer drehen den Oberkörper bis 85° zum Ziel, darüber hinaus dreht sich die ganze Figur
+        let yaw = car.h;
+        if (seat > 0) {
+          const d = Math.atan2(Math.sin(p.yaw - car.h), Math.cos(p.yaw - car.h));
+          twist = THREE.MathUtils.clamp(d, -1.5, 1.5);
+          yaw = car.h + d - twist;
         }
+        m.root.rotation.y = yaw;
       }
       const gap = p.pos.y - groundHeight(this.world, p.pos.x, p.pos.z, p.pos.y);
       m.shadow.visible = p.alive && !riding && gap < 4 && gap > -0.15;
@@ -1432,7 +1483,7 @@ export class Game {
       const distant = p.id !== this.myId && camD2 > 55 ** 2;
       const [lodNear, lodFar] = this.quality.lod || [22, 60];
       m.setLod(camD2 > lodFar ** 2 ? 2 : camD2 > lodNear ** 2 ? 1 : 0);
-      m.update(dt, { distant, heightAt:this.world.heightAt, speed: riding ? 0 : p.speed, moveF: p.moveF, moveR: p.moveR, vy: riding ? 0 : p.vy, grounded: grounded || riding, gliding, freefall, alive: p.alive, pitch: p.pitch, sprint, crouch, slide, riding, climb, downed: downed && p.alive });
+      m.update(dt, { distant, heightAt:this.world.heightAt, speed: riding ? 0 : p.speed, moveF: p.moveF, moveR: p.moveR, vy: riding ? 0 : p.vy, grounded: grounded || riding, gliding, freefall, alive: p.alive, pitch: p.pitch, sprint, crouch, slide, riding, climb, downed: downed && p.alive, twist });
       p.downed = downed && p.alive;
       if (m.nameTag) {
         const d = p.pos.distanceTo(this.camera.position);
@@ -1470,6 +1521,7 @@ export class Game {
       }
     }
     const drive = this.myAlive ? this.local?.drive : null;
+    const pass = this.myPassengerSeat(); // als Mitfahrer: Schulterkamera wie zu Fuß (zielen, Ich-Sicht)
     this.updateScope(dt, gliding, riding || !!drive);
     if (!target) {
       this.camera.position.set(0, 90, 120);
@@ -1488,10 +1540,11 @@ export class Game {
     const pitch = this.input.pitch;
     const piv = drive
       ? { x: target.x, y: target.y + (drive.type === 'moto' ? 1.75 : 2.1), z: target.z }
+      : pass ? aimPivot({ ...this.local, crouching: false, downed: false, x: target.x, y: target.y, z: target.z }, yaw)
       : aimPivot(riding ? { x: target.x, y: target.y + 0.6, z: target.z } : this.myAlive && this.local ? { ...this.local, x: target.x, y: target.y, z: target.z } : target, yaw);
     const dir = aimDirection(yaw, pitch);
     // Sanft vom Drachen zum Gleitflug und zur Schulter wechseln. Kollisionen sofort berücksichtigen.
-    const desired = drive ? (drive.type === 'moto' ? 5.8 : 7.8) : riding ? 17 : freefall ? 6.5 : gliding ? 7.5 : this.myAlive ? CAM_DIST : 6;
+    const desired = drive ? (drive.type === 'moto' ? 5.8 : 7.8) : pass ? (pass.car.type === 'moto' ? 4.6 : 5.6) : riding ? 17 : freefall ? 6.5 : gliding ? 7.5 : this.myAlive ? CAM_DIST : 6;
     this.followDistance = THREE.MathUtils.damp(this.followDistance, desired, 6, dt);
     let dist = this.followDistance;
     const t = raycastWorld(this.world, piv.x, piv.y, piv.z, -dir.x, -dir.y, -dir.z, dist + 0.3);
@@ -1750,7 +1803,8 @@ export class Game {
       this.crossGap = gap;
       document.getElementById('crosshair')?.style.setProperty('--gap', `${gap}px`);
     }
-    const drive = this.myAlive && !this.ended ? this.local?.drive : null;
+    // Am Steuer oder als Mitfahrer: kein Aufnehmen, kein Wiederbeleben
+    const drive = this.myAlive && !this.ended ? this.local?.drive || (this.local?.passenger ? this.myPassengerSeat()?.car : null) : null;
     hud.setSpeedLines(this.graphics.speedlines && this.myAlive && !!this.local && (this.local.sprinting || this.local.gliding || this.local.sliding || (!!drive && Math.abs(drive.speed) > 18)));
     hud.setZone(this.zone);
     hud.setAlive(this.aliveCount, this.total, selfP ? selfP.kills : 0, this.teamSize > 1 ? this.aliveTeams : null);
@@ -1789,20 +1843,23 @@ export class Game {
       }
     }
     // Fahrzeug: Einsteigen anbieten bzw. am Steuer Zustand und Tempo zeigen
+    const pass = this.myPassengerSeat();
     const near = !drive && !downed && this.myAlive && !this.ended && this.local && !this.local.gliding && !this.riding ? this.nearestVehicle() : null;
     const key = (id) => `[${this.input.binds.label(id)}] `;
     if (near && !prompt) {
-      prompt = `${key('vehicle')}Einsteigen: ${vehicleStats(near.type).name}`;
+      prompt = `${key('vehicle')}Einsteigen: ${vehicleStats(near.type).name}${near.driver ? ' (Mitfahrer)' : ''}`;
       hud.setPromptColor('#9fe4ff');
     }
     if (drive) {
-      const v = this.vehicles.get(drive.id);
-      const T = vehicleStats(drive.type);
+      const v = pass ? pass.car : this.vehicles.get(drive.id);
+      const T = vehicleStats(v ? v.type : drive.type);
+      const kbd = (id) => `<kbd>${escapeKey(this.input.binds.label(id))}</kbd>`;
+      const free = v ? v.seats.filter((id) => !id).length : 0;
       hud.setVehicle({
-        name: T.name,
+        name: pass ? `${T.name} · Mitfahrer` : T.name,
         hp: v ? v.hp / T.hp : 1,
-        kmh: Math.round(Math.abs(drive.speed) * 3.6),
-        hint: `<kbd>${escapeKey(this.input.binds.label('vehicle'))}</kbd> Aussteigen`,
+        kmh: Math.round(Math.abs(drive.speed || 0) * 3.6),
+        hint: `${free ? `${kbd('seat')} Platz wechseln · ` : ''}${kbd('vehicle')} Aussteigen`,
       });
     } else hud.setVehicle(null);
     hud.setGliding(!!(this.myAlive && this.local?.gliding));
@@ -1835,13 +1892,17 @@ export class Game {
     this.minimap.draw(selfP && this.myAlive ? { x: selfP.pos.x, z: selfP.pos.z } : null, this.input.yaw, this.zone, markers, dragonPos);
   }
 
-  // Nächstes freies Fahrzeug in Einstiegsweite der eigenen Figur (wie auf dem Server)
+  // Nächstes Fahrzeug mit freiem Platz in Einstiegsweite der eigenen Figur (wie auf dem Server:
+  // besetzte nur, wenn alle Insassen aus dem eigenen Team sind)
   nearestVehicle() {
     const L = this.local;
     let best = null;
     let bestD = ENTER_RANGE;
     for (const v of this.vehicles.values()) {
-      if (!v.inView || v.dead || v.driver || Math.abs(v.pos.y - L.y) > 1.8) continue;
+      if (!v.inView || v.dead || Math.abs(v.pos.y - L.y) > 1.8) continue;
+      const seats = v.seats.length ? v.seats : [v.driver];
+      if (seats.length >= vehicleStats(v.type).seats.length && seats.every((id) => id)) continue;
+      if (seats.some((id) => id && !this.mates.has(id))) continue;
       const d = vehicleDistance({ type: v.type, x: v.pos.x, z: v.pos.z, h: v.h }, L.x, L.z);
       if (d <= bestD) {
         bestD = d;

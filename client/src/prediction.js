@@ -49,7 +49,8 @@ export class Predictor {
     if (L.drive) {
       stepVehicle(this.world, L.drive, keys, dt);
       seat(L);
-    } else if (!L.riding) {
+    } else if (!L.riding && !L.passenger) {
+      // Mitfahrer: Position bestimmt das Fahrzeug (die Darstellung setzt die Figur auf ihren Platz)
       stepPlayer(this.world, L, keys, yaw, dt);
       if (this.vehicles.length) pushOutOfVehicles(L, this.vehicles);
     }
@@ -88,6 +89,7 @@ export class Predictor {
     const bz = L.z;
     const bh = L.drive ? L.drive.h : 0;
     const wasDriving = L.drive ? L.drive.id : 0;
+    const wasPassenger = L.passenger ? `${L.passenger.id}:${L.passenger.seat}` : '';
     L.x = me.x;
     L.y = me.y;
     L.z = me.z;
@@ -100,10 +102,10 @@ export class Predictor {
     applyStance(L, me);
     applyDrive(L, me);
     this.pending = this.pending.filter((p) => p.s > me.s);
-    if (replay && !L.riding) for (const p of this.pending) this.step(p.k, p.y);
+    if (replay && !L.riding && !L.passenger) for (const p of this.pending) this.step(p.k, p.y);
     const S = this.smooth;
-    // Ein- oder Aussteigen: neue Lage sofort zeigen (kein Gleiten vom Sitz zur Tür)
-    if ((L.drive ? L.drive.id : 0) !== wasDriving) {
+    // Ein- oder Aussteigen, Platzwechsel: neue Lage sofort zeigen (kein Gleiten vom Sitz zur Tür)
+    if ((L.drive ? L.drive.id : 0) !== wasDriving || (L.passenger ? `${L.passenger.id}:${L.passenger.seat}` : '') !== wasPassenger) {
       S.x = S.y = S.z = S.h = 0;
       this.savePrev();
       return false;
@@ -178,6 +180,8 @@ function seat(L) {
 
 // Eigenes Fahrzeug aus dem Snapshot (dv = [ID, Typ, x, y, z, Richtung, Tempo, vy, am Boden])
 function applyDrive(L, me) {
+  // Als Mitfahrer: vs = [Fahrzeug-ID, Platz]
+  L.passenger = Array.isArray(me.vs) ? { id: me.vs[0], seat: me.vs[1] } : null;
   const dv = me.dv;
   if (!dv) {
     L.drive = null;

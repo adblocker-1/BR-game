@@ -23,6 +23,8 @@ export const VEHICLES = {
     ram: 4.5, // Schaden je m/s über 3 m/s beim Überfahren
     crash: 9, // Fahrzeugschaden je m/s Aufprall über 7 m/s
     mass: 3,
+    // Sitzplätze: a = vorwärts, b = rechts (m ab Fahrzeugmitte). Platz 0 = Fahrer (Lenkrad links)
+    seats: [{ a: 0.05, b: -0.42 }, { a: 0.05, b: 0.42 }, { a: -0.8, b: -0.42 }, { a: -0.8, b: 0.42 }],
   },
   moto: {
     id: 'moto', name: 'Motorrad',
@@ -36,6 +38,8 @@ export const VEHICLES = {
     ram: 2.8,
     crash: 7,
     mass: 1,
+    // Fahrer und Sozius hintereinander
+    seats: [{ a: -0.22, b: 0 }, { a: -0.62, b: 0 }],
   },
 };
 
@@ -47,6 +51,11 @@ export const EXPLOSION_RADIUS = 6;
 export const EXPLOSION_DAMAGE = 70;
 export const RUNOVER_MIN_SPEED = 4; // langsamer schiebt das Fahrzeug nur
 export const CRASH_MIN_SPEED = 7;
+export const MAX_GROUND_VY = 18; // m/s: steiler kann ein Fahrzeug am Boden nicht hoch- oder runterfahren
+export const TAKEOFF_TOLERANCE = 0.02; // m je Schritt, die der Boden unter der Flugbahn liegen darf (Federweg)
+export const LAND_IMPACT_MIN = 10; // m/s senkrecht zum Boden, ab denen eine Landung als Aufprall zählt
+// Mitfahrer im Auto, die zielen oder schießen, lehnen sich so lange aus dem Fenster (treffbar)
+export const LEAN_OUT_SECONDS = 1;
 
 const TWO_PI = Math.PI * 2;
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -65,8 +74,37 @@ export function createVehicle(id, type, x, y, z, h) {
   const T = vehicleStats(type);
   return {
     id, type, x, y, z, h, speed: 0, vy: 0, vx: 0, vz: 0, onGround: true, steer: 0,
-    hp: T.hp, maxHp: T.hp, driver: null, dead: false, crash: 0,
+    hp: T.hp, maxHp: T.hp, driver: null, seats: T.seats.map(() => null), dead: false, crash: 0,
   };
+}
+
+// Anzahl der Sitzplätze eines Fahrzeugtyps (Platz 0 = Fahrer)
+export function seatCount(type) {
+  return vehicleStats(type).seats.length;
+}
+
+// Weltposition eines Sitzplatzes (Boden des Fahrzeugs, y = v.y)
+export function seatPosition(v, seat) {
+  const S = vehicleStats(v.type).seats[seat] || vehicleStats(v.type).seats[0];
+  return vehicleWorld(v, S.a, S.b);
+}
+
+/**
+ * Wo ein Mitfahrer im Auto treffbar ist, wenn er sich zum Schießen aus dem Fenster lehnt:
+ * Oberkörper vor dem Fenster auf seiner Seite, außerhalb der Karosserie. Liefert { x, z, y0, y1 }.
+ */
+export function leanOutSpot(v, seat) {
+  const T = vehicleStats(v.type);
+  const S = T.seats[seat] || T.seats[0];
+  const side = (S.b < 0 ? -1 : 1) * (T.width / 2 + 0.22);
+  const p = vehicleWorld(v, S.a, side);
+  return { x: p.x, z: p.z, y0: v.y + 0.85, y1: v.y + 1.75 };
+}
+
+// Steigung des Geländes in Fahrtrichtung (nur das Gelände, keine Bordsteine oder Brücken)
+function terrainSlope(world, x, z, fx, fz) {
+  const e = 0.6;
+  return (world.heightAt(x + fx * e, z + fz * e) - world.heightAt(x - fx * e, z - fz * e)) / (2 * e);
 }
 
 /**
@@ -99,9 +137,7 @@ export function stepVehicle(world, v, keys, dt) {
     else sp = approach(sp, 0, ROLL_DRAG * dt);
     if (hand) sp = approach(sp, 0, T.brake * HANDBRAKE * dt);
     // Hangabtrieb entlang der Fahrtrichtung
-    const e = 0.6;
-    const slope = (world.heightAt(v.x + fx * e, v.z + fz * e) - world.heightAt(v.x - fx * e, v.z - fz * e)) / (2 * e);
-    sp -= GRAVITY * 0.55 * slope * dt;
+    sp -= GRAVITY * 0.55 * terrainSlope(world, v.x, v.z, fx, fz) * dt;
     // Über dem Limit (z. B. ins Wasser gefahren) zügig abbremsen statt springen
     if (sp > maxF) sp = Math.max(maxF, sp - 14 * dt);
     if (sp < -maxR) sp = Math.min(-maxR, sp + 14 * dt);
@@ -160,21 +196,38 @@ export function stepVehicle(world, v, keys, dt) {
   v.vx = fx * sp;
   v.vz = fz * sp;
 
-  // Höhe: am Boden folgt das Fahrzeug dem Gelände (auch bergab), sonst Flugphase mit Schwerkraft
+  // Höhe. Am Boden folgt das Fahrzeug dem Gelände und merkt sich, wie schnell es dabei steigt oder fällt (vy).
+  // Fällt der Boden schneller weg, als die Schwerkraft das Fahrzeug von dort herunterzieht (Kuppe, Kante),
+  // hebt es mit diesem Schwung ab und fliegt, bis es wieder aufsetzt. In der Luft lässt es sich nicht steuern.
   let g = groundHeight(world, v.x, v.z, v.y);
-  if (v.onGround && v.vy <= 0 && v.y - g < 0.6) {
-    v.y = g;
-    v.vy = 0;
+  if (v.onGround) {
+    const ballistic = prevY + v.vy * dt - 0.5 * GRAVITY * dt * dt;
+    if (g >= ballistic - TAKEOFF_TOLERANCE) {
+      // Steigrate aus der Geländeneigung (auf Brücken, Dächern und Bordsteinen gilt der Boden als eben,
+      // damit Stufen nicht wie Schanzen wirken)
+      const onTerrain = Math.abs(g - world.heightAt(v.x, v.z)) < 0.05;
+      const rate = onTerrain ? terrainSlope(world, v.x, v.z, fx, fz) * sp : 0;
+      v.vy = clamp(rate, -MAX_GROUND_VY, MAX_GROUND_VY);
+      v.y = g;
+    } else {
+      v.onGround = false;
+      v.vy = Math.max(v.vy - GRAVITY * dt, -45);
+      v.y = ballistic;
+    }
   } else {
     v.vy = Math.max(v.vy - GRAVITY * dt, -45);
     v.y += v.vy * dt;
     g = groundHeight(world, v.x, v.z, Math.max(prevY, v.y));
     if (v.y <= g) {
-      if (v.vy < -10) v.crash = Math.max(v.crash, -v.vy - 3);
+      // Aufprall = Fallgeschwindigkeit gegenüber dem Boden (bergab gelandet tut weniger weh)
+      const onTerrain = Math.abs(g - world.heightAt(v.x, v.z)) < 0.05;
+      const rate = onTerrain ? clamp(terrainSlope(world, v.x, v.z, fx, fz) * sp, -MAX_GROUND_VY, MAX_GROUND_VY) : 0;
+      const impact = rate - v.vy;
+      if (impact > LAND_IMPACT_MIN) v.crash = Math.max(v.crash, impact - 3);
       v.y = g;
-      v.vy = 0;
+      v.vy = rate;
       v.onGround = true;
-    } else v.onGround = false;
+    }
   }
   return v;
 }
@@ -305,12 +358,14 @@ export function rayVehicle(v, ox, oy, oz, dx, dy, dz) {
   return rayBox(lox, oy, loz, ldx, dy, ldz, -hw, v.y + 0.15, -hl, hw, v.y + T.height, hl);
 }
 
-// Ausstiegspunkt neben dem Fahrzeug (links, rechts, hinten, vorn), frei von Hindernissen und anderen Fahrzeugen
-export function exitSpot(world, v, others = []) {
+// Ausstiegspunkt neben dem Fahrzeug (zuerst auf der Seite des Sitzplatzes, dann die andere Seite, hinten, vorn),
+// frei von Hindernissen und anderen Fahrzeugen. side = b des Sitzplatzes (< 0 links, > 0 rechts, 0 = egal)
+export function exitSpot(world, v, others = [], seatSide = -1) {
   const T = vehicleStats(v.type);
   const side = T.width / 2 + PLAYER_RADIUS + 0.3;
   const end = T.length / 2 + PLAYER_RADIUS + 0.3;
-  const options = [[0, -side], [0, side], [-end, 0], [end, 0], [-end, -side], [-end, side]];
+  const first = seatSide > 0 ? side : -side;
+  const options = [[0, first], [0, -first], [-end, 0], [end, 0], [-end, first], [-end, -first]];
   for (const [a, b] of options) {
     const p = vehicleWorld(v, a, b);
     if (pointInsideCollider(world, p.x, p.z, PLAYER_RADIUS + 0.05)) continue;

@@ -1556,7 +1556,8 @@ export class CharacterModel {
     this.torso.rotation.x = lerp(this.torso.rotation.x, -lean * (1 - this.slideK) - 0.19 * impulse - 0.28 * land + 0.2 * flinch + 0.045 * recoil - (swing >= 0 ? 0.18 : 0) + posture, dt * 10);
     // Mit Langwaffe im Anschlag dreht der Oberkörper die linke Schulter etwas vor (die Waffe bleibt auf der Ziellinie)
     const blade = (this.hold?.blade || 0) * this.supportK;
-    this.torso.rotation.y = lerp(this.torso.rotation.y - this.bladeY, twist + this.flinchDir * 0.22 * flinch, dt * 14) + blade;
+    // s.twist: sitzend im Fahrzeug dreht nur der Oberkörper zum Ziel (die Beine bleiben im Sitz)
+    this.torso.rotation.y = lerp(this.torso.rotation.y - this.bladeY, twist + (s.twist || 0) + this.flinchDir * 0.22 * flinch, dt * 14) + blade;
     this.bladeY = blade;
     this.torso.rotation.z = lerp(this.torso.rotation.z, grounded ? -mr * 0.07 * amp : 0, dt * 8);
     this.torso.position.y = 0.99 + Math.sin(this.idleT * 1.9) * 0.005 * (1 - amp);

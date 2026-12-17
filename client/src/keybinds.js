@@ -16,6 +16,7 @@ export const ACTIONS = [
   { id: 'aim', label: 'Zielen / Zielfernrohr (halten)', keys: ['Mouse2', ''] },
   { id: 'use', label: 'Aufnehmen / Tauschen', keys: ['KeyE', ''] },
   { id: 'vehicle', label: 'Einsteigen / Aussteigen (Fahrzeug)', keys: ['KeyF', ''] },
+  { id: 'seat', label: 'Platz wechseln (Fahrzeug)', keys: ['KeyX', ''] },
   { id: 'slot1', label: 'Nahkampf (Feld 1)', keys: ['Digit1', ''] },
   { id: 'slot2', label: 'Waffe 2', keys: ['Digit2', ''] },
   { id: 'slot3', label: 'Waffe 3', keys: ['Digit3', ''] },
