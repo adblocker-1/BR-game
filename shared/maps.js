@@ -110,6 +110,8 @@ export const MAPS = {
     dragon: { offset: 180 },
     // Fahrzeuge: Autos und Motorräder auf den Straßen
     vehicles: { car: 11, sport: 5, moto: 14 },
+    // Shinkansen rast ein paar Mal pro Runde über die Hochbahn (shared/shinkansen.js)
+    shinkansen: true,
   },
 };
 
