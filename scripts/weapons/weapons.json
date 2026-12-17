@@ -1,0 +1,224 @@
+{
+ "pistol": {
+  "src": "/tmp/dl/ph_service_pistol/service_pistol_1k.gltf",
+  "keep": [
+   "service_pistol_pistol_a",
+   "service_pistol_slide_a",
+   "service_pistol_hammer_a",
+   "service_pistol_trigger_a",
+   "service_pistol_magazine_empty"
+  ],
+  "offset": {
+   "service_pistol_magazine_empty": [
+    0.1,
+    0,
+    -0.15
+   ]
+  },
+  "rot": [
+   0,
+   0,
+   90
+  ],
+  "length": 0.29,
+  "tris": 5000,
+  "shift": [
+   0,
+   -0.012,
+   -0.071
+  ]
+ },
+ "revolver": {
+  "src": "/tmp/dl/detective-special-revolver/detectivespecial46.blend",
+  "rot": [
+   0,
+   0,
+   0
+  ],
+  "length": 0.3,
+  "tris": 4000,
+  "dropmat": [
+   "Bullet"
+  ],
+  "shift": [
+   0,
+   -0.019,
+   -0.066
+  ]
+ },
+ "smg": {
+  "src": "/tmp/dl/micro-uzi-untextured/uzi.blend",
+  "drop": [
+   "Cylinder"
+  ],
+  "rot": [
+   0,
+   0,
+   -90
+  ],
+  "length": 0.4,
+  "classes": {
+   "Material": "metal",
+   "Material.001": "polymer"
+  },
+  "shift": [
+   0,
+   -0.042,
+   0.0006
+  ]
+ },
+ "shotgun": {
+  "src": "/tmp/dl/shotgun-1/Shotgun_2_x/Shotgun.blend",
+  "rot": [
+   0,
+   0,
+   0
+  ],
+  "length": 1.25,
+  "classes": {
+   "Synthetic": "metal",
+   "Wood": "wood"
+  },
+  "uv": true,
+  "uvsize": 0.25,
+  "shift": [
+   0,
+   -0.0389,
+   -0.0786
+  ]
+ },
+ "autoshotgun": {
+  "src": "/tmp/dl/saiga-12-shotgun-lowpoly/saiga.blend",
+  "drop": [
+   "Plane"
+  ],
+  "rot": [
+   0,
+   0,
+   90
+  ],
+  "length": 1.2,
+  "classes": {
+   "Material": "wood",
+   "Material.001": "polymer",
+   "Material.002": "metal"
+  },
+  "uv": true,
+  "uvsize": 0.25,
+  "shift": [
+   0,
+   -0.0942,
+   -0.1476
+  ]
+ },
+ "rifle": {
+  "src": "/tmp/dl/machine-gun/MachineGun_x/MachineGun/MachineGun.fbx",
+  "rot": [
+   0,
+   0,
+   0
+  ],
+  "length": 1.1,
+  "tris": 5000,
+  "classes": {
+   "lambert3": "olive",
+   "lambert2": "polymer",
+   "lambert1": "metal"
+  },
+  "shift": [
+   0,
+   -0.0195,
+   -0.1281
+  ]
+ },
+ "lmg": {
+  "src": "/tmp/dl/ak-trio-pack/ak47_1_x/RPK.fbx",
+  "rot": [
+   0,
+   0,
+   180
+  ],
+  "length": 1.25,
+  "imgmap": {
+   "RPK": "/tmp/dl/ak-trio-pack/ak47_1_x/tex/RPKtex.tga",
+   "akmatex": "/tmp/dl/ak-trio-pack/ak47_1_x/tex/akmatex.TGA",
+   "akrough": "/tmp/dl/ak-trio-pack/ak47_1_x/tex/akrough.TGA",
+   "akspec": "/tmp/dl/ak-trio-pack/ak47_1_x/tex/akspec.TGA"
+  },
+  "shift": [
+   0,
+   -0.0656,
+   -0.1733
+  ],
+  "cut": [
+   [
+    -1,
+    1,
+    -0.3,
+    0.075,
+    -0.68,
+    -0.55
+   ]
+  ]
+ },
+ "dmr": {
+  "src": "/tmp/dl/various-small-arms-assault-rifles-sniper-pistol/smallarms_x/dragunov.blend",
+  "rot": [
+   0,
+   0,
+   0
+  ],
+  "length": 1.25,
+  "classes": {
+   "Material": "wood",
+   "Material.001": "metal",
+   "Material.002": "metal",
+   "Material.003": "metal",
+   "Material.004": "darkwood"
+  },
+  "uv": true,
+  "uvsize": 0.25,
+  "shift": [
+   0,
+   -0.0147,
+   -0.25
+  ]
+ },
+ "sniper": {
+  "src": "/tmp/dl/ph_bolt_action_rifle_7_62/bolt_action_rifle_7_62_1k.gltf",
+  "keep": [
+   "bolt_action_rifle_7_62_scope",
+   "bolt_action_rifle_7_62_wrap",
+   "bolt_action_rifle_7_62",
+   "bolt_action_rifle_7_62_bolt_a",
+   "bolt_action_rifle_7_62_trigger"
+  ],
+  "rot": [
+   0,
+   0,
+   90
+  ],
+  "length": 1.4,
+  "tris": 7000,
+  "shift": [
+   0,
+   -0.0954,
+   -0.2482
+  ]
+ },
+ "rocket": {
+  "src": "/tmp/dl/low-poly-rpg7/RPG7_x/RPG7.fbx",
+  "rot": [
+   0,
+   0,
+   90
+  ],
+  "align": true,
+  "length": 1.45,
+  "shift": [
+   0,
+   -0.0376,
+   -0.0786
+  ]
+ }
+}

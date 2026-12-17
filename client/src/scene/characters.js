@@ -7,10 +7,19 @@ import { uniform, sleeves, cargo, headwear, makeHand, makeGripHand } from './war
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { mesh, addOutline, toon, getSoftGradientMap, canvasTexture, lighten, darken, paperBackingMaterial } from './toon.js';
-import { createWeaponMesh, HOLD } from './weapons.js';
+import { createWeaponMesh, holdOf, weaponModelEpoch } from './weapons.js';
 import { getCharacter } from '../../../shared/characters.js';
 import { WEAPON_IDS } from '../../../shared/weapons.js';
 import { FREEFALL_SPEED } from '../../../shared/constants.js';
+
+// Waffe aus der Hand nehmen und ihre eigenen Teile freigeben (geteilte Modelldaten bleiben)
+function disposeWeapon(m) {
+  m.traverse((o) => {
+    if (o.geometry && !o.geometry.userData.shared) o.geometry.dispose();
+    if (o.material?.isShaderMaterial) o.material.dispose();
+  });
+  m.removeFromParent();
+}
 
 const CHUTE_OPEN_TIME = 0.7; // Sekunden, bis der Fallschirm ganz offen ist
 
@@ -1003,6 +1012,15 @@ export class CharacterModel {
 
   // code = Waffenindex | Seltenheit << 4
   setWeapon(code) {
+    // Neue Waffenmodelle geladen: zwischengespeicherte Waffen und Griffhände neu bauen
+    if (this.weaponEpoch !== weaponModelEpoch()) {
+      this.weaponEpoch = weaponModelEpoch();
+      for (const m of this.weaponMeshes.values()) disposeWeapon(m);
+      this.weaponMeshes.clear();
+      for (const h of this.holds.values()) h.right.removeFromParent(), h.left.removeFromParent();
+      this.holds.clear();
+      if (code === this.currentWeapon) this.currentWeapon = -2;
+    }
     if (code === this.currentWeapon) return;
     if (this.currentWeapon >= 0) this.equipT = 0.24;
     this.currentWeapon = code;
@@ -1033,7 +1051,7 @@ export class CharacterModel {
   // Griffhände für eine Waffe: rechts um den Pistolengriff (Waffe sitzt so, dass der Griff in der
   // Faust liegt), links um Handschutz oder Vordergriff. Einmal je Waffe gebaut.
   prepareHold(id) {
-    const H = HOLD[id];
+    const H = holdOf(id);
     if (!H) return null;
     let h = this.holds.get(id);
     if (h) return h;

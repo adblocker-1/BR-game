@@ -14,6 +14,7 @@ import { Minimap } from './minimap.js';
 import { Hud, Menu, LobbyView, showScreen, renderResults, renderVictory, showVictory, wonMatch, $ } from './ui.js';
 import { teamModeName } from '../../shared/teams.js';
 import { preloadTextures } from './assets.js';
+import { loadWeaponModels } from './scene/weapons.js';
 import { mountKeybindEditor, refreshKeyHints } from './keybinds.js';
 import { setupChangelog } from './changelog.js';
 import { setupAuth, fetchAccount, logout } from './auth.js';
@@ -393,9 +394,16 @@ fetchAccount().then((acc) => {
 sfx.setMenuMusic(true);
 
 // Ladeanzeige ausblenden, sobald die Texturen da sind (oder nach Zeitlimit)
-preloadTextures((p) => {
-  $('loading-fill').style.width = `${Math.round(p * 100)}%`;
-}).then(() => {
+// Texturen und Waffenmodelle zählen je zur Hälfte in die Ladeanzeige
+const loadShare = [0, 0];
+const showLoad = (i, p) => {
+  loadShare[i] = p;
+  $('loading-fill').style.width = `${Math.round((loadShare[0] + loadShare[1]) * 50)}%`;
+};
+Promise.all([
+  preloadTextures((p) => showLoad(0, p)),
+  Promise.race([loadWeaponModels(game.renderer, (p) => showLoad(1, p)), new Promise((r) => setTimeout(r, 15000))]),
+]).then(() => {
   $('loading').classList.add('hidden');
 });
 
