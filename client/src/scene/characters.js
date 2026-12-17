@@ -7,7 +7,7 @@ import { uniform, sleeves, cargo, headwear, makeHand, makeGripHand } from './war
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { mesh, addOutline, toon, getSoftGradientMap, canvasTexture, lighten, darken, paperBackingMaterial } from './toon.js';
-import { createWeaponMesh, holdOf, weaponModelEpoch } from './weapons.js';
+import { BOLT_TIME, boltPhase, createWeaponMesh, holdOf, poseBolt, weaponModelEpoch } from './weapons.js';
 import { getCharacter } from '../../../shared/characters.js';
 import { WEAPON_IDS } from '../../../shared/weapons.js';
 import { FREEFALL_SPEED } from '../../../shared/constants.js';
@@ -893,6 +893,7 @@ export class CharacterModel {
     this.impactSpeed = 0;
     this.swingT = 0;
     this.recoilT = 0;
+    this.boltT = 0; // Repetieren (< 0: kurz warten nach dem Schuss, 0–1: Ablauf)
     this.deadT = 0;
     this.hitT = 0;
     this.idleT = Math.random() * 10;
@@ -1029,6 +1030,10 @@ export class CharacterModel {
       if (code === this.currentWeapon) this.currentWeapon = -2;
     }
     if (code === this.currentWeapon) return;
+    if (this.boltT !== 0) {
+      poseBolt(this.currentWeaponMesh()?.userData.bolt, boltPhase(0));
+      this.boltT = 0;
+    }
     if (this.currentWeapon >= 0) this.equipT = 0.24;
     this.currentWeapon = code;
     for (const m of this.weaponMeshes.values()) m.visible = false;
@@ -1149,6 +1154,16 @@ export class CharacterModel {
   recoil() {
     this.recoilT = 0.11;
     this.fireHoldT = 0.8;
+  }
+
+  // Repetierer nach dem Schuss durchladen: Kammerstängel hoch, zurück, vor, runter
+  cycleBolt() {
+    this.boltT = -0.12 / BOLT_TIME;
+    this.fireHoldT = Math.max(this.fireHoldT, 1.3);
+  }
+
+  currentWeaponMesh() {
+    return this.weaponMeshes.get((WEAPON_IDS[this.currentWeapon & 15] || 'blade') + (this.currentWeapon >> 4));
   }
 
   flashHit() {
@@ -1752,6 +1767,17 @@ export class CharacterModel {
     if (land > 0) {
       shL.z -= 0.25 * land;
       shR.z += 0.25 * land;
+    }
+    if (this.boltT !== 0) {
+      this.boltT += dt / BOLT_TIME;
+      if (this.boltT >= 1) this.boltT = 0;
+      const B = boltPhase(Math.max(0, this.boltT));
+      poseBolt(this.currentWeaponMesh()?.userData.bolt, B);
+      // Waffe beim Durchladen etwas gesenkt
+      if (armed) {
+        shR.x -= 0.16 * B.tilt;
+        shL.x -= 0.12 * B.tilt;
+      }
     }
     if (equip > 0) {
       shR.x -= 0.85 * equip;

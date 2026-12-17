@@ -20,7 +20,7 @@ export const SHOT_RANGE = { blade: 40, pistol: 90, revolver: 110, smg: 90, rifle
 
 // Schussklang je Waffe:
 // crack = Knall (Rauschen über 3 kHz), body = [Filter von, Filter bis, Dauer, Pegel],
-// thump = Druck [Hz von, Hz bis, Dauer, Pegel], tail = Nachhall [Dauer, Pegel], mech = Repetieren nach s,
+// thump = Druck [Hz von, Hz bis, Dauer, Pegel], tail = Nachhall [Dauer, Pegel], mech = Repetieren nach s, bolt = Durchladen [entriegeln, zurück, vor, verriegeln] in s,
 // level = Gesamtpegel (Standard 1). Pegel sind im Browser gemessen und aufeinander abgestimmt.
 const GUNS = {
   pistol: { level: 1.25, crack: 0.45, body: [2200, 900, 0.09, 0.55], thump: [170, 70, 0.07, 0.35], tail: [0.35, 0.16] },
@@ -31,7 +31,7 @@ const GUNS = {
   lmg: { crack: 0.45, body: [1500, 650, 0.1, 0.55], thump: [120, 55, 0.08, 0.42], tail: [0.45, 0.2] },
   shotgun: { crack: 0.55, body: [1100, 350, 0.22, 0.8], thump: [100, 40, 0.18, 0.62], tail: [0.8, 0.3], mech: 0.38 },
   autoshotgun: { crack: 0.5, body: [1200, 420, 0.17, 0.7], thump: [110, 45, 0.13, 0.5], tail: [0.6, 0.24] },
-  sniper: { crack: 0.75, body: [1500, 450, 0.22, 0.75], thump: [95, 35, 0.2, 0.62], tail: [1.3, 0.34], mech: 0.55 },
+  sniper: { crack: 0.75, body: [1500, 450, 0.22, 0.75], thump: [95, 35, 0.2, 0.62], tail: [1.3, 0.34], bolt: [0.33, 0.52, 0.71, 0.8] },
 };
 
 const clamp01 = (v) => Math.max(0, Math.min(1, v));
@@ -408,6 +408,15 @@ export class Sfx {
     this.layerNoise(out, t, { dur: G.body[2], f: G.body[0] * p, f2: G.body[1] * p, q: 0.9, gain: G.body[3], attack: 0.001 });
     this.layerTone(out, t, { f: G.thump[0] * p, f2: G.thump[1], dur: G.thump[2], gain: G.thump[3] });
     this.layerNoise(out, t + 0.012, { dur: G.tail[0], type: 'lowpass', f: 1100 * p, f2: 160, q: 0.4, gain: G.tail[1], attack: 0.015, brown: true });
+    if (G.bolt) {
+      // Verschluss durchladen, im Takt der Animation (weapons.js boltPhase): entriegeln, zurück, vor, verriegeln
+      const [up, back, fwd, lock] = G.bolt;
+      this.layerNoise(out, t + up, { dur: 0.035, f: 3000, q: 5, gain: 0.12 });
+      this.layerNoise(out, t + back, { dur: 0.07, f: 1500, f2: 2400, q: 2.5, gain: 0.2, attack: 0.01 });
+      this.layerNoise(out, t + back + 0.04, { dur: 0.03, f: 2900, q: 6, gain: 0.14 });
+      this.layerNoise(out, t + fwd, { dur: 0.06, f: 2300, f2: 1400, q: 2.5, gain: 0.2, attack: 0.008 });
+      this.layerNoise(out, t + lock, { dur: 0.04, f: 2000, q: 5, gain: 0.2 });
+    }
     if (G.mech) {
       // Repetieren bzw. Pumpen: zwei metallische Klicks
       this.layerNoise(out, t + G.mech, { dur: 0.04, f: 2600, q: 4, gain: 0.16 });

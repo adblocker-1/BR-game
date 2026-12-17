@@ -2,9 +2,11 @@
 // den Händen und Unterarmen der eigenen Figur, dazu ein Visier (Kimme und Korn, Rotpunkt, Leuchtkreis oder
 // Klappvisier). Beim Zielen liegt die Visierlinie genau in der Bildmitte, also dort, wo der Schuss hingeht.
 // Alles liegt auf der Ebene VIEW_LAYER und wird nach der Welt gezeichnet (eigene Tiefe), damit die Waffe
-// nicht in Wänden verschwindet.
+// nicht in Wänden verschwindet. Gezeichnet wird mit einer eigenen Kamera (viewCamera): gleicher Standort wie
+// die Spielkamera, aber festes Sichtfeld und naher Clip. So sieht die Waffe bei jedem Sichtfeld (60–100°) und
+// jedem Zoom gleich aus und wird nie vom Clip der Spielkamera angeschnitten.
 import * as THREE from 'three';
-import { createWeaponMesh, holdOf, sightMount } from './weapons.js';
+import { boltPhase, createWeaponMesh, holdOf, poseBolt, sightMount } from './weapons.js';
 import { makeGripHand, makeHand } from './wardrobe.js';
 import { forearm } from './characters.js';
 import { mesh, toon } from './toon.js';
@@ -12,6 +14,32 @@ import { weaponStats } from '../../../shared/weapons.js';
 
 export const VIEW_LAYER = 3;
 
+// Sichtfeld der Waffenkamera aus der Hüfte (Grad); beim Zielen etwas enger (die Waffe rückt näher)
+export const VIEW_FOV = 54;
+export const viewCamera = new THREE.PerspectiveCamera(VIEW_FOV, 1, 0.02, 20);
+viewCamera.matrixAutoUpdate = false; // Lage kommt jedes Bild von der Spielkamera (pipeline.js)
+viewCamera.layers.set(VIEW_LAYER);
+
+// Sichtfeld der Waffenkamera beim Zielen mit Vergrößerung zoom
+export function viewFovFor(zoom, e) {
+  const half = Math.tan(THREE.MathUtils.degToRad(VIEW_FOV / 2)) / (1 + (THREE.MathUtils.clamp(zoom, 1, 2) - 1) * 0.18 * e);
+  return THREE.MathUtils.radToDeg(2 * Math.atan(half));
+}
+
+// Hüfthaltung: Lage des Griffs vor dem Auge [rechts, unten, vorn] (m) und Drehung [nach oben, links, Kippen]
+const HIP = {
+  long: { at: [0.16, -0.205, -0.37], rot: [-0.02, 0.06, -0.1] },
+  pistol: { at: [0.13, -0.17, -0.42], rot: [0.1, 0.12, -0.1] },
+  revolver: { at: [0.13, -0.17, -0.42], rot: [0.1, 0.12, -0.1] },
+  rocket: { at: [0.17, -0.2, -0.34], rot: [0.04, 0.08, -0.06] },
+  // Langer Schaft (Pufferrohr): weiter vorn, sonst füllt er rechts unten das Bild
+  rifle: { at: [0.18, -0.235, -0.42], rot: [0.03, 0.1, -0.1] },
+  smg: { at: [0.16, -0.215, -0.47], rot: [-0.02, 0.08, -0.1] },
+};
+// Zielen: Abstand des Griffs vor dem Auge (m). Zielfernrohre näher (Augenabstand zum Okular),
+// Pistolen mit gestreckten Armen weiter weg. Panzerfaust liegt auf der Schulter: eigener Wert über rear.
+const AIM_GRIP = { pistol: 0.36, revolver: 0.36, dmr: 0.24, sniper: 0.24, lmg: 0.32, shotgun: 0.36 };
+const AIM_GRIP_LONG = 0.3;
 // Je Waffe: Oberkante der Schiene (y), Lage des Visiers entlang des Laufs (z) und bei Kimme und Korn
 // die Positionen von Korn (vorn) und Kimme (hinten). Zielfernrohre: y = Mitte des Rohrs.
 const MOUNT = {
@@ -78,6 +106,7 @@ function addHands(group, id, def) {
   const H = holdOf(id);
   const wrist = new THREE.Group(); // Handgelenk der Schusshand
   group.add(wrist);
+  group.userData.wrist = wrist;
   if (!H) {
     // Klinge: wie an der Figur (Halterung 4,7 cm unter dem Handgelenk, um −90° um x gedreht)
     wrist.matrix.copy(_m.makeRotationX(-Math.PI / 2).setPosition(0, -0.047, 0)).invert();
@@ -97,6 +126,8 @@ function addHands(group, id, def) {
   // Waffe (x, y, z) liegt im Handgelenksraum bei mount + (x, z, −y); hier umgekehrt das Handgelenk im Waffenraum
   wrist.matrix.copy(_m.makeRotationX(-Math.PI / 2).setPosition(c.x, c.y - gz, c.z + gy)).invert();
   wrist.matrix.decompose(wrist.position, wrist.quaternion, wrist.scale);
+  wrist.userData.rest = wrist.position.clone();
+  wrist.userData.restQ = wrist.quaternion.clone();
   attachForearm(def, 1, wrist, new THREE.Vector3(0.15, -1, 0.45));
   // Stützhand: Handfläche unter dem Handschutz (Achse z) bzw. seitlich am senkrechten Griff (Achse y)
   const f = H.fore;
@@ -164,8 +195,83 @@ export function createViewModel(id, rarity, def = null) {
     }
   });
   const box = new THREE.Box3().setFromObject(gun);
+  const H = holdOf(id);
+  const grip = H ? new THREE.Vector3(0, H.grip[0], H.grip[1]) : new THREE.Vector3();
+  const side = m.side || 0;
+  // Zielen: Griff so weit vor dem Auge, dass Visier und Hände gut sitzen (Panzerfaust: Augenpunkt rear)
+  const aimZ = id === 'rocket' ? -(m.rear + 0.3) : -(AIM_GRIP[id] ?? AIM_GRIP_LONG) - grip.z;
   return {
-    group, line, sight, side: m.side || 0, rear: m.rear ?? box.max.z,
+    group, line, sight, side, grip, aimZ,
+    hip: HIP[id] || HIP.long,
+    wrist: group.userData.wrist || null,
+    bolt: gun.userData.bolt || null,
     muzzle: gun.userData.muzzle?.clone() || new THREE.Vector3(0, Math.min(line - 0.04, 0.04), box.min.z),
   };
+}
+
+const _e = new THREE.Euler();
+const _qa = new THREE.Quaternion();
+const _qb = new THREE.Quaternion();
+const _v = new THREE.Vector3();
+const _g = new THREE.Vector3();
+
+// Wo der Knauf des Kammerstängels gerade ist (Waffenraum)
+function knobAt(bolt, p, target) {
+  return target.set(bolt.knob[0] - bolt.axis[0], bolt.knob[1] - bolt.axis[1], bolt.knob[2])
+    .applyAxisAngle(_v.set(0, 0, 1), bolt.lift * p.lift)
+    .add(_g.set(bolt.axis[0], bolt.axis[1], bolt.pull * p.pull));
+}
+
+// Lage der Waffe vor der Kamera. s: e (0 = Hüfte, 1 = Zielen), bob [x, y], sway [x, y], run (Sprint 0–1),
+// kick (Rückstoß 0–1), bolt (Repetieren 0–1). Gedreht wird um den Griff, beim Zielen liegt die Visierlinie
+// genau auf der Bildmitte.
+export function poseViewModel(vm, s) {
+  const g = vm.group, e = s.e, free = 1 - e, run = s.run * free;
+  const B = boltPhase(s.bolt || 0);
+  const hip = vm.hip;
+  // Griff: aus der Hüfte rechts unten, beim Zielen unter der Visierlinie
+  const gx = THREE.MathUtils.lerp(hip.at[0], -vm.side, e);
+  const gy = THREE.MathUtils.lerp(hip.at[1], -vm.line + vm.grip.y, e);
+  const gz = THREE.MathUtils.lerp(hip.at[2], vm.aimZ + vm.grip.z, e);
+  // Repetieren: Waffe nach links gekippt und etwas tiefer, damit die rechte Hand an den Stängel kommt
+  const tilt = B.tilt;
+  _e.set(
+    s.kick * 0.05 + free * hip.rot[0] - run * 0.45 + tilt * 0.12,
+    free * hip.rot[1] + run * 0.55 + tilt * 0.1,
+    free * hip.rot[2] - run * 0.2 + tilt * 0.38,
+  );
+  g.quaternion.setFromEuler(_e);
+  g.position.set(
+    gx + s.bob[0] - s.sway[0] * free - run * 0.04 + tilt * 0.02,
+    gy + s.bob[1] - s.sway[1] * free - run * 0.06 - tilt * 0.05,
+    gz + s.kick * 0.04 - tilt * 0.07,
+  ).sub(_v.copy(vm.grip).applyQuaternion(g.quaternion));
+  poseBolt(vm.bolt, B);
+  // Rechte Hand: vom Griff an den Knauf und mit ihm mit
+  const w = vm.wrist;
+  if (w?.userData.rest) {
+    w.position.copy(w.userData.rest);
+    w.quaternion.copy(w.userData.restQ);
+    if (vm.bolt && B.hand > 0) {
+      const knob = knobAt(vm.bolt, B, _g);
+      w.position.addScaledVector(knob.sub(vm.grip), B.hand);
+      // Hand dreht sich um den Stängel: Handgelenk nach außen, Finger von oben
+      _qa.setFromAxisAngle(_v.set(0, 0, 1), -0.9 * B.hand + 0.6 * B.lift * B.hand);
+      _qb.setFromAxisAngle(_v.set(1, 0, 0), 0.4 * B.hand);
+      w.quaternion.premultiply(_qb).premultiply(_qa);
+    }
+  }
+}
+
+// Weltlage eines Punkts der Waffe (lokal), wie er im Bild der Spielkamera erscheint: Waffe und Welt haben
+// verschiedene Sichtfelder, daher wird der Punkt auf dem Sichtstrahl der Waffenkamera in die Spielkamera übertragen
+export function viewPointToWorld(vm, local, camera, target = new THREE.Vector3()) {
+  const g = vm.group;
+  g.updateMatrix();
+  target.copy(local).applyMatrix4(g.matrix); // Kameraraum (die Gruppe hängt direkt an der Kamera)
+  const k = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) / Math.tan(THREE.MathUtils.degToRad(viewCamera.fov / 2));
+  target.x *= k;
+  target.y *= k;
+  camera.updateMatrixWorld();
+  return target.applyMatrix4(camera.matrixWorld);
 }

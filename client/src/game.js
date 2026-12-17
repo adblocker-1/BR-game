@@ -5,8 +5,8 @@ import { TICK_DT, FLAG, WATER_LEVEL, PICKUP_RANGE, KEY, MAX_PITCH, DOWN_HP, DOWN
 import { WEAPON_IDS, RARITY_COLORS, weaponStats, weaponLabel, addBloom, decayBloom, spreadFactor, aimSpreadFactor } from '../../shared/weapons.js';
 import { dragonAt, dragonYaw } from '../../shared/dragon.js';
 import { DragonModel } from './scene/dragon.js';
-import { createViewModel } from './scene/viewmodel.js';
-import { weaponModelEpoch } from './scene/weapons.js';
+import { createViewModel, poseViewModel, viewCamera, viewFovFor, viewPointToWorld, VIEW_LAYER } from './scene/viewmodel.js';
+import { BOLT_TIME, weaponModelEpoch } from './scene/weapons.js';
 import { buildWorldMesh } from './scene/worldMesh.js';
 import { initSurfaces, setSurfaceResolution } from './scene/surfaces.js';
 import { CharacterModel } from './scene/characters.js';
@@ -56,12 +56,14 @@ function tracerColor(id, r) {
   return id === 'sniper' || id === 'dmr' ? '#c9a2ff' : '#fff1a8';
 }
 
-// Waffe aus der Hüfte in der Ich-Sicht: [rechts, unten, weiter weg, Drehung nach links] (m, rad)
-const HIP = {
-  long: [0.16, -0.18, 0, 0.12],
-  pistol: [0.15, -0.13, 0.22, 0.12],
-  revolver: [0.15, -0.13, 0.22, 0.12],
-};
+// Sichtfeld beim Zielen: echte Vergrößerung (Winkel über den Tangens, nicht einfach geteilt)
+export function zoomFov(fov, zoom) {
+  return THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(fov / 2)) / zoom));
+}
+
+// Hülse nach dem Repetieren (Ich-Sicht)
+const casingGeo = new THREE.CylinderGeometry(0.0045, 0.0045, 0.055, 10).rotateX(Math.PI / 2);
+const casingMat = new THREE.MeshStandardMaterial({ color: '#d2a24c', metalness: 0.9, roughness: 0.3 });
 
 const _qLean = new THREE.Quaternion();
 const _qRoll = new THREE.Quaternion();
@@ -436,6 +438,9 @@ export class Game {
     this.vmSprint = 0;
     this.vmBob = 0;
     this.vmSway = { x: 0, y: 0, yaw: null, pitch: 0 };
+    this.vmBolt = 0; // Repetieren der eigenen Waffe (< 0: Wartezeit nach dem Schuss, 0–1: Ablauf)
+    this.boltK = 0; // 0–1: Zielfernrohr beim Repetieren kurz abgesetzt
+    this.casings = [];
     this.fpT = 0; // 0 = Schulterkamera, 1 = Ich-Perspektive (Start auf dem Drachen: Schulterkamera)
     this.scopeShown = -1;
     this.sightShown = '';
@@ -717,6 +722,9 @@ export class Game {
       this.effects.muzzle(from);
       p.model.recoil();
       this.sfx.shotAt(id, from.x, from.z, 0.8);
+      if (weaponStats(id, f.r).bolt) {
+        p.model.cycleBolt();
+      }
     } else if (f.k === 'j') {
       // Absprung vom Drachen: Wolkenstoß und Geräusch für die eigene Figur
       const p = this.players.get(f.s);
@@ -1028,7 +1036,7 @@ export class Game {
     if (W.rocket) {
       // Rakete sofort zeigen; der Server bestätigt sie (rl) und meldet die Explosion (rx)
       const vm = this.viewModel?.group.visible ? this.viewModel : null;
-      const from = me ? (vm ? vm.group.localToWorld(vm.muzzle.clone()) : me.model.muzzleWorldPosition(new THREE.Vector3())) : null;
+      const from = me ? (vm ? viewPointToWorld(vm, vm.muzzle, this.camera) : me.model.muzzleWorldPosition(new THREE.Vector3())) : null;
       this.rockets.launch(null, this.myId, new THREE.Vector3(piv.x, piv.y, piv.z), new THREE.Vector3(dir.x, dir.y, dir.z), W.range, from);
       if (vm) this.vmKick = 1;
       if (from) this.effects.muzzle(from);
@@ -1049,11 +1057,16 @@ export class Game {
     if (me) {
       // In der Ich-Sicht kommt der Schuss aus der Mündung der Waffe vor der Kamera
       const vm = this.viewModel?.group.visible ? this.viewModel : null;
-      const from = vm ? vm.group.localToWorld(vm.muzzle.clone()) : me.model.muzzleWorldPosition(new THREE.Vector3());
+      const from = vm ? viewPointToWorld(vm, vm.muzzle, this.camera) : me.model.muzzleWorldPosition(new THREE.Vector3());
       if (vm) this.vmKick = 1;
       this.effects.tracer(from, to, tracerColor(id, W.rarity));
       this.effects.muzzle(from);
       me.model.recoil();
+    }
+    if (W.bolt) {
+      // Repetierer: nach dem Schuss den Verschluss durchladen (Ich-Sicht und Figur)
+      this.vmBolt = -0.12 / BOLT_TIME;
+      me?.model.cycleBolt(); // Geräusch kommt mit dem Schuss (audio.js GUNS.sniper.bolt)
     }
     this.sfx.shot(id);
     this.trauma = Math.min(1, this.trauma + (TRAUMA[id] ?? 0.08));
@@ -1600,14 +1613,15 @@ export class Game {
     const sliding = this.myAlive && !!this.local?.sliding;
     const fovTarget = this.baseFov + (drive ? 12 * THREE.MathUtils.smoothstep(speed, 8, 30) : riding ? 6 : freefall ? 9 + 5 * THREE.MathUtils.smoothstep(-this.local.vy, 8, 30) : gliding ? 9 : sliding ? 10 : 6*THREE.MathUtils.smoothstep(speed,6,9.5));
     this.fovNow += (fovTarget - this.fovNow) * Math.min(1, dt * 5);
-    const fov = this.scopeT > 0 ? THREE.MathUtils.lerp(this.fovNow, this.baseFov / this.scopeZoom, this.scopeT) : this.fovNow;
+    const zoomT = this.scopeT * (1 - 0.75 * this.boltK); // beim Repetieren Zielfernrohr kurz abgesetzt
+    const fov = zoomT > 0 ? THREE.MathUtils.lerp(this.fovNow, zoomFov(this.baseFov, this.scopeZoom), zoomT) : this.fovNow;
     if (Math.abs(this.camera.fov - fov) > 0.05) {
       this.camera.fov = fov;
       this.camera.updateProjectionMatrix();
     }
     this.updateViewModel(dt, fov);
     // Umsehen im Zielfernrohr so verlangsamen, dass es sich gleich schnell anfühlt wie ohne
-    this.input.lookScale = Math.min(1, fov / this.baseFov);
+    this.input.lookScale = Math.min(1, Math.tan(THREE.MathUtils.degToRad(fov / 2)) / Math.tan(THREE.MathUtils.degToRad(this.baseFov / 2)));
     // In der Lichtebene auf ganze Schattenpixel einrasten. Das stabilisiert
     // ruhende Kanten, wenn sich die Kamera langsam bewegt.
     const center = this.sun.target.position.copy(target);
@@ -1641,7 +1655,11 @@ export class Game {
     // Schnell rein, etwas schneller raus; Zielfernrohre brauchen etwas länger als offene Visiere
     const inRate = W?.aim?.sight === 'scope' ? 7 : 10;
     this.scopeT = THREE.MathUtils.clamp(this.scopeT + (want ? dt * inRate : -dt * 11), 0, 1);
-    const shown = Math.round(THREE.MathUtils.smoothstep(this.scopeT, 0.6, 1) * 100) / 100;
+    // Repetieren (nur mit Zielfernrohr): Auge kurz vom Okular, damit man Hand und Verschluss sieht
+    const cycling = this.vmBolt > 0 && this.vmBolt < 0.82 && W?.aim?.sight === 'scope';
+    this.boltK = THREE.MathUtils.damp(this.boltK, cycling ? 1 : 0, cycling ? 14 : 9, dt);
+    if (this.boltK < 0.005) this.boltK = 0;
+    const shown = Math.round(THREE.MathUtils.smoothstep(this.scopeT, 0.6, 1) * (1 - this.boltK) * 100) / 100;
     if (shown !== this.scopeShown) {
       this.scopeShown = shown;
       const el = document.getElementById('scope');
@@ -1686,6 +1704,13 @@ export class Game {
     const show = !!(id && this.viewDist < 1.0 && ((this.scopeT > 0 && aimable) || this.fpT > 0.5));
     this.vmKick = Math.max(0, this.vmKick - dt * 9);
     this.vmSwing = Math.max(0, this.vmSwing - dt / 0.34);
+    if (this.vmBolt !== 0) {
+      const before = this.vmBolt;
+      this.vmBolt += dt / BOLT_TIME;
+      if (before < 0.4 && this.vmBolt >= 0.4) this.ejectCasing();
+      if (this.vmBolt >= 1) this.vmBolt = 0;
+    }
+    this.updateCasings(dt);
     if (!show) {
       if (this.viewModel) this.viewModel.group.visible = false;
       this.vmSway.yaw = null;
@@ -1699,11 +1724,13 @@ export class Game {
         this.camera.remove(this.viewModel.group);
         disposeObject(this.viewModel.group);
       }
+      if (this.viewModel?.id !== id) this.vmBolt = 0; // Waffe gewechselt: Durchladen abgebrochen
       this.viewModel = { key, id, ...createViewModel(id, held[2] || 0, def) };
       this.camera.add(this.viewModel.group);
     }
     const vm = this.viewModel;
     vm.group.visible = !(vm.sight === 'scope' && this.scopeShown > 0.85);
+    vm.group.scale.setScalar(1);
     // Laufen: Wippen; Sprinten: Waffe gesenkt und zur Seite; Umsehen: Waffe zieht kurz nach
     const L = this.local;
     const speed = L ? Math.hypot(L.vx, L.vz) : 0;
@@ -1719,32 +1746,59 @@ export class Game {
     sw.pitch = this.input.pitch;
     sw.x = THREE.MathUtils.damp(THREE.MathUtils.clamp(sw.x + dy * 0.6, -0.06, 0.06), 0, 9, dt);
     sw.y = THREE.MathUtils.damp(THREE.MathUtils.clamp(sw.y - dp * 0.6, -0.05, 0.05), 0, 9, dt);
-    // Gleich groß auf dem Bildschirm, egal wie stark gezoomt wird: Waffe mit dem Zoom um die Kamera skalieren
-    const k = Math.tan(THREE.MathUtils.degToRad(this.baseFov / 2)) / Math.tan(THREE.MathUtils.degToRad(fov / 2));
     const e = aimable ? THREE.MathUtils.smoothstep(this.scopeT, 0.25, 1) : 0;
     const free = 1 - e; // Hüfthaltung: wippt und schwingt nach, im Visier ruhig
     const walk = free * (grounded ? THREE.MathUtils.smoothstep(speed, 0.5, 6) : 0);
     const bobX = Math.sin(this.vmBob) * 0.012 * walk;
     const bobY = -Math.abs(Math.cos(this.vmBob)) * 0.012 * walk;
     const run = this.vmSprint * free;
+    // Waffenkamera: festes Sichtfeld, beim Zielen etwas enger (Visier rückt näher)
+    const vf = viewFovFor(this.scopeZoom || 1, e);
+    if (Math.abs(viewCamera.fov - vf) > 0.01) {
+      viewCamera.fov = vf;
+      viewCamera.updateProjectionMatrix();
+    }
     if (vm.id === 'blade') {
       // Klinge rechts unten, Spitze nach vorn oben; Hieb schräg von rechts oben quer durchs Bild
       const sv = this.vmSwing > 0 ? Math.sin((1 - this.vmSwing) * Math.PI) : 0;
-      vm.group.position.set(0.24 + bobX - sw.x * 0.5 - sv * 0.34, -0.3 + bobY - sw.y * 0.5 - run * 0.04 + sv * 0.06, -0.5 - sv * 0.05)
-        .multiplyScalar(k);
-      vm.group.scale.setScalar(k);
+      vm.group.position.set(0.24 + bobX - sw.x * 0.5 - sv * 0.34, -0.3 + bobY - sw.y * 0.5 - run * 0.04 + sv * 0.06, -0.5 - sv * 0.05);
+      vm.group.scale.setScalar(1);
       vm.group.rotation.set(0.25 - run * 0.4 - sv * 0.3, 0.35 + sv * 0.9, -0.25 + sv * 0.9);
       return;
     }
-    const back = vm.rear + 0.3;
-    const hip = HIP[vm.id] || HIP.long;
-    vm.group.position.set(
-      THREE.MathUtils.lerp(hip[0], 0, e) - vm.side * e + bobX - sw.x * free - run * 0.04,
-      THREE.MathUtils.lerp(hip[1], 0, e) - vm.line + bobY - sw.y * free - run * 0.06,
-      -back - THREE.MathUtils.lerp(hip[2], 0, e) + this.vmKick * 0.04,
-    ).multiplyScalar(k);
-    vm.group.scale.setScalar(k); // Lage und Größe gemeinsam skalieren: die Visierlinie bleibt in der Bildmitte
-    vm.group.rotation.set(this.vmKick * 0.05 + free * 0.1 - run * 0.45, free * hip[3] + run * 0.55, free * -0.12 - run * 0.2);
+    const bolt = this.vmBolt > 0 ? Math.min(1, this.vmBolt) : 0;
+    poseViewModel(vm, { e, bob: [bobX, bobY], sway: [sw.x, sw.y], run: this.vmSprint, kick: this.vmKick, bolt });
+  }
+
+  // Leere Hülse fliegt beim Zurückziehen des Verschlusses rechts aus dem Auswurffenster (nur Ich-Sicht)
+  ejectCasing() {
+    const vm = this.viewModel;
+    if (!vm?.group.visible || !vm.bolt) return;
+    const m = new THREE.Mesh(casingGeo, casingMat);
+    m.layers.set(VIEW_LAYER);
+    m.frustumCulled = false;
+    vm.group.updateMatrix();
+    m.position.set(0.02, vm.bolt.axis[1] + 0.012, -0.04).applyMatrix4(vm.group.matrix);
+    m.quaternion.copy(vm.group.quaternion);
+    this.camera.add(m);
+    const r = Math.random();
+    this.casings.push({ m, life: 0.75, v: new THREE.Vector3(0.9 + r * 0.4, 1.0 + r * 0.3, 0.25), spin: new THREE.Vector3(9, 4 + r * 6, 2) });
+  }
+
+  updateCasings(dt) {
+    for (let i = this.casings.length - 1; i >= 0; i--) {
+      const c = this.casings[i];
+      c.life -= dt;
+      c.v.y -= 7 * dt;
+      c.m.position.addScaledVector(c.v, dt);
+      c.m.rotation.x += c.spin.x * dt;
+      c.m.rotation.y += c.spin.y * dt;
+      c.m.rotation.z += c.spin.z * dt;
+      if (c.life <= 0) {
+        c.m.removeFromParent();
+        this.casings.splice(i, 1);
+      }
+    }
   }
 
   updateWorldFx(dt) {
