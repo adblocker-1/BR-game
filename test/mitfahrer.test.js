@@ -227,9 +227,12 @@ test('Mitfahrer schießen (keine Klinge), Fahrer nicht; im Auto nur aus dem Fens
   // Mit Gewehr: trifft
   human.slots[1] = { w: 'rifle', r: 0, ammo: 300 };
   human.active = 1;
-  const piv = aimPivot(human, yaw);
-  const pitch = Math.atan2(enemy.y + 1.2 - piv.y, Math.hypot(enemy.x - piv.x, enemy.z - piv.z));
-  send(room, KEY.FIRE | KEY.AIM, 15, yaw, pitch);
+  // Vom Zielpunkt (Schulter) aus zielen, nicht von der Figurenmitte: sonst geht der Schuss je nach
+  // Streuung knapp vorbei
+  aimFrom(human, enemy.x, enemy.y + 1.2, enemy.z);
+  const pitch = human.pitch;
+  const aimYaw = human.yaw;
+  send(room, KEY.FIRE | KEY.AIM, 15, aimYaw, pitch);
   assert.ok(enemy.hp < hp0, `Gegner getroffen (${hp0} → ${enemy.hp})`);
   assert.ok(room.leaningOut(human), 'lehnt aus dem Fenster');
   // Fahrer kann nicht schießen
