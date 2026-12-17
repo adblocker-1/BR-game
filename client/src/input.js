@@ -21,7 +21,8 @@ export class Input {
     this.wheel = 0;
     this.lookScale = 1; // im Zielfernrohr langsamer umsehen, passend zur Vergrößerung
     this.enabled = false;
-    this.listeners = { lockchange: [], tab: [], click: [], mute: [] };
+    this.mapOpen = false; // große Karte offen: kein Schießen und Zielen, Klick klappt sie zu
+    this.listeners = { lockchange: [], tab: [], click: [], map: [] };
 
     window.addEventListener('keydown', (e) => this.onKey(e, true));
     window.addEventListener('keyup', (e) => this.onKey(e, false));
@@ -81,7 +82,7 @@ export class Input {
 
   // Zielfernrohr gewünscht? (Taste gehalten)
   get aiming() {
-    return this.locked && this.binds.held('aim', this.keys);
+    return this.locked && !this.mapOpen && this.binds.held('aim', this.keys);
   }
 
   on(ev, fn) {
@@ -125,6 +126,11 @@ export class Input {
   // Gemeinsamer Weg für Tasten und Maustasten (Code z. B. „KeyW“ oder „Mouse0“)
   press(code, down, repeat) {
     const action = this.binds.actionFor(code);
+    // Offene Karte: Schießen oder Zielen klappt sie zu, der Klick selbst löst keinen Schuss aus
+    if (down && this.mapOpen && (action === 'fire' || action === 'aim')) {
+      if (!repeat) this.emit('map');
+      return;
+    }
     if (down) {
       if (action === 'scores' && !repeat) this.emit('tab', true);
       if (action === 'use' && !repeat) this.useLatch = true;
@@ -136,7 +142,7 @@ export class Input {
       if (action === 'slot2') this.slotRequest = 1;
       if (action === 'slot3') this.slotRequest = 2;
       if (action === 'slot4') this.slotRequest = 3;
-      if (action === 'mute' && !repeat) this.emit('mute');
+      if (action === 'map' && !repeat) this.emit('map');
       this.keys.add(code);
     } else {
       if (action === 'scores' && this.keys.has(code)) this.emit('tab', false);
@@ -165,7 +171,7 @@ export class Input {
     this.jumpLatch = false;
     if (b.held('sprint', k)) bits |= KEY.SPRINT;
     if (b.held('crouch', k)) bits |= KEY.CROUCH; // Ducken (im Sprint: Slide)
-    if (b.held('fire', k) || this.fireLatch) bits |= KEY.FIRE;
+    if (!this.mapOpen && (b.held('fire', k) || this.fireLatch)) bits |= KEY.FIRE;
     if (this.aiming) bits |= KEY.AIM; // Server: weniger Streuung beim Zielen
     this.fireLatch = false;
     if (this.useLatch) {

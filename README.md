@@ -77,12 +77,12 @@ Interpolation anderer Spieler               • Matchmaking/Lobbys (RoomManager)
   | Gewitter-MG | 10–40 m | 120 Schuss, hohe Feuerrate, Streuung wächst stark |
   | Falkenauge | 70–150 m | Halbautomatisches Präzisionsgewehr, Kopftreffer ×1,8 |
 - Schrumpfende Zone in 6 immer schnelleren Phasen mit steigendem Schaden außerhalb; danach wandert die Endzone und verschwindet schließlich ganz
-- HUD: Lebenspunkte/Schild, Waffenslots/Munition, verbleibende Teilnehmer, Eliminierungen, Zonenstatus und Timer, Minikarte mit aktueller und nächster Zone, Killfeed, Treffermarker, Schadenszahlen, Meldungen für Treffer/Ausscheiden/Sieg, Tab-Übersicht
+- HUD: Lebenspunkte/Schild, Waffenslots/Munition, verbleibende Teilnehmer, Eliminierungen, Zonenstatus und Timer, Minikarte mit aktueller und nächster Zone, große Karte in der Hand (`M`) mit Planquadraten, Team und Laufweg zur Zone, Killfeed, Treffermarker, Schadenszahlen, Meldungen für Treffer/Ausscheiden/Sieg, Tab-Übersicht
 - Zuschauermodus nach dem Ausscheiden, Ergebnisbildschirm mit Platzierungen
 - KI-Gegner: landen bei Beute, sammeln Waffen/Munition/Heilung, wählen die Waffe nach Entfernung, greifen an (mit Reaktionszeit und Streuung), weichen der Zone aus und befreien sich, wenn sie festhängen
 - Robustheit: Eingabeprüfung und Wertebegrenzung, Nachrichten-Flutbegrenzung, Verbindungen pro IP begrenzt, Begrenzung der Raumanzahl, volle oder bereits laufende Räume werden abgelehnt, Verbindungsabbrüche scheiden den Spieler sauber aus, verwaiste Räume werden geschlossen. Fehler in einem Raum schließen nur diesen Raum. Bei ausbleibender Antwort auf einen Socket.IO-Ping wartet der Server bis zu 20 Sekunden. Das gibt dem Browser beim Laden der 3D-Szene mehr Zeit. Ein Verbindungsverlust ohne Abmeldung fällt dadurch später auf.
 - SQLite: abgeschlossene Partien, Teilnehmer pro Partie und Spielerstatistiken (Siege, Eliminierungen, Schaden, beste Platzierung). Fällt die Datenbank aus, läuft das Spiel weiter (Fehler werden protokolliert).
-- Responsive Menüs und HUD, prozedurale Soundeffekte mit räumlichem Klang (Stereo, Entfernungsfilter, Hall) und eigene Menümusik „Wolkenweg“ (ebenfalls im Browser erzeugt, nur im Hauptmenü). Lautstärke für Gesamt, Effekte und Musik in den Einstellungen, `M` = stumm
+- Responsive Menüs und HUD, prozedurale Soundeffekte mit räumlichem Klang (Stereo, Entfernungsfilter, Hall) und eigene Menümusik „Wolkenweg“ (ebenfalls im Browser erzeugt, nur im Hauptmenü). Lautstärke für Gesamt, Effekte und Musik in den Einstellungen
 
 ### Annahmen und bewusste Vereinfachungen (offen benannt)
 
@@ -542,7 +542,7 @@ Im Browser:
 | `E` | Waffe aufnehmen bzw. gegen die aktuelle tauschen (in freie Slots automatisch) |
 | `F` | In Auto/Motorrad ein- und aussteigen; am Steuer: `W` Gas, `S` Bremse/rückwärts, `A` `D` lenken, `Leertaste` Handbremse |
 | `Tab` | Teilnehmerübersicht |
-| `M` | Ton an/aus |
+| `M` | Große Karte auf- und zuklappen (die Figur hält sie in den Händen; Klick oder Zielen klappt sie zu) |
 | `Esc` | Maus freigeben (Menü zum Verlassen der Partie) |
 
 Munition, Medikits (+40 LP) und Schilde (+50) werden beim Darüberlaufen automatisch aufgenommen. Außerhalb des lila Zonenrings verliert man Lebenspunkte; der gestrichelte weiße Kreis auf der Minikarte zeigt die nächste Zone.
