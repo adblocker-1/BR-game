@@ -82,7 +82,7 @@ test('Tokio: große Stadt mit Hochhäusern, Fluss, Brücken und Wahrzeichen', ()
   assert.equal(w.heightAt(0, 0), 0);
 });
 
-test('Tokio: Brücken tragen über den Fluss, Hochbahn und Fernsehturm sind erkletterbar', () => {
+test('Tokio: Brücken tragen über den Fluss, Hochbahn erkletterbar, Fernsehturm zu hoch zum Klettern', () => {
   const w = createWorld(5, 'tokio');
   for (const lx of STREET_LINES.filter((l) => l !== RAIL.x)) {
     const zc = riverZ(lx);
@@ -105,7 +105,8 @@ test('Tokio: Brücken tragen über den Fluss, Hochbahn und Fernsehturm sind erkl
   const pillar = w.colliders.find((c) => c.type === 'pillar' && c.x > RAIL.x);
   assert.ok(climb({ x: pillar.x + 1.2, y: 0, z: pillar.z }, Math.PI / 2, (p) => Math.abs(p.y - RAIL.top) < 0.05 && Math.abs(p.x - RAIL.x) < RAIL.half), 'Hochbahn');
   const T = TV_TOWER, o = T.legs + 1;
-  assert.ok(climb({ x: T.x + o, y: 0, z: T.z + o }, Math.PI / 4, (p) => p.y > T.deck && Math.abs(p.x - T.x) < 8 && Math.abs(p.z - T.z) < 8), 'Fernsehturm');
+  // Plattform in 24 m: über der Klettergrenze (CLIMB_MAX_HEIGHT), man rutscht wieder herunter
+  assert.ok(!climb({ x: T.x + o, y: 0, z: T.z + o }, Math.PI / 4, (p) => p.y > T.deck && Math.abs(p.x - T.x) < 8 && Math.abs(p.z - T.z) < 8), 'Fernsehturm');
 });
 
 test('Tokio: Strahltest mit Raster liefert dasselbe wie ohne Raster', () => {

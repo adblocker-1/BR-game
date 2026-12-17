@@ -2,7 +2,7 @@
 // Änderungen hier wirken auf Simulation (Server) und Vorhersage (Client) gleichermaßen.
 
 export const GAME_NAME = 'Kumo Royale';
-export const PROTOCOL_VERSION = 14; // 14: Mitfahrer (Sitzplätze im Snapshot, KEY.SEAT, FLAG.LEAN, me.vs)
+export const PROTOCOL_VERSION = 15; // 15: Klettergrenze, Fallschirm im Spiel (mv[9..10]); 14: Mitfahrer (Sitzplätze im Snapshot, KEY.SEAT, FLAG.LEAN, me.vs)
 
 // Simulation
 export const TICK_RATE = 30; // Server-Simulationsschritte pro Sekunde
@@ -41,6 +41,13 @@ export const FALL_SAFE_HEIGHT = 8; // m ohne Schaden (vom Turm, 6,2 m, mit Doppe
 export const FALL_DAMAGE_PER_M = 4.5; // LP je Meter über der sicheren Höhe (≈ 30 m sind für 100 LP tödlich)
 // Klettern: gegen eine Gebäudewand oder einen Turm laufen (vorwärts gedrückt halten)
 export const CLIMB_SPEED = 3.4;
+// Klettern geht höchstens so hoch über den Boden, an dem man angefangen hat (etwa drei Stockwerke).
+// Ist die Wand höher, rutscht man langsam und ohne Fallschaden wieder herunter.
+export const CLIMB_MAX_HEIGHT = 9;
+export const CLIMB_SLIDE_SPEED = 3; // m/s beim Herunterrutschen
+// Fallschirm im Spiel (nach einem Sprung oder von einer Kante): Sprungtaste in der Luft, wenn der
+// Doppelsprung verbraucht ist, ab doppelter Figurenhöhe über dem Boden
+export const CHUTE_MIN_HEIGHT = 3.6;
 export const GRAVITY = 22;
 // Absprung vom Drachen: erst freier Fall (schnell nach unten, wenig Strecke), dann der Fallschirm
 // (weit, aber langsam). Der Schirm öffnet per Sprungtaste oder von selbst CHUTE_AUTO_HEIGHT über dem Boden.

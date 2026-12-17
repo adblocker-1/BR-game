@@ -213,5 +213,7 @@ function applyStance(L, me) {
   L.jumpHeld = mv[6] === 1;
   L.airJumps = mv[7] || 0;
   L.downed = mv[8] === 1; // niedergeschlagen: kriecht (Duo/Squad)
+  L.climbSpent = mv[9] === 1; // Klettergrenze erreicht: rutscht herunter
+  L.climbBase = mv[10] || 0;
   L.riding = me.rd === 1;
 }
