@@ -49,3 +49,10 @@ test('Sicherheit: nur der Decoder-Worker darf new Function, die Seite nur WebAss
   assert.equal(csp('/assets/index.js'), "script-src 'self' 'wasm-unsafe-eval'");
   assert.equal(csp(KTX2_WORKER), "script-src 'self' 'wasm-unsafe-eval' 'unsafe-eval'");
 });
+
+test('Sicherheit: eingebettete GLB-Texturen (blob:) dürfen per fetch geladen werden', () => {
+  const headers = {};
+  securityHeaders({ path: '/' }, { setHeader: (k, v) => { headers[k] = v; } }, () => {});
+  const connect = headers['Content-Security-Policy'].split('; ').find((d) => d.startsWith('connect-src')).split(' ');
+  assert.ok(connect.includes('blob:'), 'connect-src braucht blob: für die Waffentexturen');
+});
