@@ -2,7 +2,7 @@
 // Änderungen hier wirken auf Simulation (Server) und Vorhersage (Client) gleichermaßen.
 
 export const GAME_NAME = 'Kumo Royale';
-export const PROTOCOL_VERSION = 15; // 15: Klettergrenze, Fallschirm im Spiel (mv[9..10]); 14: 14: Mitfahrer (Sitzplätze im Snapshot, KEY.SEAT, FLAG.LEAN, me.vs)
+export const PROTOCOL_VERSION = 15; // 15: Klettergrenze, Fallschirm im Spiel (mv[9..10]); 14: Mitfahrer (Sitzplätze im Snapshot, KEY.SEAT, FLAG.LEAN, me.vs)
 
 // Simulation
 export const TICK_RATE = 30; // Server-Simulationsschritte pro Sekunde

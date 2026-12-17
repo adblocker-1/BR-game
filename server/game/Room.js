@@ -20,6 +20,7 @@ import { Zone } from './Zone.js';
 import { getMap } from '../../shared/maps.js';
 import { BotBrain } from './Bot.js';
 import { FIRE, fireAt } from '../../shared/ruins.js';
+import { shinkansenSchedule, shinkansenAt, shinkansenHits } from '../../shared/shinkansen.js';
 
 const FIRE_CHUNK = 3;
 import {
@@ -126,6 +127,8 @@ export class Room {
     this.finale = null; // { winner, left }: Siegeszeitlupe läuft
     this.vehicles = new Map(); // Fahrzeuge der Partie (shared/vehicles.js)
     this.vehicleList = []; // dieselben als Array (für die Schiebetests der Figuren)
+    this.shinkansen = null; // Fahrplan des Zuges auf der Hochbahn (nur Tokio)
+    this.train = { phase: 0 }; // Zustand des Zuges in diesem Tick (shinkansenAt)
   }
 
   // ---------- Verwaltung ----------
@@ -334,6 +337,7 @@ export class Room {
 
     // Alle starten auf dem Drachen, der in gerader Linie über die Karte fliegt (Leertaste: abspringen)
     this.dragon = createDragonRoute(mulberry32(this.seed ^ 0x6d2b79f5), this.map.half, this.map.dragon?.offset);
+    this.shinkansen = shinkansenSchedule(this.seed, this.world);
     // Schnelle Karten: alle starten mit einer Pistole im zweiten Feld
     const startWeapon = this.map.fast?.startWeapon;
     const seat = dragonAt(this.dragon, 0);
@@ -566,6 +570,8 @@ export class Room {
       }
     }
     if (this.world.fires?.length) this.tickFires(dt);
+    if (this.shinkansen) this.tickShinkansen();
+    if (this.state !== 'playing') return;
 
     this.autoPickups();
     if (this.finale) {
@@ -1434,6 +1440,18 @@ export class Room {
         this.applyDamage(p, FIRE_CHUNK, null, 'fire', false, 0.5);
         if (this.state !== 'playing') return;
       }
+    }
+  }
+
+  // Shinkansen: Wer auf dem Gleis steht, wenn der Zug kommt, scheidet sofort aus (auch im Team ohne Niederschlagen)
+  tickShinkansen() {
+    const st = shinkansenAt(this.shinkansen, this.time, this.train);
+    if (st.phase !== 2 || this.finale) return;
+    for (const p of this.players.values()) {
+      if (!p.alive || p.riding) continue;
+      if (!shinkansenHits(st, this.shinkansen, p.x, p.y, p.z)) continue;
+      this.eliminate(p, null, 'train');
+      if (this.state !== 'playing') return;
     }
   }
 
