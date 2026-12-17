@@ -35,6 +35,11 @@ export const config = {
   host: process.env.HOST || '0.0.0.0',
   dbPath: path.resolve(ROOT, process.env.DB_PATH || 'data/kumo-royale.db'),
   distDir: path.resolve(ROOT, 'dist'),
+  // Betreiberangaben für Impressum und Datenschutz (nicht im Repository). Standard: impressum.json neben der Datenbank.
+  legalInfoPath: process.env.LEGAL_INFO
+    ? path.resolve(ROOT, process.env.LEGAL_INFO)
+    : path.join(path.dirname(path.resolve(ROOT, process.env.DB_PATH || 'data/kumo-royale.db')), 'impressum.json'),
+  // Betreiberangaben für Impressum und Datenschutz (nicht im Repository). Standard: neben der Datenbank.
   lobbyWaitSeconds: intEnv('LOBBY_WAIT_SECONDS', 30, 5, 600),
   maxRooms: intEnv('MAX_ROOMS', 40, 1, 500),
   maxConnectionsPerIp: intEnv('MAX_CONNECTIONS_PER_IP', 8, 1, 1000),

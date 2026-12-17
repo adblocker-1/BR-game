@@ -1,0 +1,66 @@
+/* Impressum und Datenschutzerklärung: schlichte Textseiten im Papier-Look des Spiels.
+   Eigenständig (ohne Spiel-JS), damit sie auch ohne WebGL und direkt per Adresse erreichbar sind. */
+:root {
+  --pp: #f4ecd9;
+  --ink: #2a2118;
+  --ink-2: #5b4a36;
+  --stamp: #c4392f;
+  --indigo: #2e4a7d;
+  --type: "Courier New", "Courier Prime", ui-monospace, monospace;
+  --serif: Georgia, "Noto Serif", "Times New Roman", serif;
+}
+* { box-sizing: border-box; }
+html { background: #2a2118; }
+body {
+  margin: 0; min-height: 100vh; color: var(--ink);
+  font: 17px/1.6 var(--serif);
+  background: radial-gradient(ellipse at top, #3a2e22 0, #1f1812 100%);
+  padding: 40px 16px 60px;
+}
+.blatt {
+  position: relative; max-width: 780px; margin: 0 auto; padding: 44px 48px 40px 78px;
+  background:
+    linear-gradient(90deg, transparent 50px, #d9817e88 50px 52px, transparent 52px),
+    var(--pp);
+  border-radius: 2px; box-shadow: 3px 5px 0 #0003, 0 18px 40px #0006;
+}
+.blatt::before {
+  content: ''; position: absolute; top: -12px; left: 50%; width: 130px; height: 28px;
+  transform: translateX(-50%) rotate(-3deg); background: #f3d47ccc;
+}
+.zurueck {
+  display: inline-block; margin-bottom: 18px; font: 700 12px var(--type); letter-spacing: .08em;
+  text-transform: uppercase; color: var(--ink-2); text-decoration: none;
+}
+.zurueck:hover, .zurueck:focus-visible { color: var(--stamp); }
+.marke { font: 700 11px var(--type); letter-spacing: .2em; text-transform: uppercase; color: var(--stamp); }
+.marke::before { content: '◆ '; }
+h1 {
+  font: italic 700 38px/1.15 var(--serif); margin: 6px 0 22px; display: inline-block; padding: 0 6px;
+  background: linear-gradient(transparent 58%, #ffd95a99 58% 88%, transparent 88%);
+}
+h2 {
+  font: 700 14px var(--type); letter-spacing: .1em; text-transform: uppercase;
+  margin: 34px 0 8px; padding-bottom: 4px; border-bottom: 2px solid var(--ink);
+}
+h3 { font: italic 700 18px var(--serif); margin: 20px 0 4px; }
+p, ul, address { margin: 0 0 12px; }
+address { font-style: normal; }
+ul { padding-left: 22px; }
+li { margin-bottom: 4px; }
+a { color: var(--indigo); }
+a:hover, a:focus-visible { color: var(--stamp); }
+code { font: 14px var(--type); background: #e8dcc0; padding: 1px 4px; border-radius: 2px; }
+.klein { font-size: 14px; color: var(--ink-2); }
+table { border-collapse: collapse; width: 100%; margin: 6px 0 14px; font-size: 15px; }
+th, td { text-align: left; vertical-align: top; padding: 6px 8px; border-bottom: 1px solid #8fa9cf88; }
+th { font: 700 12px var(--type); text-transform: uppercase; color: var(--ink-2); }
+footer.fuss {
+  margin-top: 36px; padding-top: 12px; border-top: 1px dashed var(--ink-2);
+  font: 13px var(--type); color: var(--ink-2); display: flex; gap: 18px; flex-wrap: wrap;
+}
+@media (max-width: 640px) {
+  body { padding: 24px 8px 40px; font-size: 16px; }
+  .blatt { padding: 32px 20px 28px 34px; background: var(--pp); }
+  h1 { font-size: 30px; }
+}

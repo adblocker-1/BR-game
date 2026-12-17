@@ -195,6 +195,7 @@ Laufzeitdaten (nicht im Repository): `dist/` (Build-Ergebnis), `data/kumo-royale
 | `REAL_IP_HEADER` | leer | Hinter Cloudflare `CF-Connecting-IP` eintragen (nur zusammen mit `TRUST_PROXY=1`). Sonst sieht der Server statt der Besucheradresse nur die Adresse des Cloudflare-Knotens, und Adresslimits (Verbindungen, Räume, Anmeldeversuche) treffen viele Spieler gemeinsam. |
 | `TRUSTED_PROXIES` | leer | Kommagetrennte IP-Adressen weiterer vertrauenswürdiger Proxys (z. B. Nginx auf einem anderen Rechner: `10.0.0.5`) |
 | `ALLOWED_ORIGINS` | leer | Zusätzlich erlaubte Browser-Ursprünge für die Spielverbindung, kommagetrennt (z. B. `https://spiel.example.de`). Standard: nur dieselbe Adresse, über die die Seite geladen wurde. |
+| `LEGAL_INFO` | `impressum.json` neben der Datenbank | JSON-Datei mit den Betreiberangaben für Impressum und Datenschutzerklärung (siehe unten). |
 
 ### Eingebaute Schutzmaßnahmen
 
@@ -297,6 +298,18 @@ npm run dev     # startet Node-Server (Port 3000, mit --watch) und Vite-Dev-Serv
 In der Produktion wird **kein** Vite-Server benötigt. Das gebaute Frontend verbindet sich immer mit dem Server, von dem die Seite geladen wurde.
 
 ---
+
+### Impressum und Datenschutzerklärung
+
+Die Seiten `/impressum` und `/datenschutz` (Quelle: `client/public/impressum.html`, `datenschutz.html`) enthalten im Repository nur Platzhalter wie `{{NAME}}`. Name, Anschrift und E-Mail stehen in einer JSON-Datei auf dem Server, die nicht ins Git gehört; der Server setzt sie beim Ausliefern ein. Änderungen an der Datei gelten sofort, ohne Neustart.
+
+```bash
+sudo cp /opt/kumo-royale/deploy/impressum.example.json /opt/kumo-royale/data/impressum.json
+sudo nano /opt/kumo-royale/data/impressum.json      # name, strasse, ort, land, email eintragen
+sudo chown kumo: /opt/kumo-royale/data/impressum.json
+```
+
+Fehlt die Datei oder ein Feld, warnt der Server beim Start (`[Impressum] …`) und die Seite zeigt „[Angabe fehlt]“. Die übrigen Texte (Hosting, Cloudflare, Aufsichtsbehörde, Speicherdauer der nginx-Protokolle) stehen direkt in `datenschutz.html` und müssen bei Änderungen dort angepasst werden.
 
 ## 5. SQLite
 

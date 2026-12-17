@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>Datenschutzerklärung – Kumo Royale</title>
+    <link rel="stylesheet" href="/recht/recht.css" />
+  </head>
+  <body>
+    <main class="blatt">
+      <a class="zurueck" href="/">‹ Zurück zum Spiel</a>
+      <div class="marke">Kumo Royale</div>
+      <h1>Datenschutzerklärung</h1>
+
+      <h2>Kurz gesagt</h2>
+      <ul>
+        <li>Keine Werbung, keine Analyse- oder Tracking-Dienste, keine Profilbildung.</li>
+        <li>Alle Dateien des Spiels (Schriften, Bilder, Modelle, Musik) kommen von diesem Server. Es werden keine Inhalte von Google oder anderen Drittanbietern nachgeladen.</li>
+        <li>Für ein Konto speichern wir nur Benutzername, ein verschlüsseltes Kennwort und deine Spielstatistik. Du kannst auch ohne Konto als Gast spielen.</li>
+        <li>Es gibt nur ein technisch nötiges Anmelde-Cookie. Deine Einstellungen bleiben in deinem Browser.</li>
+      </ul>
+
+      <h2>1. Verantwortlicher</h2>
+      <address>
+        {{NAME}}<br />
+        {{STRASSE}}<br />
+        {{ORT}}<br />
+        {{LAND}}<br />
+        E-Mail: <a href="mailto:{{EMAIL}}">{{EMAIL}}</a>
+      </address>
+      <p>Siehe auch das <a href="/impressum.html">Impressum</a>.</p>
+
+      <h2>2. Aufruf der Webseite und Spielverbindung</h2>
+      <p>Wenn du das Spiel aufrufst, sendet dein Browser technisch bedingt Daten an den Server: deine IP-Adresse, Datum und Uhrzeit, die aufgerufene Adresse, Browser-Kennung (User-Agent) und Sprache. Während du spielst, besteht eine Echtzeitverbindung (WebSocket), über die deine Eingaben und die Spielzustände (Position, Bewegung, Schüsse usw.) laufen. Diese Spielzustände liegen nur im Arbeitsspeicher und verschwinden mit dem Ende der Partie.</p>
+      <p>Die IP-Adresse nutzt der Server kurzzeitig im Arbeitsspeicher, um Missbrauch abzuwehren: Er begrenzt Verbindungen, Räume und Anfragen je Adresse und bremst wiederholte Fehlversuche beim Anmelden und Registrieren. Diese Zähler werden nicht dauerhaft gespeichert und verfallen nach kurzer Zeit (Minuten bis wenige Stunden) oder spätestens beim Neustart des Servers.</p>
+      <p>Der Webserver (nginx) schreibt bei jedem Abruf einen Eintrag ins Zugriffsprotokoll (IP-Adresse, Zeitpunkt, aufgerufene Adresse, Statuscode, Datenmenge, Referrer und User-Agent). Diese Protokolle dienen der Fehlersuche und Abwehr von Angriffen und werden nach 14 Tagen automatisch gelöscht. Erkennt der Spielserver Missbrauch (z. B. eine Flut von Nachrichten), vermerkt er die IP-Adresse im Systemprotokoll des Servers, das ebenfalls regelmäßig automatisch überschrieben wird.</p>
+      <p>Rechtsgrundlage ist Art. 6 Abs. 1 lit. b DSGVO (Bereitstellung des Spiels, das du nutzen möchtest) und Art. 6 Abs. 1 lit. f DSGVO (berechtigtes Interesse an einem sicheren und stabilen Betrieb).</p>
+
+      <h2>3. Hosting</h2>
+      <p>Der Server wird bei IONOS SE, Elgendorfer Str. 57, 56410 Montabaur, Deutschland, betrieben und steht in einem Rechenzentrum in Spanien, also innerhalb der EU. IONOS verarbeitet die Daten nur in meinem Auftrag; mit IONOS besteht ein Vertrag zur Auftragsverarbeitung (Art. 28 DSGVO).</p>
+
+      <h2>4. Cloudflare</h2>
+      <p>Die Webseite ist über das Netzwerk von Cloudflare erreichbar (Cloudflare, Inc., 101 Townsend St., San Francisco, CA 94107, USA). Cloudflare steht als Vermittler zwischen deinem Browser und dem Server, schützt vor Angriffen (z. B. Überlastungsangriffen) und beschleunigt die Auslieferung. Dabei verarbeitet Cloudflare die in Abschnitt 2 genannten Verbindungsdaten, insbesondere deine IP-Adresse. Cloudflare kann zur Abwehr automatisierter Zugriffe technisch notwendige Cookies setzen (z. B. <code>__cf_bm</code>, höchstens 30 Minuten).</p>
+      <p>Eine Übermittlung in die USA ist möglich. Cloudflare ist nach dem EU-US Data Privacy Framework zertifiziert; damit liegt ein Angemessenheitsbeschluss der EU-Kommission vor (Art. 45 DSGVO). Mit Cloudflare besteht ein Vertrag zur Auftragsverarbeitung. Rechtsgrundlage ist Art. 6 Abs. 1 lit. f DSGVO (berechtigtes Interesse an Schutz und schneller Auslieferung). Mehr dazu: <a href="https://www.cloudflare.com/de-de/privacypolicy/" rel="noopener noreferrer">Datenschutzerklärung von Cloudflare</a>.</p>
+
+      <h2>5. Spielen als Gast</h2>
+      <p>Als Gast bekommst du einen zufälligen Namen (z. B. „Spieler1234“). Es wird kein Konto angelegt und nichts dauerhaft mit dir verknüpft. Gäste erscheinen nicht in der Rangliste.</p>
+
+      <h2>6. Benutzerkonto</h2>
+      <p>Wenn du dich registrierst, speichern wir:</p>
+      <ul>
+        <li>deinen Benutzernamen,</li>
+        <li>dein Kennwort, nur als nicht umkehrbarer Hash (scrypt), nie im Klartext,</li>
+        <li>Zeitpunkt der Registrierung und der letzten Anmeldung,</li>
+        <li>deine Anmeldesitzungen (nur als Hash des Sitzungsschlüssels, mit Ablaufzeit).</li>
+      </ul>
+      <p>Eine E-Mail-Adresse oder sonstige Angaben brauchen wir nicht. Rechtsgrundlage ist Art. 6 Abs. 1 lit. b DSGVO. Die Kontodaten bleiben gespeichert, bis du die Löschung verlangst (siehe Abschnitt 10). Abgelaufene Sitzungen werden automatisch gelöscht.</p>
+
+      <h2>7. Rangliste und Partien</h2>
+      <p>Für angemeldete Spieler führen wir eine Rangliste mit Benutzername und Spielwerten (Partien, Siege, Ausschaltungen, Niederlagen, Schaden, beste Platzierung, zuletzt gespielt). Die Rangliste ist für alle Besucher des Spiels sichtbar. Wer dort nicht erscheinen möchte, kann als Gast spielen.</p>
+      <p>Zu jeder beendeten Partie speichern wir außerdem einen Eintrag mit Zeitpunkt, Dauer, Modus und für jeden Teilnehmer den angezeigten Namen, die gewählte Figur, Platzierung, Ausschaltungen und Schaden. IP-Adressen werden dabei nicht gespeichert. Rechtsgrundlage ist Art. 6 Abs. 1 lit. b DSGVO (Rangliste als Teil des Spiels) und lit. f DSGVO (Auswertung und Fehlersuche).</p>
+
+      <h2>8. Cookies und Speicher im Browser</h2>
+      <table>
+        <thead><tr><th>Name</th><th>Zweck</th><th>Dauer</th></tr></thead>
+        <tbody>
+          <tr><td><code>kumo_sid</code> (Cookie)</td><td>Hält dich angemeldet. Nur für diese Seite, nicht per JavaScript lesbar.</td><td>bis zum Schließen des Browsers (höchstens 1 Tag) oder 30 Tage mit „Angemeldet bleiben“; beim Abmelden gelöscht</td></tr>
+          <tr><td><code>kumo.*</code> (lokaler Speicher)</td><td>Deine Einstellungen: Grafik, Lautstärke, Tastenbelegung, Empfindlichkeit, zuletzt gewählte Figur, Karte, Modus und Raumcode, gelesene Neuigkeiten.</td><td>bis du sie im Browser löschst; sie werden nicht an den Server gesendet</td></tr>
+        </tbody>
+      </table>
+      <p>Beides ist für die Funktion des Spiels unbedingt erforderlich (§ 25 Abs. 2 Nr. 2 TDDDG). Deshalb fragen wir nicht nach einer Einwilligung. Werbe- oder Tracking-Cookies gibt es nicht.</p>
+
+      <h2>9. Kontakt per E-Mail</h2>
+      <p>Wenn du mir schreibst, verwende ich deine E-Mail-Adresse und deine Nachricht nur, um die Anfrage zu bearbeiten, und lösche sie, wenn sie erledigt ist und keine Aufbewahrungspflicht besteht. Rechtsgrundlage ist Art. 6 Abs. 1 lit. f DSGVO.</p>
+
+      <h2>10. Deine Rechte</h2>
+      <p>Du hast das Recht auf Auskunft (Art. 15 DSGVO), Berichtigung (Art. 16), Löschung (Art. 17), Einschränkung der Verarbeitung (Art. 18), Datenübertragbarkeit (Art. 20) und Widerspruch gegen Verarbeitungen auf Grundlage berechtigter Interessen (Art. 21). Schreib dazu einfach eine E-Mail an <a href="mailto:{{EMAIL}}">{{EMAIL}}</a> und nenne deinen Benutzernamen. Damit niemand fremde Konten löschen lässt, kann ich nachfragen, ob das Konto wirklich dir gehört.</p>
+      <p>Außerdem kannst du dich bei einer Datenschutz-Aufsichtsbehörde beschweren (Art. 77 DSGVO), etwa bei der Behörde deines Wohnorts oder der für mich zuständigen: Der Hessische Beauftragte für Datenschutz und Informationsfreiheit, Gustav-Stresemann-Ring 1, 65189 Wiesbaden.</p>
+
+      <h2>11. Sonstiges</h2>
+      <p>Du bist nicht verpflichtet, Daten bereitzustellen. Ohne die technisch nötigen Verbindungsdaten lässt sich das Spiel aber nicht nutzen. Eine automatisierte Entscheidungsfindung im Sinne von Art. 22 DSGVO findet nicht statt.</p>
+
+      <p class="klein">Stand: Dezember 2026</p>
+
+      <footer class="fuss">
+        <a href="/impressum.html">Impressum</a>
+        <a href="/">Zum Spiel</a>
+      </footer>
+    </main>
+  </body>
+</html>

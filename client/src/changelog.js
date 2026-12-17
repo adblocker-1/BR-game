@@ -6,6 +6,15 @@
 
 export const CHANGELOG = [
   {
+    version: '1.26.0',
+    date: '2026-12-17',
+    title: 'Impressum und Datenschutz',
+    changes: [
+      { type: 'neu', text: 'Impressum und Datenschutzerklärung: unten rechts auf dem Startbildschirm und im Hauptmenü verlinkt (öffnen sich in einem neuen Tab), außerdem direkt unter /impressum und /datenschutz erreichbar.' },
+      { type: 'neu', text: 'Die Datenschutzerklärung erklärt kurz und vollständig, was das Spiel speichert: Konto, Rangliste, Anmelde-Cookie und Einstellungen im Browser. Kein Tracking, keine Werbung, keine Inhalte von Drittanbietern.' },
+    ],
+  },
+  {
     version: '1.25.0',
     date: '2026-12-17',
     title: 'Jeep, Sportwagen, Mitfahren, Schießen aus Fahrzeugen und Sprünge',

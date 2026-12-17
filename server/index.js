@@ -9,6 +9,7 @@ import { openDatabase } from './db.js';
 import { RoomManager } from './game/RoomManager.js';
 import { sanitizeInput, sanitizeInputBatch, sanitizeName, defaultName } from './game/validation.js';
 import { createAuthRouter } from './authRoutes.js';
+import { legalPages } from './legal.js';
 import { readCookie, hashSessionToken, SESSION_COOKIE } from './auth.js';
 import { resolveClientIp, originAllowed, securityHeaders, createRateLimiter } from './security.js';
 import { GAME_NAME, PROTOCOL_VERSION } from '../shared/constants.js';
@@ -61,6 +62,7 @@ app.get('/api/stats/:name', (req, res) => {
 
 const hasDist = fs.existsSync(path.join(config.distDir, 'index.html'));
 if (hasDist) {
+  app.use(legalPages({ distDir: config.distDir, infoFile: config.legalInfoPath, log }));
   app.use(express.static(config.distDir, { index: 'index.html', maxAge: '1h' }));
   app.get(/^\/(?!api\/|socket\.io\/).*/, (req, res) => res.sendFile(path.join(config.distDir, 'index.html')));
 } else {
