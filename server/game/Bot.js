@@ -1,6 +1,6 @@
 // Einfache KI-Gegner. Sie erzeugen dieselben Eingaben wie menschliche Spieler
 // (Tasten, Blickrichtung, Waffenslot) und durchlaufen damit dieselbe Simulation.
-import { KEY, PICKUP_RANGE, REVIVE_RANGE, CHUTE_AUTO_HEIGHT } from '../../shared/constants.js';
+import { KEY, PICKUP_RANGE, REVIVE_RANGE, CHUTE_AUTO_HEIGHT, CHUTE_MIN_HEIGHT, FALL_SAFE_HEIGHT } from '../../shared/constants.js';
 import { BASE_WEAPONS, weaponStats } from '../../shared/weapons.js';
 import { ROCKET } from '../../shared/rocket.js';
 import { fireAt } from '../../shared/ruins.js';
@@ -103,6 +103,7 @@ export class BotBrain {
     this.avoidFire(intent);
     this.avoidTrain(intent);
     this.handleStuck(dt, intent);
+    this.catchFall(intent);
     return this.toInput(dt, intent);
   }
 
@@ -255,7 +256,7 @@ export class BotBrain {
     const p = this.p;
     if (this.room.teamSize <= 1) return false;
     const leader = this.room.teamLeader(p.team);
-    if (!leader || leader === p || leader.gliding) return false;
+    if (!leader || leader === p || (leader.gliding && !leader.jumpChute)) return false;
     const d = Math.hypot(leader.x - p.x, leader.z - p.z);
     if (d <= FOLLOW_DISTANCE) return false;
     // Etwas versetzt neben der führenden Figur ankommen (nicht alle auf denselben Punkt)
@@ -300,7 +301,7 @@ export class BotBrain {
   fight(dt, intent) {
     const p = this.p;
     const t = this.target;
-    if (!t || !t.alive || t.gliding || p.gliding) {
+    if (!t || !t.alive || (t.gliding && !t.jumpChute) || p.gliding) {
       this.seenFor = 0;
       return;
     }
@@ -410,6 +411,18 @@ export class BotBrain {
       if (d > (h - CHUTE_AUTO_HEIGHT) * 0.45 + 55) intent.keys |= KEY.JUMP;
       intent.sprint = d < (h - CHUTE_AUTO_HEIGHT) * 0.25; // Sturzflug, wenn das Ziel fast senkrecht unter einem liegt
     } else intent.sprint = d < h * 1.2;
+  }
+
+  // Sturz, der Fallschaden machen würde (von einer Kante gelaufen, von der Wand abgerutscht): Sprungtaste
+  // im Wechsel drücken. Der erste Druck ist der Doppelsprung, der zweite öffnet den Fallschirm.
+  catchFall(intent) {
+    const p = this.p;
+    if (p.gliding || p.climbing || p.onGround || p.vehicle || p.vy > -1) return;
+    const g = groundHeight(this.room.world, p.x, p.z, p.y);
+    const safe = FALL_SAFE_HEIGHT * (p.stats ? p.stats.jump : 1);
+    if ((p.fallTop ?? p.y) - g <= safe - 1.5 || p.y - g < CHUTE_MIN_HEIGHT + 0.2) return;
+    if (!p.jumpHeld) intent.keys |= KEY.JUMP;
+    else intent.keys &= ~KEY.JUMP;
   }
 
   // Zone hat Vorrang, wenn man außerhalb steht
@@ -589,7 +602,7 @@ export class BotBrain {
     let best = null;
     let bestScore = Infinity;
     for (const q of this.room.players.values()) {
-      if (q === p || !q.alive || q.gliding || q.team === p.team) continue;
+      if (q === p || !q.alive || (q.gliding && !q.jumpChute) || q.team === p.team) continue;
       const d = Math.hypot(q.x - p.x, q.y - p.y, q.z - p.z);
       if (d > SIGHT_RANGE) continue;
       if (!hasLineOfSight(this.room.world, p.x, p.y + 1.5, p.z, q.x, q.y + (q.downed ? 0.5 : 1.2), q.z)) continue;
