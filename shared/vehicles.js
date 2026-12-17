@@ -20,7 +20,7 @@ export const VEHICLES = {
     accel: 10, // m/s² beim Anfahren (wird bis zur Höchstgeschwindigkeit flacher)
     brake: 24,
     steer: 1.75, // rad/s Lenkrate bei mittlerem Tempo
-    length: 4.4, width: 2.0, height: 2.0,
+    length: 4.4, width: 2.0, height: 2.15,
     ram: 4.5, // Schaden je m/s über 3 m/s beim Überfahren
     crash: 9, // Fahrzeugschaden je m/s Aufprall über 7 m/s
     mass: 3,
@@ -99,7 +99,7 @@ export function leanOutSpot(v, seat) {
   const S = T.seats[seat] || T.seats[0];
   const side = (S.b < 0 ? -1 : 1) * (T.width / 2 + 0.05);
   const p = vehicleWorld(v, S.a, side);
-  return { x: p.x, z: p.z, y0: v.y + 1.3, y1: v.y + 2.0 };
+  return { x: p.x, z: p.z, y0: v.y + 1.4, y1: v.y + 2.1 };
 }
 
 // Steigung des Geländes in Fahrtrichtung (nur das Gelände, keine Bordsteine oder Brücken)
