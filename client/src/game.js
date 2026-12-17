@@ -24,6 +24,8 @@ import { RocketView } from './scene/rockets.js';
 import { dropAngle } from '../../shared/rocket.js';
 import { MATE_COLORS } from './ui.js';
 import { riverZ, CROSSING } from '../../shared/city.js';
+import { shinkansenSchedule, shinkansenAt, inShinkansenLane } from '../../shared/shinkansen.js';
+import { ShinkansenModel } from './scene/shinkansen.js';
 
 const sunOffset = new THREE.Vector3(-60,48,-50);
 const lightRight = new THREE.Vector3(0,1,0).cross(sunOffset).normalize();
@@ -447,6 +449,14 @@ export class Game {
       this.scene.add(this.dragon.root);
     }
     this.dragonRoared = false;
+    // Shinkansen auf der Hochbahn (Tokio): Fahrplan aus dem Seed, wie auf dem Server
+    this.shinkansen = shinkansenSchedule(data.seed, this.world);
+    this.trainState = { phase: 0 };
+    this.trainFx = { pass: null, bellT: 0, horned: 0, warned: null, loop: null };
+    if (this.shinkansen) {
+      this.trainModel = new ShinkansenModel(this.world);
+      this.scene.add(this.trainModel.root);
+    }
     this.wasSliding = false;
     this.minimap.setWorld(this.world);
     this.minimap.setDragon(this.dragonRoute);
@@ -473,6 +483,11 @@ export class Game {
     if (this.zoneMesh) this.zoneMesh.wall.removeFromParent();
     if (this.dragon) this.dragon.dispose();
     this.dragon = null;
+    this.trainModel?.dispose();
+    this.trainModel = null;
+    this.trainFx?.loop?.stop();
+    this.trainFx = null;
+    this.shinkansen = null;
     if (this.vehicles) for (const v of this.vehicles.values()) v.model.dispose();
     this.stopEngines();
     this.sfx.stopAmbience();
@@ -1097,6 +1112,7 @@ export class Game {
     this.clock.update(dt);
 
     this.updateDragon(sdt);
+    this.updateShinkansen(sdt);
     this.updateVehicles(sdt, dt);
     this.updatePlayers(sdt);
     this.updateCamera(dt);
@@ -1152,6 +1168,67 @@ export class Game {
       this.dragonRoared = true;
       d.roar();
       this.sfx.roar(this.sfx.spot(P.x, P.z, 320, 1, P.y));
+    }
+  }
+
+  // Shinkansen: Modell an die Zugspitze, Warnlampen, Glocke, Horn, Fahrgeräusch und Hinweis, wenn man auf dem Gleis steht
+  updateShinkansen(dt) {
+    const sched = this.shinkansen;
+    if (!sched || this.timeOffset === null) return;
+    const st = shinkansenAt(sched, this.serverNow(), this.trainState);
+    this.trainModel.update(st, dt);
+    const fx = this.trainFx;
+    const L = this.sfx.listener;
+    if (!st.phase) {
+      if (fx.loop) {
+        fx.loop.stop();
+        fx.loop = null;
+      }
+      fx.pass = null;
+      return;
+    }
+    const newPass = fx.pass !== st.pass;
+    if (newPass) {
+      fx.pass = st.pass;
+      fx.bellT = 0;
+      fx.horned = 0;
+      const me = this.myAlive ? this.local : null;
+      if (st.phase === 1 && me && Math.abs(me.x - sched.x) < 150) this.hud.toast('Ein Shinkansen nähert sich – Gleis der Hochbahn räumen!', 3500);
+    }
+    // Nächster Punkt des Zuges (bzw. des Gleises) zum Zuhörer
+    const lz = L ? L.z : 0;
+    const passed = st.phase === 2 && (lz - st.tail) * st.dir < -40; // Zug ist am Zuhörer vorbei
+    // Glocke an den Signalen, bis der Zug vorbei ist
+    if (!passed) {
+      fx.bellT -= dt;
+      if (fx.bellT <= 0) {
+        fx.bellT = 0.36;
+        this.sfx.railBell(this.sfx.spot(sched.x + 2.4, lz, 70, 0.55, sched.y + 3));
+      }
+    }
+    if (st.phase === 2) {
+      const lo = Math.min(st.head, st.tail), hi = Math.max(st.head, st.tail);
+      const nz = Math.max(lo, Math.min(hi, lz));
+      const s = this.sfx.spot(sched.x, nz, 520, 1, sched.y + 2);
+      if (!fx.loop) fx.loop = this.sfx.trainLoop();
+      // Doppler-Anteil: kommt der Zug auf einen zu (+) oder fährt er weg (−)
+      const approach = Math.max(-1, Math.min(1, ((lz - st.head) * st.dir) / 60));
+      fx.loop?.set(s.gain, s.pan, s.far, approach);
+      // Horn beim Einfahren und noch einmal, kurz bevor die Spitze den Zuhörer erreicht
+      if (fx.horned === 0) {
+        fx.horned = 1;
+        this.sfx.trainHorn(this.sfx.spot(sched.x, st.head, 700, 1, sched.y + 3));
+      } else if (fx.horned === 1 && (lz - st.head) * st.dir > 0 && (lz - st.head) * st.dir < 220) {
+        fx.horned = 2;
+        this.sfx.trainHorn(this.sfx.spot(sched.x, st.head, 700, 1, sched.y + 3));
+      }
+    }
+    // Hinweis für die eigene Figur auf dem Gleis
+    const me = this.myAlive ? this.local : null;
+    if (me && !passed && fx.warned !== st.pass && inShinkansenLane(sched, me.x, me.y, 0.5)) {
+      fx.warned = st.pass;
+      const when = st.phase === 1 ? `in ${Math.ceil(st.left)} s` : 'gleich';
+      this.hud.center('Shinkansen kommt!', `Runter vom Gleis – der Zug ist ${when} da`, 3500);
     }
   }
 

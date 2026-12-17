@@ -5,6 +5,7 @@ import { BASE_WEAPONS, weaponStats } from '../../shared/weapons.js';
 import { ROCKET } from '../../shared/rocket.js';
 import { fireAt } from '../../shared/ruins.js';
 import { ENTER_RANGE, vehicleDistance } from '../../shared/vehicles.js';
+import { SHINKANSEN, inShinkansenLane } from '../../shared/shinkansen.js';
 
 // Wert einer Waffe für Bots: Grundstärke plus Seltenheit
 const worth = (w, r) => BASE_WEAPONS[w].tier + (r || 0) * 0.8;
@@ -100,6 +101,7 @@ export class BotBrain {
     this.airborne(intent);
     this.avoidZone(intent);
     this.avoidFire(intent);
+    this.avoidTrain(intent);
     this.handleStuck(dt, intent);
     return this.toInput(dt, intent);
   }
@@ -451,6 +453,42 @@ export class BotBrain {
     intent.z = dz * 0.35 + sz;
   }
 
+  // Shinkansen: Bei Warnung oder fahrendem Zug runter vom Gleis (nach Westen, neben den abgestellten Zügen
+  // zum nächsten Zugende) und nicht wieder darauf laufen, bis der Zug vorbei ist
+  avoidTrain(intent) {
+    const sched = this.room.shinkansen;
+    const st = this.room.train;
+    if (!sched || !st?.phase) return;
+    const p = this.p;
+    if (p.gliding) return;
+    // Zug schon vorbei (Ende hinter der Figur): keine Gefahr mehr
+    if (st.phase === 2 && (p.z - st.tail) * st.dir < -2) return;
+    const west = sched.x - SHINKANSEN.half - 2.2;
+    if (inShinkansenLane(sched, p.x, p.y, 0.6)) {
+      let tx = west - p.x;
+      let tz = 0;
+      const parked = parkedTrainAt(this.room.world, p.z);
+      if (p.y > sched.y + 2) {
+        // auf dem Dach eines abgestellten Zuges: zur Dachmitte (weg von der Kante zum Gleis)
+        tx = sched.x - SHINKANSEN.lane * 2 - 0.4 - p.x;
+      } else if (parked) {
+        // Neben einem abgestellten Zug ist kein Platz: entlang des Gleises zum näheren Ende
+        const end = p.z - parked.z0 < parked.z1 - p.z ? parked.z0 - 3.5 : parked.z1 + 3.5;
+        tz = end - p.z;
+        tx = Math.abs(tz) < 1.5 ? west - p.x : 0;
+      }
+      const d = Math.hypot(tx, tz) || 1;
+      intent.x = tx / d;
+      intent.z = tz / d;
+      intent.sprint = true;
+      intent.combat = false;
+      intent.fire = false;
+      return;
+    }
+    // Daneben: keinen Schritt aufs Gleis
+    if (intent.x > 0 && Math.abs(p.y - sched.y) < 2 && p.x < sched.x && p.x > west - 3) intent.x = 0;
+  }
+
   // Festhängen erkennen und mit Seitwärtssprung befreien
   handleStuck(dt, intent) {
     const p = this.p;
@@ -710,4 +748,21 @@ export class BotBrain {
     }
     return best;
   }
+}
+
+// Abgestellte Züge auf dem westlichen Gleis (Wagen mit type 'train'), zusammengefasst je Zug: { z0, z1 }
+const parkedCache = new WeakMap();
+function parkedTrainAt(world, z) {
+  let list = parkedCache.get(world);
+  if (!list) {
+    list = [];
+    const cars = world.colliders.filter((c) => c.type === 'train').sort((a, b) => a.z - b.z);
+    for (const c of cars) {
+      const last = list[list.length - 1];
+      if (last && c.z - c.hz - last.z1 < 2) last.z1 = c.z + c.hz;
+      else list.push({ z0: c.z - c.hz, z1: c.z + c.hz });
+    }
+    parkedCache.set(world, list);
+  }
+  return list.find((t) => z > t.z0 - 1 && z < t.z1 + 1) || null;
 }

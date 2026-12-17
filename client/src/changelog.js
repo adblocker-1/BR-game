@@ -6,6 +6,17 @@
 
 export const CHANGELOG = [
   {
+    version: '1.29.0',
+    date: '2026-12-17',
+    title: 'Shinkansen über Tokio',
+    changes: [
+      { type: 'neu', text: 'In Tokio rast 4- bis 5-mal pro Runde ein Shinkansen mit 270 km/h über das östliche Gleis der Hochbahn, abwechselnd von Norden und von Süden. Wer auf diesem Gleis steht, wenn der Zug kommt, scheidet sofort aus (auch im Duo und Squad ohne Niederschlagen).' },
+      { type: 'neu', text: 'Warnung 8 Sekunden vorher: Die Signale an den Masten der Hochbahn blinken rot, am Gleis läutet eine Glocke, und wer in der Nähe ist, bekommt einen Hinweis. Steht deine Figur auf dem Gleis, erscheint „Shinkansen kommt!“. Der Zug hupt beim Einfahren und kurz bevor er dich erreicht.' },
+      { type: 'neu', text: 'Sicher bist du auf dem westlichen Gleis neben den abgestellten Zügen, auf deren Dach oder unten auf der Straße.' },
+      { type: 'besser', text: 'KI-Gegner räumen bei der Warnung das Gleis und laufen nicht darauf, solange der Zug unterwegs ist.' },
+    ],
+  },
+  {
     version: '1.26.0',
     date: '2026-12-17',
     title: 'Impressum und Datenschutz',
