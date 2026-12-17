@@ -6,6 +6,25 @@
 
 export const CHANGELOG = [
   {
+    version: '1.25.0',
+    date: '2026-12-17',
+    title: 'Jeep, Sportwagen, Mitfahren, Schießen aus Fahrzeugen und Sprünge',
+    changes: [
+      { type: 'neu', text: 'Das Auto ist jetzt ein Jeep: kantiger Geländewagen mit großen Stollenreifen, Hardtop, Schlitzgrill, Rundscheinwerfern und Reserverad.' },
+      { type: 'neu', text: 'Neuer Sportwagen für 2 Personen (Tokio): flacher Zweisitzer mit Keilnase, Fließheck, Diffusor, großem Heckflügel, Rennstreifen und roten Bremssätteln, das schnellste Fahrzeug im Spiel. Bei Höchsttempo schlagen Flammen aus dem Auspuff. Der Beifahrer kann aus dem Fenster schießen.' },
+      { type: 'besser', text: 'Fahrzeugwerte neu abgestimmt. Tempo: Motorrad 86 km/h, Jeep 101 km/h, Sportwagen 137 km/h. Haltbarkeit: Jeep 520, Sportwagen 380, Motorrad 200 Lebenspunkte.' },
+      { type: 'besser', text: 'Insassen nehmen weniger Schaden, je stabiler das Fahrzeug ist: auf dem Motorrad 100 %, im Sportwagen 75 %, im Jeep 50 % (Treffer beim Hinauslehnen, Unfälle, Explosionen).' },
+      { type: 'neu', text: 'Mitfahren: Auf dem Motorrad und im Sportwagen haben 2 Personen Platz, im Jeep 4. Mit F steigst du ein (ans Steuer, wenn es frei ist, sonst auf den nächsten freien Platz). Zusteigen kann nur dein eigenes Team.' },
+      { type: 'neu', text: 'Mitfahrer können mit allen Schusswaffen zielen und schießen, auch mit der Panzerfaust. Im Jeep lehnst du dich dabei aus dem Fenster und bist dann am Oberkörper treffbar, sonst schützt dich die Karosserie. Auf dem Motorrad sind beide treffbar.' },
+      { type: 'neu', text: 'Neue Taste „Platz wechseln“ (Standard X, in der Tastenbelegung änderbar): wechselt auf den nächsten freien Platz, auch ans Steuer.' },
+      { type: 'neu', text: 'Im Duo und Squad steigen KI-Teammitglieder bei dir ein, wenn du in der Nähe hältst, schießen aus dem Fahrzeug mit und steigen mit dir aus.' },
+      { type: 'besser', text: 'Fahrphysik: Fahrzeuge kleben nicht mehr am Boden. Über Kuppen und Kanten heben sie mit Schwung ab, in der Luft lenkt nichts, harte Landungen machen Schaden.' },
+      { type: 'besser', text: 'Fahrzeuge neigen sich mit dem Gelände nach vorn, hinten und zur Seite, in der Luft folgt die Nase der Flugbahn, beim Aufsetzen federn sie ein.' },
+      { type: 'besser', text: 'Die Scheiben des Jeeps sind getönt und durchsichtig: Man sieht Fahrer und Mitfahrer im Innenraum.' },
+      { type: 'besser', text: 'Fahrbare Fahrzeuge sind auch im verwüsteten Tokio heil: kein Ruß, keine Beulen, kein Rauch mehr (Rauch nur noch bei echtem Schaden).' },
+    ],
+  },
+  {
     version: '1.24.1',
     date: '2026-12-17',
     title: 'Waffentexturen repariert',

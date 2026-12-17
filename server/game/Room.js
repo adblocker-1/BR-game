@@ -25,7 +25,7 @@ const FIRE_CHUNK = 3;
 import {
   VEHICLE_KINDS, ENTER_RANGE, EXPLOSION_RADIUS, EXPLOSION_DAMAGE, RUNOVER_MIN_SPEED,
   vehicleStats, createVehicle, stepVehicle, vehicleDistance, vehicleLocal, pushOutOfVehicles, rayVehicle,
-  exitSpot, crashDamage, runOverDamage, placeVehicles,
+  exitSpot, crashDamage, runOverDamage, placeVehicles, seatPosition, leanOutSpot, LEAN_OUT_SECONDS, hasCabin,
 } from '../../shared/vehicles.js';
 import { STREET_LINES, streetWidth, RAIL, PARK, RIVER, riverZ } from '../../shared/city.js';
 
@@ -150,7 +150,7 @@ export class Room {
       slots: emptySlots(stats), active: 0, cooldown: 0, bloom: 0,
       queue: [], tokens: 3, lastSeq: -1, lastQueuedSeq: -1, lastInputAt: 0, prevKeys: 0,
       kills: 0, damage: 0, place: 0, killedBy: null, zoneAcc: 0, fireAcc: 0, brain: null,
-      hist: [], viewT: null, vehicle: null,
+      hist: [], viewT: null, vehicle: null, seat: 0, leanUntil: 0,
       // Team (beim Partiestart vergeben; bis dahin eigenes Team), Niederschlagen und Wiederbeleben
       team: id, downed: false, downedBy: null, downCause: null, reviving: null, reviveT: 0, revivedBy: null,
     };
@@ -615,7 +615,8 @@ export class Room {
       p.bloom = 0;
     }
     if (p.vehicle) {
-      this.drive(p, inp.k, edge, dt);
+      if (p.seat === 0) this.drive(p, inp.k, edge, dt);
+      else this.passenger(p, inp.k, edge, dt);
       return;
     }
     // Wiederbeleben läuft, solange man stehen bleibt; Bewegen, Schießen oder erneutes Drücken bricht ab
@@ -764,20 +765,48 @@ export class Room {
     const v = p.vehicle;
     p.cooldown = Math.max(0, p.cooldown - dt);
     p.bloom = 0;
+    p.aiming = false;
     if (edge & KEY.VEHICLE) {
       this.exitVehicle(p);
       return;
     }
+    if ((edge & KEY.SEAT) && this.switchSeat(p)) return;
     stepVehicle(this.world, v, keys, dt);
-    this.seatDriver(p, v);
+    this.seatAll(v);
     if (v.crash > 0) this.vehicleImpact(v, v.crash);
   }
 
-  // Figur sitzt im Fahrzeug: Position und Tempo folgen dem Fahrzeug
-  seatDriver(p, v) {
-    p.x = v.x;
+  // Mitfahrer: kann nicht lenken, aber zielen und schießen (keine Klinge), Platz wechseln und aussteigen.
+  // Im Auto lehnt er sich dabei aus dem Fenster und ist für LEAN_OUT_SECONDS treffbar.
+  passenger(p, keys, edge, dt) {
+    const v = p.vehicle;
+    p.cooldown = Math.max(0, p.cooldown - dt);
+    const held = p.slots[p.active];
+    if (p.bloom) p.bloom = held ? decayBloom(weaponStats(held.w, held.r), p.bloom, dt) : 0;
+    if (edge & KEY.VEHICLE) {
+      this.exitVehicle(p);
+      return;
+    }
+    if ((edge & KEY.SEAT) && this.switchSeat(p)) return;
+    this.seatOccupant(p, v);
+    const gun = held && BASE_WEAPONS[held.w].type !== 'melee';
+    if (!gun) p.aiming = false;
+    const firing = (keys & KEY.FIRE) !== 0 && gun;
+    if (hasCabin(v.type) && (p.aiming || firing)) p.leanUntil = this.time + LEAN_OUT_SECONDS;
+    if (firing && p.cooldown <= 0) this.fire(p);
+  }
+
+  // Alle Insassen auf ihre Plätze setzen (nach jeder Bewegung des Fahrzeugs)
+  seatAll(v) {
+    for (const q of v.seats) if (q) this.seatOccupant(q, v);
+  }
+
+  // Figur sitzt im Fahrzeug: Position (ihr Sitzplatz) und Tempo folgen dem Fahrzeug
+  seatOccupant(p, v) {
+    const at = p.seat ? seatPosition(v, p.seat) : v;
+    p.x = at.x;
     p.y = v.y;
-    p.z = v.z;
+    p.z = at.z;
     p.vx = v.vx;
     p.vz = v.vz;
     p.vy = v.vy;
@@ -796,13 +825,20 @@ export class Room {
     p.fallDrop = 0;
   }
 
-  // Nächstes freies Fahrzeug in Reichweite besteigen
+  // Wer darf zusteigen: leeres Fahrzeug jeder, sonst nur das Team der Insassen
+  canBoard(p, v) {
+    if (v.dead || !v.seats.includes(null)) return false;
+    return v.seats.every((q) => !q || q.team === p.team);
+  }
+
+  // Einsteigen in das nächste Fahrzeug mit freiem Platz: ans Steuer, wenn es frei ist, sonst auf den
+  // nächstgelegenen freien Platz
   tryEnterVehicle(p) {
     if (!p.alive || p.downed || p.gliding || p.riding || p.climbing || p.vehicle || this.finale) return false;
     let best = null;
     let bestD = ENTER_RANGE;
     for (const v of this.vehicleList) {
-      if (v.dead || v.driver || Math.abs(v.y - p.y) > 1.8) continue;
+      if (!this.canBoard(p, v) || Math.abs(v.y - p.y) > 1.8) continue;
       const d = vehicleDistance(v, p.x, p.z);
       if (d <= bestD) {
         bestD = d;
@@ -810,22 +846,71 @@ export class Room {
       }
     }
     if (!best) return false;
-    best.driver = p;
+    let seat = 0;
+    if (best.seats[0]) {
+      let bestS = Infinity;
+      for (let i = 1; i < best.seats.length; i++) {
+        if (best.seats[i]) continue;
+        const sp = seatPosition(best, i);
+        const d = Math.hypot(sp.x - p.x, sp.z - p.z);
+        if (d < bestS) {
+          bestS = d;
+          seat = i;
+        }
+      }
+    }
+    this.takeSeat(p, best, seat);
     best.awake = true;
-    p.vehicle = best;
-    this.seatDriver(p, best);
+    this.cancelRevive(p);
     this.fx.push({ k: 've', s: p.id, v: best.id, t: best.type, x: r2(best.x), z: r2(best.z) });
     return true;
   }
 
-  // Aussteigen neben dem Fahrzeug; ein Teil des Fahrtempos bleibt erhalten
-  exitVehicle(p) {
+  takeSeat(p, v, seat) {
+    v.seats[seat] = p;
+    if (seat === 0) v.driver = p;
+    p.vehicle = v;
+    p.seat = seat;
+    p.leanUntil = 0;
+    this.seatOccupant(p, v);
+  }
+
+  // Platz räumen (Aussteigen, Ausscheiden, Platzwechsel). Ohne Fahrer rollt das Fahrzeug aus.
+  leaveSeat(p) {
     const v = p.vehicle;
-    if (!v) return;
-    v.driver = null;
+    if (!v) return null;
+    if (v.seats[p.seat] === p) v.seats[p.seat] = null;
+    if (v.driver === p) v.driver = null;
     v.awake = true;
     p.vehicle = null;
-    const spot = exitSpot(this.world, v, this.vehicleList);
+    p.seat = 0;
+    p.leanUntil = 0;
+    return v;
+  }
+
+  // Auf den nächsten freien Platz wechseln (reihum; Platz 0 = ans Steuer)
+  switchSeat(p) {
+    const v = p.vehicle;
+    const n = v.seats.length;
+    for (let k = 1; k < n; k++) {
+      const i = (p.seat + k) % n;
+      if (v.seats[i]) continue;
+      const from = p.seat;
+      this.leaveSeat(p);
+      this.takeSeat(p, v, i);
+      this.fx.push({ k: 'vs', s: p.id, v: v.id, f: from, i });
+      return true;
+    }
+    return false;
+  }
+
+  // Aussteigen neben dem eigenen Platz; ein Teil des Fahrtempos bleibt erhalten
+  exitVehicle(p) {
+    const seat = p.seat;
+    const v = this.leaveSeat(p);
+    if (!v) return;
+    const S = vehicleStats(v.type).seats[seat];
+    const spot = exitSpot(this.world, v, this.vehicleList, S ? S.b : -1);
     p.x = spot.x;
     p.y = spot.y;
     p.z = spot.z;
@@ -837,11 +922,24 @@ export class Room {
     this.fx.push({ k: 'vo', s: p.id, v: v.id, t: v.type, x: r2(v.x), z: r2(v.z) });
   }
 
+  // Ist eine Figur im Auto gerade aus dem Fenster gelehnt (treffbar)?
+  leaningOut(q) {
+    return !!q.vehicle && hasCabin(q.vehicle.type) && q.seat > 0 && q.leanUntil > this.time;
+  }
+
+  // Im Auto geschützt (Kugeln, Klinge und Explosionen treffen die Karosserie)
+  shielded(q) {
+    return !!q.vehicle && hasCabin(q.vehicle.type) && !this.leaningOut(q);
+  }
+
   // Fahrzeuge ohne Fahrer rollen aus, danach Zusammenstöße mit Fahrzeugen und Figuren
   updateVehicles(dt) {
     for (const v of this.vehicleList) {
       if (v.dead || v.driver) continue;
-      if (!v.awake && v.onGround && v.speed === 0) continue;
+      if (!v.awake && v.onGround && v.speed === 0) {
+        this.seatAll(v);
+        continue;
+      }
       stepVehicle(this.world, v, 0, dt);
       if (v.crash > 0) this.vehicleImpact(v, v.crash);
       if (v.onGround && Math.abs(v.speed) < 0.05) {
@@ -852,8 +950,8 @@ export class Room {
     }
     this.vehicleCollisions();
     this.runOvers();
-    // Fahrer nach dem Zusammenstoß wieder auf den Sitz setzen
-    for (const v of this.vehicleList) if (v.driver && !v.dead) this.seatDriver(v.driver, v);
+    // Insassen nach dem Zusammenstoß wieder auf ihre Plätze setzen
+    for (const v of this.vehicleList) if (!v.dead) this.seatAll(v);
   }
 
   // Fahrzeug gegen Fahrzeug: auseinanderschieben, bei Tempo beide beschädigen
@@ -952,15 +1050,17 @@ export class Room {
     }
   }
 
-  // Aufprall (Wand, Boden, anderes Fahrzeug): Karosserieschaden, auf dem Motorrad auch für die Figur
+  // Aufprall (Wand, Boden, anderes Fahrzeug): Karosserieschaden, bei harten Stößen auch für die Insassen
+  // (im Auto gedämpft, siehe applyDamage)
   vehicleImpact(v, impact, other = null) {
     if (v.dead) return;
     if (impact > 4) this.fx.push({ k: 'vc', v: v.id, i: r2(impact), x: r2(v.x), z: r2(v.z) });
     const dmg = crashDamage(v.type, impact);
     if (dmg > 0) this.damageVehicle(v, dmg, other, 'crash');
-    const rider = v.driver;
-    if (v.type === 'moto' && rider && !v.dead && impact > 11) {
-      this.applyDamage(rider, (impact - 11) * 3, other && other !== rider ? other : null, 'crash', false);
+    if (!v.dead && impact > 11) {
+      for (const rider of [...v.seats]) {
+        if (rider && rider.alive) this.applyDamage(rider, (impact - 11) * 3, other && other !== rider ? other : null, 'crash', false);
+      }
     }
   }
 
@@ -976,8 +1076,7 @@ export class Room {
     if (v.dead) return;
     v.dead = true;
     v.hp = 0;
-    const rider = v.driver;
-    if (rider) this.exitVehicle(rider);
+    for (const rider of [...v.seats]) if (rider) this.exitVehicle(rider);
     this.vehicles.delete(v.id);
     this.vehicleList = this.vehicleList.filter((o) => o !== v);
     const cy = v.y + 0.8;
@@ -1089,8 +1188,9 @@ export class Room {
       for (const q of this.players.values()) {
         // Wie Kugeln: nicht der Schütze, nicht das eigene Team, nicht Gleitende, nicht im Auto (das Auto wird getroffen)
         if (q === r.owner || !q.alive || q.gliding || q.riding || q.team === r.team) continue;
-        if (q.vehicle && q.vehicle.type === 'car') continue;
-        const t = rayCylinder(r.x, r.y, r.z, seg.dx, seg.dy, seg.dz, q.x, q.z, ROCKET.hitRadius, q.y, q.y + bodyHeight(q));
+        if (this.shielded(q)) continue;
+        const c = this.hitShape(q, null);
+        const t = rayCylinder(r.x, r.y, r.z, seg.dx, seg.dy, seg.dz, c.x, c.z, ROCKET.hitRadius, c.y0, c.y1);
         if (t < best) best = t;
       }
       for (const v of this.vehicleList) {
@@ -1122,7 +1222,6 @@ export class Room {
     for (const q of [...this.players.values()]) {
       if (!q.alive || q.gliding || q.riding) continue;
       if (q !== attacker && q.team === r.team) continue;
-      if (q.vehicle && q.vehicle.type === 'car') continue; // die Karosserie fängt die Explosion ab
       const h = bodyHeight(q);
       // Abstand zum nächsten Punkt der Figur (senkrechte Achse von Fuß bis Kopf)
       const cy = Math.max(q.y, Math.min(q.y + h, y));
@@ -1139,7 +1238,7 @@ export class Room {
     for (const v of [...this.vehicleList]) {
       if (v.dead) continue;
       // Fahrzeuge des eigenen Teams bleiben heil (sonst würde die Explosion das Team mittelbar treffen)
-      if (v.driver && v.driver !== attacker && v.driver.team === r.team) continue;
+      if (v.seats.some((q) => q && q !== attacker && q.team === r.team)) continue;
       const T = vehicleStats(v.type);
       const d = Math.max(0, Math.hypot(v.x - x, v.y + T.height * 0.5 - y, v.z - z) - Math.min(T.width, T.length) / 2);
       const k = splashFactor(d);
@@ -1197,6 +1296,19 @@ export class Room {
     return h[0];
   }
 
+  // Trefferzylinder einer Figur: s = zurückgespulter Zustand (null = aktuell). Aus dem Autofenster
+  // gelehnt zählt nur der Oberkörper vor dem Fenster (die Karosserie schützt den Rest).
+  // h = volle Figurenhöhe für die Kopftreffer-Grenze (Kopf = oberes Stück von y1 - h bis y1).
+  hitShape(q, s) {
+    if (this.leaningOut(q)) {
+      const o = leanOutSpot(q.vehicle, q.seat);
+      return { x: o.x, z: o.z, y0: o.y0, y1: o.y1, h: PLAYER_HEIGHT };
+    }
+    const at = s || q;
+    const h = bodyHeight(at);
+    return { x: at.x, z: at.z, y0: at.y, y1: at.y + h, h };
+  }
+
   hitscan(p, piv, dx, dy, dz, W) {
     const worldT = raycastWorld(this.world, piv.x, piv.y, piv.z, dx, dy, dz, W.range);
     let best = worldT === Infinity ? W.range : worldT;
@@ -1207,16 +1319,16 @@ export class Room {
     for (const q of this.players.values()) {
       if (q === p || !q.alive || q.gliding) continue; // Absprungschutz: Gleitende sind nicht treffbar
       if (q.team === p.team) continue; // Kugeln fliegen durch das eigene Team (kein Eigenbeschuss)
-      if (q.vehicle && q.vehicle.type === 'car') continue; // im Auto schützt die Karosserie (sie wird getroffen)
+      if (this.shielded(q)) continue; // im Auto schützt die Karosserie (sie wird getroffen), außer aus dem Fenster gelehnt
       const s = this.stateAt(q, rewind);
       if (s.gliding) continue;
-      const height = bodyHeight(s);
-      const t = rayCylinder(piv.x, piv.y, piv.z, dx, dy, dz, s.x, s.z, HIT_RADIUS, s.y, s.y + height);
+      const c = this.hitShape(q, s);
+      const t = rayCylinder(piv.x, piv.y, piv.z, dx, dy, dz, c.x, c.z, HIT_RADIUS, c.y0, c.y1);
       if (t < best) {
         best = t;
         victim = q;
-        victimY = s.y;
-        victimHeight = height;
+        victimY = c.y1 - c.h;
+        victimHeight = c.h;
       }
     }
     // Fahrzeuge halten Kugeln auf und nehmen Schaden (aktuelle Position, Fahrzeuge sind groß)
@@ -1258,7 +1370,7 @@ export class Room {
     let bestD = Infinity;
     const rewind = this.rewindTime(p);
     for (const q of this.players.values()) {
-      if (q === p || !q.alive || q.gliding || q.team === p.team || (q.vehicle && q.vehicle.type === 'car')) continue;
+      if (q === p || !q.alive || q.gliding || q.team === p.team || this.shielded(q)) continue;
       const s = this.stateAt(q, rewind);
       const dx = s.x - p.x;
       const dz = s.z - p.z;
@@ -1279,6 +1391,8 @@ export class Room {
     if (!v.alive || this.state !== 'playing') return;
     // Kein Eigenbeschuss: Das eigene Team (auch Explosionen und Anfahren) verletzt nicht
     if (attacker && attacker !== v && attacker.team === v.team) return;
+    // Insassen: die Karosserie dämpft jeden Schaden (Motorrad 100 %, Sportwagen 75 %, Jeep 50 %)
+    if (v.vehicle) rawAmount *= vehicleStats(v.vehicle.type).occupant ?? 1;
     const amount = Math.max(1, Math.round(rawAmount));
     // pierce: dieser Anteil geht am Schild vorbei direkt auf die Lebenspunkte
     const direct = Math.round(amount * pierce);
@@ -1372,12 +1486,8 @@ export class Room {
       this.cancelRevive(v.revivedBy);
       v.revivedBy = null;
     }
-    if (v.vehicle) {
-      // Fahrer scheidet aus: das Fahrzeug rollt ohne ihn weiter
-      v.vehicle.driver = null;
-      v.vehicle.awake = true;
-      v.vehicle = null;
-    }
+    // Insasse scheidet aus: Platz wird frei, ohne Fahrer rollt das Fahrzeug weiter
+    if (v.vehicle) this.leaveSeat(v);
     if (killer && (killer === v || killer.team === v.team)) killer = null;
     const alive = this.alivePlayerCount();
     if (killer) killer.kills += 1;
@@ -1641,6 +1751,7 @@ export class Room {
       if (p.riding) flags |= FLAG.RIDING;
       if (p.climbing) flags |= FLAG.CLIMB;
       if (p.vehicle) flags |= FLAG.DRIVE;
+      if (this.leaningOut(p)) flags |= FLAG.LEAN;
       if (p.downed) flags |= FLAG.DOWN;
       if (p.reviving) flags |= FLAG.REVIVE;
       if (p.gliding && p.chute === false && !p.riding) flags |= FLAG.FREEFALL;
@@ -1667,7 +1778,9 @@ export class Room {
       // Fahrzeuge: stehende bis zur Sichtweite, besetzte nur, wenn man den Fahrer sehen darf
       const vehicles = [];
       for (const [v, entry] of vehicleEntries) {
-        if (v.driver === viewer || (withinRange(viewer, v, VIS_FAR) && (!v.driver || visible.has(v.driver.id)))) vehicles.push(entry);
+        // Besetzt: sichtbar, wenn man selbst drin sitzt oder einen der Insassen sehen darf
+        const aboard = v.seats.some((q) => q);
+        if (viewer.vehicle === v || (withinRange(viewer, v, VIS_FAR) && (!aboard || v.seats.some((q) => q && visible.has(q.id))))) vehicles.push(entry);
       }
       // Effekte nur, wenn der Verursacher bzw. das Ziel sichtbar ist (oder man selbst beteiligt ist)
       const fx = this.fx.filter((f) => {
@@ -1690,7 +1803,9 @@ export class Room {
         rv: reviveInfo(viewer),
         rd: viewer.riding ? 1 : 0,
         // Eigenes Fahrzeug für die Vorhersage: [ID, Typ, x, y, z, Richtung, Tempo, vy, am Boden]
-        dv: viewer.vehicle ? serializeDrive(viewer.vehicle) : null,
+        dv: viewer.vehicle && viewer.seat === 0 ? serializeDrive(viewer.vehicle) : null,
+        // Als Mitfahrer: [Fahrzeug-ID, Platz]
+        vs: viewer.vehicle && viewer.seat > 0 ? [viewer.vehicle.id, viewer.seat] : 0,
         sl: viewer.slots.map((sl) => (sl ? [WEAPON_IDS.indexOf(sl.w), sl.ammo, sl.r] : null)),
         ac: viewer.active,
         hp: Math.max(0, Math.ceil(viewer.hp)),
@@ -1736,9 +1851,10 @@ export function serializeVehicle(v) {
   return { i: v.id, t: v.type, x: r2(v.x), y: r2(v.y), z: r2(v.z), h: r3(v.h), hp: Math.max(0, Math.ceil(v.hp)), mhp: v.maxHp };
 }
 
-// Fahrzeug im Snapshot: [ID, Typ (Index), x, y, z, Richtung, LP, Fahrer-ID (0 = leer), Tempo, Lenkung]
+// Fahrzeug im Snapshot: [ID, Typ (Index), x, y, z, Richtung, LP, Fahrer-ID (0 = leer), Tempo, Lenkung,
+//   Insassen je Platz (IDs, 0 = frei; Platz 0 = Fahrer), am Boden (1/0)]
 function serializeVehicleState(v) {
-  return [v.id, VEHICLE_KINDS.indexOf(v.type), r2(v.x), r2(v.y), r2(v.z), r3(v.h), Math.max(0, Math.ceil(v.hp)), v.driver ? v.driver.id : 0, r2(v.speed), v.steer || 0];
+  return [v.id, VEHICLE_KINDS.indexOf(v.type), r2(v.x), r2(v.y), r2(v.z), r3(v.h), Math.max(0, Math.ceil(v.hp)), v.driver ? v.driver.id : 0, r2(v.speed), v.steer || 0, v.seats.map((q) => (q ? q.id : 0)), v.onGround ? 1 : 0];
 }
 
 function serializeDrive(v) {

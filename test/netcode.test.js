@@ -141,7 +141,7 @@ test('Echte Verbindung: bei zwei Eingaben pro Bild kommt jede an (früher nur je
 });
 
 test('Protokoll 13: gesammelte Eingaben und Ping-Messung', () => {
-  assert.equal(PROTOCOL_VERSION, 13);
+  assert.equal(PROTOCOL_VERSION, 14);
 });
 
 // ---------- Uhr und Puffer ----------

@@ -682,8 +682,8 @@ export class Sfx {
     if (!this.ensure()) return null;
     const ctx = this.ctx;
     const moto = kind === 'moto';
-    const base = moto ? 46 : 32; // Hz im Leerlauf
-    const top = moto ? 190 : 120;
+    const base = moto ? 46 : kind === 'sport' ? 40 : 32; // Hz im Leerlauf
+    const top = moto ? 190 : kind === 'sport' ? 210 : 120; // Sportwagen dreht am höchsten
     const out = ctx.createGain();
     out.gain.value = 0;
     const filter = ctx.createBiquadFilter();

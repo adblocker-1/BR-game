@@ -109,7 +109,7 @@ export const MAPS = {
     },
     dragon: { offset: 180 },
     // Fahrzeuge: Autos und Motorräder auf den Straßen
-    vehicles: { car: 16, moto: 14 },
+    vehicles: { car: 11, sport: 5, moto: 14 },
   },
 };
 

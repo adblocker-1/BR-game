@@ -2,7 +2,7 @@
 // Änderungen hier wirken auf Simulation (Server) und Vorhersage (Client) gleichermaßen.
 
 export const GAME_NAME = 'Kumo Royale';
-export const PROTOCOL_VERSION = 13; // 13: Eingaben gesammelt ('inputs'), Ping-Messung ('netPing')
+export const PROTOCOL_VERSION = 14; // 14: Mitfahrer (Sitzplätze im Snapshot, KEY.SEAT, FLAG.LEAN, me.vs)
 
 // Simulation
 export const TICK_RATE = 30; // Server-Simulationsschritte pro Sekunde
@@ -88,8 +88,9 @@ export const KEY = Object.freeze({
   CROUCH: 256,
   VEHICLE: 512, // Ein- und Aussteigen (Flanke)
   AIM: 1024, // Zielen (gehalten): weniger Streuung, im Client Zoom und Visier
+  SEAT: 2048, // Platz im Fahrzeug wechseln (Flanke)
 });
-export const KEY_MASK = 2047;
+export const KEY_MASK = 4095;
 
 export const MAX_PITCH = 1.3;
 
@@ -108,6 +109,7 @@ export const FLAG = Object.freeze({
   DOWN: 1024, // niedergeschlagen (nur Duo/Squad): kriecht, kann nicht kämpfen
   REVIVE: 2048, // belebt gerade jemanden aus dem eigenen Team wieder
   FREEFALL: 4096, // nach dem Absprung im freien Fall (Schirm noch zu, zusammen mit GLIDING)
+  LEAN: 8192, // Mitfahrer im Auto lehnt sich zum Schießen aus dem Fenster (zusammen mit DRIVE)
 });
 
 // Teams: Solo (1), Duo (2), Squad (4). Teammitglieder können sich nicht verletzen.

@@ -561,7 +561,9 @@ body.paper #menu dialog .keybinds #keybind-reset { color: var(--ink); background
 
 /* ---------- Fahrzeuge ---------- */
 /* Am Steuer: Zustand und Tempo unten in der Mitte, kein Fadenkreuz (im Fahrzeug wird nicht geschossen) */
-#vehicle-panel { position: absolute; left: 50%; bottom: 92px; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; white-space: nowrap; }
+#vehicle-panel { position: absolute; left: 50%; bottom: 92px; transform: translateX(-50%); display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 4px 10px; white-space: nowrap; max-width: 440px; }
+/* Tastenhinweise (Platz wechseln, Aussteigen) in eigener Zeile, damit der Zettel nicht in die Waffenfelder ragt */
+#vehicle-hint { flex-basis: 100%; text-align: center; font-size: 0.86em; }
 #vehicle-panel .bar.vhp { position: relative; width: 120px; height: 12px; }
 #vehicle-panel .bar.vhp div { background: linear-gradient(90deg, #f2b134, #ffe08a); }
 #vehicle-panel .bar.vhp.low div { background: linear-gradient(90deg, #ff3d6a, #ff9a7a); animation: pulse 0.6s infinite; }

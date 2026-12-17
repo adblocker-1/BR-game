@@ -685,6 +685,13 @@ export function forearm(def, side) {
   return elbow;
 }
 
+// Armhaltung am Motorradlenker: [Schulter vor, Schulter seitlich, Ellbogen]
+const BARS_POSE = [1.2, 0.15, 0.4];
+// Beine auf dem Autositz: [Hüfte vor, Knie, Hüfte seitlich]
+const SEATED_LEGS = [1.4, -0.8, 0.08];
+// im tiefen Sportwagen: Beine fast gestreckt nach vorn
+const SEATED_LEGS_LOW = [1.55, -0.2, 0.06];
+
 export class CharacterModel {
   constructor(characterId, { name = '', isBot = false, nameTag = true } = {}) {
     this.def = getCharacter(characterId);
@@ -1495,7 +1502,14 @@ export class CharacterModel {
       hipRz = lerp(hipRz, 0.32, this.slideK);
     }
     // Im Sattel: Beine seitlich um den Drachenrücken
-    if (this.rideK) {
+    if (this.rideK && s.seated) {
+      // Auf dem Autositz: Oberschenkel fast waagerecht nach vorn, Unterschenkel schräg zum Fußraum
+      const P = s.seated === 'low' ? SEATED_LEGS_LOW : SEATED_LEGS;
+      hipLx = hipRx = P[0];
+      kneeL = kneeR = P[1];
+      hipLz = -P[2];
+      hipRz = P[2];
+    } else if (this.rideK) {
       hipLx = hipRx = 1.25;
       kneeL = kneeR = -1.35;
       hipLz = -0.5;
@@ -1574,7 +1588,8 @@ export class CharacterModel {
     this.torso.rotation.x = lerp(this.torso.rotation.x, -lean * (1 - this.slideK) - 0.19 * impulse - 0.28 * land + 0.2 * flinch + 0.045 * recoil - (swing >= 0 ? 0.18 : 0) + posture, dt * 10);
     // Mit Langwaffe im Anschlag dreht der Oberkörper die linke Schulter etwas vor (die Waffe bleibt auf der Ziellinie)
     const blade = (this.hold?.blade || 0) * this.supportK;
-    this.torso.rotation.y = lerp(this.torso.rotation.y - this.bladeY, twist + this.flinchDir * 0.22 * flinch, dt * 14) + blade;
+    // s.twist: sitzend im Fahrzeug dreht nur der Oberkörper zum Ziel (die Beine bleiben im Sitz)
+    this.torso.rotation.y = lerp(this.torso.rotation.y - this.bladeY, twist + (s.twist || 0) + this.flinchDir * 0.22 * flinch, dt * 14) + blade;
     this.bladeY = blade;
     this.torso.rotation.z = lerp(this.torso.rotation.z, grounded ? -mr * 0.07 * amp : 0, dt * 8);
     this.torso.position.y = 0.99 + Math.sin(this.idleT * 1.9) * 0.005 * (1 - amp);
@@ -1593,8 +1608,9 @@ export class CharacterModel {
     this.torso.scale.x=1+breath*0.009;
     this.torso.scale.z=1+breath*0.017;
     if (this.coatTail) {
-      this.coatTail.rotation.x = THREE.MathUtils.damp(this.coatTail.rotation.x,
-        -amp * 0.3 * Math.max(0,mf) - (grounded ? 0 : 0.35) + Math.sin(this.idleT*2.2)*0.02,6,dt);
+      // Sitzend liegen die Mantelschöße nach hinten auf dem Sitz (sonst hingen sie durch den Wagenboden)
+      this.coatTail.rotation.x = THREE.MathUtils.damp(this.coatTail.rotation.x, s.seated && this.rideK ? -1.35
+        : -amp * 0.3 * Math.max(0,mf) - (grounded ? 0 : 0.35) + Math.sin(this.idleT*2.2)*0.02,6,dt);
       this.coatTail.rotation.z = THREE.MathUtils.damp(this.coatTail.rotation.z,
         0.16*this.turn - 0.19*mr*amp + 0.035*sn*amp,8,dt);
     }
@@ -1645,6 +1661,13 @@ export class CharacterModel {
       shR = { x: Math.PI - 0.15, z: 0.35 };
       elL = 0.1;
       elR = 0.1;
+    } else if (riding && s.bars) {
+      // Motorradlenker: Arme fast gestreckt nach vorn, Hände an den Griffen
+      const B = globalThis.__barsPose || BARS_POSE;
+      shL = { x: B[0], z: -B[1] };
+      shR = { x: B[0], z: B[1] };
+      elL = B[2];
+      elR = B[2];
     } else if (riding) {
       // Zügel halten, Hände vor dem Körper
       shL = { x: 0.85 + Math.sin(this.idleT * 1.7) * 0.04, z: 0.25 };

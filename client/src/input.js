@@ -13,6 +13,7 @@ export class Input {
     this.sensitivity = Number(localStorage.getItem('kumo.sens')) || 1;
     this.useLatch = false;
     this.vehicleLatch = false; // Ein-/Aussteigen: ein Tastendruck = ein Eingabepaket mit KEY.VEHICLE
+    this.seatLatch = false; // Platz im Fahrzeug wechseln: ein Tastendruck = ein Eingabepaket mit KEY.SEAT
     this.lastLookAt = 0; // Zeitpunkt der letzten Kamerabewegung (Fahrzeugkamera folgt sonst von selbst)
     this.fireLatch = false; // kurzer Klick zwischen zwei Eingabepaketen soll trotzdem schießen
     this.jumpLatch = false; // ebenso ein kurzer Sprungtipp (wichtig für den Doppelsprung)
@@ -59,6 +60,7 @@ export class Input {
     this.keys.clear();
     this.useLatch = false;
     this.vehicleLatch = false;
+    this.seatLatch = false;
     this.fireLatch = false;
     this.jumpLatch = false;
     this.slotRequest = -1;
@@ -127,6 +129,7 @@ export class Input {
       if (action === 'scores' && !repeat) this.emit('tab', true);
       if (action === 'use' && !repeat) this.useLatch = true;
       if (action === 'vehicle' && !repeat) this.vehicleLatch = true;
+      if (action === 'seat' && !repeat) this.seatLatch = true;
       if (action === 'fire' && !repeat) this.fireLatch = true;
       if (action === 'jump' && !repeat) this.jumpLatch = true;
       if (action === 'slot1') this.slotRequest = 0;
@@ -146,6 +149,7 @@ export class Input {
     if (!this.locked) {
       this.useLatch = false;
       this.vehicleLatch = false;
+      this.seatLatch = false;
       this.fireLatch = false;
       this.jumpLatch = false;
       return 0;
@@ -171,6 +175,10 @@ export class Input {
     if (this.vehicleLatch) {
       bits |= KEY.VEHICLE;
       this.vehicleLatch = false;
+    }
+    if (this.seatLatch) {
+      bits |= KEY.SEAT;
+      this.seatLatch = false;
     }
     return bits;
   }

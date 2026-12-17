@@ -4,6 +4,7 @@ import { KEY, PICKUP_RANGE, REVIVE_RANGE, CHUTE_AUTO_HEIGHT } from '../../shared
 import { BASE_WEAPONS, weaponStats } from '../../shared/weapons.js';
 import { ROCKET } from '../../shared/rocket.js';
 import { fireAt } from '../../shared/ruins.js';
+import { ENTER_RANGE, vehicleDistance } from '../../shared/vehicles.js';
 
 // Wert einer Waffe für Bots: Grundstärke plus Seltenheit
 const worth = (w, r) => BASE_WEAPONS[w].tier + (r || 0) * 0.8;
@@ -19,6 +20,10 @@ const TURN_SPEED = 7; // rad/s
 // so weit laufen sie zu niedergeschlagenen Teammitgliedern
 const FOLLOW_DISTANCE = 28;
 const REVIVE_SEARCH = 90;
+// Mitfahren: KI-Teammitglieder steigen bei einem Menschen aus dem Team ein, wenn sein Fahrzeug
+// höchstens so weit weg ist und höchstens so schnell fährt (m, m/s)
+const BOARD_DISTANCE = 30;
+const BOARD_MAX_SPEED = 3;
 
 function angleDiff(a, b) {
   let d = (b - a) % (Math.PI * 2);
@@ -75,6 +80,7 @@ export class BotBrain {
   think(dt) {
     if (this.p.riding) return this.ride();
     if (this.p.downed) return this.crawl();
+    if (this.p.vehicle) return this.passenger(dt);
     this.thinkTimer -= dt;
     if (this.thinkTimer <= 0) {
       this.thinkTimer = 0.22 + this.rand() * 0.12;
@@ -89,6 +95,7 @@ export class BotBrain {
       return this.toInput(dt, intent);
     }
     if (!intent.combat && this.reviveTarget) this.walkToRevive(intent);
+    else if (!intent.combat && this.boardVehicle) this.walkToBoard(intent);
     else if (!intent.combat && this.goal) this.walkToGoal(intent);
     this.airborne(intent);
     this.avoidZone(intent);
@@ -168,6 +175,77 @@ export class BotBrain {
     }
     this.reviveTarget = best;
     return !!best;
+  }
+
+  // Fährt ein Mensch aus dem Team ein Fahrzeug mit freiem Platz und hält in der Nähe: hinlaufen und einsteigen
+  planBoard() {
+    const p = this.p;
+    this.boardVehicle = null;
+    if (this.room.teamSize <= 1) return false;
+    const leader = this.room.teamLeader(p.team);
+    const v = leader && !leader.isBot && leader.vehicle;
+    if (!v || leader.seat !== 0 || Math.abs(v.speed) > BOARD_MAX_SPEED || !this.room.canBoard(p, v)) return false;
+    if (Math.hypot(v.x - p.x, v.z - p.z) > BOARD_DISTANCE) return false;
+    this.boardVehicle = v;
+    this.goal = null;
+    this.goalItem = null;
+    return true;
+  }
+
+  walkToBoard(intent) {
+    const p = this.p;
+    const v = this.boardVehicle;
+    if (v.dead || !this.room.canBoard(p, v)) {
+      this.boardVehicle = null;
+      return;
+    }
+    const d = vehicleDistance(v, p.x, p.z);
+    if (d > ENTER_RANGE * 0.7) {
+      const dx = v.x - p.x;
+      const dz = v.z - p.z;
+      const l = Math.hypot(dx, dz) || 1;
+      intent.x = dx / l;
+      intent.z = dz / l;
+      intent.sprint = d > 5;
+      return;
+    }
+    // Angekommen: F als Flanke drücken (abwechselnd, wie beim Wiederbeleben)
+    this.vehicleToggle = !this.vehicleToggle;
+    if (this.vehicleToggle) intent.keys |= KEY.VEHICLE;
+  }
+
+  // Als Mitfahrer: Ziele suchen, zielen und schießen (keine Klinge); aussteigen, sobald der Mensch aus dem
+  // Team nicht mehr am Steuer sitzt
+  passenger(dt) {
+    const p = this.p;
+    const v = p.vehicle;
+    this.boardVehicle = null;
+    this.goal = null;
+    this.goalItem = null;
+    const driver = v.seats[0];
+    if (p.seat === 0 || !driver || driver.isBot || driver.team !== p.team) {
+      this.vehicleToggle = !this.vehicleToggle;
+      return { k: this.vehicleToggle ? KEY.VEHICLE : 0, y: p.yaw, p: p.pitch, w: -1 };
+    }
+    this.thinkTimer -= dt;
+    if (this.thinkTimer <= 0) {
+      this.thinkTimer = 0.22 + this.rand() * 0.12;
+      const best = this.pickTarget();
+      this.chooseWeapon(best ? Math.hypot(best.x - p.x, best.z - p.z) : 25);
+    }
+    const intent = { keys: 0, x: 0, z: 0, sprint: false, combat: false, fire: false };
+    this.fight(dt, intent);
+    // Aus dem Fahrzeug heraus nur Schusswaffen; ohne Ziel in Fahrtrichtung schauen
+    const held = p.slots[p.active];
+    const gun = held && BASE_WEAPONS[held.w].type !== 'melee';
+    let keys = intent.keys & KEY.AIM;
+    if (intent.fire && gun) keys |= KEY.FIRE;
+    let yaw = intent.combat ? this.aimYaw : v.h;
+    if (!intent.combat) this.aimYaw = yaw;
+    yaw = ((yaw % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+    const w = this.wantSlot;
+    this.wantSlot = -1;
+    return { k: keys, y: yaw, p: intent.combat ? this.aimPitch : 0, w };
   }
 
   // Bei der führenden Figur des Teams bleiben (Mensch zuerst); true, wenn das Vorrang hat
@@ -446,6 +524,7 @@ export class BotBrain {
   // Lagebeurteilung (ca. 4× pro Sekunde): Ziel wählen, Waffe wählen, sonst ein Ziel ohne Kampf
   evaluate() {
     this.reviveTarget = null;
+    this.boardVehicle = null;
     const best = this.pickTarget();
     this.chooseWeapon(best ? Math.hypot(best.x - this.p.x, best.z - this.p.z) : 25);
     if (best) return;
@@ -455,6 +534,7 @@ export class BotBrain {
     }
     if (this.planZoneEscape()) return;
     if (this.planRevive()) return;
+    if (this.planBoard()) return;
     if (this.planFollow()) return;
     if (this.goalItem && !this.room.loot.has(this.goalItem.id)) {
       this.goalItem = null;
