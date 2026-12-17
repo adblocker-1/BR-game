@@ -306,9 +306,8 @@ input.on('lockchange', () => updateLockOverlay());
 input.on('tab', (down) => {
   if (phase === 'playing') hud.toggleScoreboard(down);
 });
-input.on('mute', () => {
-  const key = input.binds.label('mute');
-  hud.toast(sfx.toggleMute() ? `Ton aus (${key})` : `Ton an (${key})`);
+input.on('map', () => {
+  if (phase === 'playing') game.toggleMap();
 });
 
 // Tastenbelegung in den Einstellungen; Hinweise im Spiel folgen der Belegung
