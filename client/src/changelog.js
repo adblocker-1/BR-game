@@ -22,6 +22,14 @@ export const CHANGELOG = [
     ],
   },
   {
+    version: '1.24.1',
+    date: '2026-12-17',
+    title: 'Waffentexturen repariert',
+    changes: [
+      { type: 'fix', text: 'Die neuen Waffenmodelle erschienen auf dem Server ohne Texturen, weil die Sicherheitsregeln der Seite das Laden blockierten. Jetzt sind Metall, Holz und Kunststoff wieder zu sehen.' },
+    ],
+  },
+  {
     version: '1.24.0',
     date: '2026-12-17',
     title: 'Echte Waffenmodelle',
