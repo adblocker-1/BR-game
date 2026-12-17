@@ -6,6 +6,18 @@
 
 export const CHANGELOG = [
   {
+    version: '1.28.0',
+    date: '2026-12-17',
+    title: 'Fallschirm im Spiel, Klettergrenze und robustere Fahrzeuge',
+    changes: [
+      { type: 'neu', text: 'Fallschirm auch im Spiel: Springst du von etwas Hohem, öffnet die Sprungtaste nach dem Doppelsprung den Schirm, wenn du mindestens 3,6 m über dem Boden bist (doppelte Figurenhöhe). Ein Hinweis zeigt, wann das geht. Die Landung ist immer ohne Fallschaden. Anders als beim Absprung vom Drachen bist du am Schirm treffbar und kannst nicht schießen.' },
+      { type: 'besser', text: 'Klettern geht höchstens 9 m hoch (etwa drei Stockwerke). Ist die Wand höher, rutschst du ohne Schaden langsam wieder herunter. Häuser in Bergtal und Kirschhof, der Turm, kleine Läden und die Hochbahn in Tokio bleiben erkletterbar, Hochhäuser, hohe Ruinen und der Fernsehturm nicht mehr.' },
+      { type: 'fix', text: 'Bots sterben nicht mehr an Fallschaden: Sie klettern nicht mehr auf Hochhäuser und fangen tiefe Stürze mit Doppelsprung und Fallschirm ab (vorher in Tokio fast jeder fünfte Bot-Tod).' },
+      { type: 'fix', text: 'Fahrzeuge nehmen keinen Schaden mehr, wenn sie über Bordsteine, Kuppen, Kraterränder oder Schutt hüpfen. Vorher zählte das Tempo den Hang hinauf als Aufprall, schon ein kleiner Hüpfer kostete bis zu 128 Lebenspunkte. Landungen machen erst ab 8 m Fallhöhe Schaden.' },
+      { type: 'besser', text: 'Niedrige Hindernisse bis 2 m (Schutt, Kisten, Autowracks, Mauern, Zäune) bremsen Fahrzeuge nur noch ab, ohne Schaden. Ein Crash mit hohem Tempo gegen Häuser, Ruinen, Busse oder andere Fahrzeuge macht weiter Schaden.' },
+    ],
+  },
+  {
     version: '1.26.0',
     date: '2026-12-17',
     title: 'Impressum und Datenschutz',

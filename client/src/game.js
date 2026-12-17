@@ -1,6 +1,6 @@
 // Spielansicht: Three.js-Szene, Client-Vorhersage mit Server-Abgleich, Interpolation, Kamera, Effekte.
 import * as THREE from 'three';
-import { createWorld, groundHeight, reachableLoot, aimPivot, aimDirection, raycastWorld } from '../../shared/world.js';
+import { createWorld, groundHeight, reachableLoot, aimPivot, aimDirection, raycastWorld, canOpenChute } from '../../shared/world.js';
 import { TICK_DT, FLAG, WATER_LEVEL, PICKUP_RANGE, KEY, MAX_PITCH, DOWN_HP, DOWN_BLEED, REVIVE_RANGE, CHUTE_AUTO_HEIGHT } from '../../shared/constants.js';
 import { WEAPON_IDS, RARITY_COLORS, weaponStats, weaponLabel, addBloom, decayBloom, spreadFactor, aimSpreadFactor } from '../../shared/weapons.js';
 import { dragonAt, dragonYaw } from '../../shared/dragon.js';
@@ -1322,12 +1322,13 @@ export class Game {
         p.pitch = this.input.pitch;
         gliding = this.local.gliding && !riding;
         freefall = gliding && this.local.chute === false;
-        // Fallschirm geht auf (Taste oder automatisch): Ruck, Geräusch
-        if (p.freefallSeen && !freefall && gliding) {
+        // Fallschirm geht auf (Taste oder automatisch, auch im Spiel nach einem Sprung): Ruck, Geräusch
+        if (gliding && !freefall && (p.freefallSeen || !p.glideSeen)) {
           this.sfx.chuteOpen();
           this.trauma = Math.min(1, this.trauma + 0.3);
         }
         p.freefallSeen = freefall;
+        p.glideSeen = gliding;
         grounded = this.local.onGround;
         sprint = !!this.local.sprinting;
         crouch = !!this.local.crouching;
@@ -1785,6 +1786,7 @@ export class Game {
       const auto = `öffnet bei ${CHUTE_AUTO_HEIGHT} m · <b>${h} m</b>`;
       return `${key('move')} Lenken · ${key('jump')} Fallschirm öffnen · ${key('sprint')} Sturzflug · ${auto}`;
     }
+    if (!this.riding && L && !L.gliding) return `${key('jump')} Fallschirm öffnen`;
     if (!this.riding) return `${key('move')} Gleiten · ${key('sprint')} Schneller sinken`;
     const t = this.serverNow();
     const r = this.dragonRoute;
@@ -1875,6 +1877,8 @@ export class Game {
       });
     } else hud.setVehicle(null);
     hud.setGliding(!!(this.myAlive && this.local?.gliding));
+    const L = this.local;
+    hud.setChuteReady(!!(this.myAlive && L && !drive && !this.riding && !L.passenger && L.vy < -1 && canOpenChute(this.world, L)));
     hud.setGlideTip(this.glideTip());
     hud.setPrompt(prompt);
 

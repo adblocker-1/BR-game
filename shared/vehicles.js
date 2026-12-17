@@ -81,7 +81,12 @@ export const RUNOVER_MIN_SPEED = 4; // langsamer schiebt das Fahrzeug nur
 export const CRASH_MIN_SPEED = 7;
 export const MAX_GROUND_VY = 18; // m/s: steiler kann ein Fahrzeug am Boden nicht hoch- oder runterfahren
 export const TAKEOFF_TOLERANCE = 0.02; // m je Schritt, die der Boden unter der Flugbahn liegen darf (Federweg)
-export const LAND_IMPACT_MIN = 10; // m/s senkrecht zum Boden, ab denen eine Landung als Aufprall zählt
+export const LAND_IMPACT_MIN = 10; // m/s senkrecht zum Boden, ab denen eine Landung hörbar aufsetzt
+// Ohne Schaden: Hindernisse bis zu dieser Höhe über dem Fahrzeugboden (Schutt, Kisten, Autowracks, Mauern,
+// Zäune) bremsen nur. Häuser, Ruinen, Busse usw. machen bei hohem Tempo Schaden.
+export const SOFT_OBSTACLE_HEIGHT = 2;
+// Landungen machen erst ab dieser Fallhöhe Schaden (Hüpfer über Kuppen, Bordsteine und Kraterränder nicht)
+export const LAND_SAFE_DROP = 8;
 // Mitfahrer im Auto, die zielen oder schießen, lehnen sich so lange aus dem Fenster (treffbar)
 export const LEAN_OUT_SECONDS = 1;
 
@@ -138,7 +143,8 @@ function terrainSlope(world, x, z, fx, fz) {
 
 /**
  * Ein Fahrschritt. v = { type, x, y, z, h, speed, vy, onGround }. Liefert in v.crash die Aufprallstärke
- * dieses Schritts (m/s gegen Wand oder Boden, 0 = kein Aufprall); den Schaden rechnet der Server.
+ * dieses Schritts (m/s gegen Wand oder Boden, 0 = kein Aufprall; für Geräusch und Funken) und in v.harm
+ * den Teil, der Schaden macht (0 bei niedrigen Hindernissen und kleinen Sprüngen); den Schaden rechnet der Server.
  * Wird identisch auf Server und Client ausgeführt.
  */
 export function stepVehicle(world, v, keys, dt) {
@@ -147,6 +153,7 @@ export function stepVehicle(world, v, keys, dt) {
   const steerIn = (keys & KEY.LEFT ? 1 : 0) - (keys & KEY.RIGHT ? 1 : 0);
   const hand = (keys & KEY.JUMP) !== 0;
   v.crash = 0;
+  v.harm = 0;
   v.steer = steerIn;
   let sp = v.speed;
   let fx = -Math.sin(v.h);
@@ -193,12 +200,14 @@ export function stepVehicle(world, v, keys, dt) {
   const steps = Math.max(1, Math.ceil(Math.abs(move) / 0.3));
   let nx = 0;
   let nz = 0;
+  let hitTall = false;
   for (let i = 0; i < steps; i++) {
     v.x += fx * move / steps;
     v.z += fz * move / steps;
     const n = resolveVehicle(world, v, T, fx, fz, R, off);
     nx += n.x;
     nz += n.z;
+    if (n.tall) hitTall = true;
   }
   // Kartenrand wie eine Wand
   const lim = (world.half ?? ARENA_HALF) - R - 0.3;
@@ -217,6 +226,7 @@ export function stepVehicle(world, v, keys, dt) {
     if (into > 0) {
       const before = sp;
       v.crash = into;
+      if (hitTall) v.harm = into;
       sp *= 1 - dot * dot;
       if (into > 8 && dot * dot > 0.5) sp = -Math.sign(before) * Math.min(4, into * 0.15);
     }
@@ -242,17 +252,26 @@ export function stepVehicle(world, v, keys, dt) {
       v.onGround = false;
       v.vy = Math.max(v.vy - GRAVITY * dt, -45);
       v.y = ballistic;
+      v.airTop = Math.max(prevY, v.y);
     }
   } else {
     v.vy = Math.max(v.vy - GRAVITY * dt, -45);
     v.y += v.vy * dt;
+    v.airTop = Math.max(v.airTop ?? prevY, v.y);
     g = groundHeight(world, v.x, v.z, Math.max(prevY, v.y));
     if (v.y <= g) {
       // Aufprall = Fallgeschwindigkeit gegenüber dem Boden (bergab gelandet tut weniger weh)
       const onTerrain = Math.abs(g - world.heightAt(v.x, v.z)) < 0.05;
       const rate = onTerrain ? clamp(terrainSlope(world, v.x, v.z, fx, fz) * sp, -MAX_GROUND_VY, MAX_GROUND_VY) : 0;
-      const impact = rate - v.vy;
-      if (impact > LAND_IMPACT_MIN) v.crash = Math.max(v.crash, impact - 3);
+      // Geräusch nach der Sinkgeschwindigkeit (Bergauf-Tempo zählt nicht als Aufprall)
+      if (-v.vy > LAND_IMPACT_MIN) v.crash = Math.max(v.crash, -v.vy - 3);
+      // Schaden nur nach der Fallhöhe: was über LAND_SAFE_DROP hinausgeht, zählt wie ein Aufprall
+      const drop = (v.airTop ?? prevY) - g;
+      if (drop > LAND_SAFE_DROP) {
+        v.harm = Math.max(v.harm, CRASH_MIN_SPEED + Math.sqrt(2 * GRAVITY * drop) - Math.sqrt(2 * GRAVITY * LAND_SAFE_DROP));
+        v.crash = Math.max(v.crash, v.harm);
+      }
+      v.airTop = null;
       v.y = g;
       v.vy = rate;
       v.onGround = true;
@@ -262,10 +281,11 @@ export function stepVehicle(world, v, keys, dt) {
 }
 
 // Kreise vorn und hinten aus Hindernissen schieben; liefert die Summe der Verschiebung (Wandnormale)
-const pushSum = { x: 0, z: 0 };
+const pushSum = { x: 0, z: 0, tall: false };
 function resolveVehicle(world, v, T, fx, fz, R, off) {
   pushSum.x = 0;
   pushSum.z = 0;
+  pushSum.tall = false;
   for (let iter = 0; iter < 2; iter++) {
     for (let k = off > 0 ? 0 : 1; k < 2; k++) {
       const sign = off > 0 ? (k === 0 ? 1 : -1) : 0;
@@ -308,6 +328,7 @@ function resolveVehicle(world, v, T, fx, fz, R, off) {
         v.z += pz;
         pushSum.x += px;
         pushSum.z += pz;
+        if ((px || pz) && c.y0 + c.h - v.y > SOFT_OBSTACLE_HEIGHT) pushSum.tall = true;
       }
     }
   }

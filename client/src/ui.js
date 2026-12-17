@@ -181,6 +181,11 @@ export class Hud {
     this.root.classList.toggle('gliding', active);
   }
 
+  // In der Luft über Schirmhöhe: Hinweis, dass die Sprungtaste den Fallschirm öffnet
+  setChuteReady(active) {
+    this.root.classList.toggle('chute-ready', active);
+  }
+
   // Fahrzeuganzeige am Steuer: null blendet sie aus, sonst { name, hp (0…1), kmh, hint }
   setVehicle(info) {
     const key = info ? `${info.name}|${Math.round(info.hp * 100)}|${info.kmh}|${info.hint}` : '';
