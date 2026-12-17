@@ -11,7 +11,7 @@ export const CHANGELOG = [
     title: 'Jeep, Sportwagen, Mitfahren, Schießen aus Fahrzeugen und Sprünge',
     changes: [
       { type: 'neu', text: 'Das Auto ist jetzt ein Jeep: kantiger Geländewagen mit großen Stollenreifen, Hardtop, Schlitzgrill, Rundscheinwerfern und Reserverad.' },
-      { type: 'neu', text: 'Neuer Sportwagen für 2 Personen (Tokio): flacher Zweisitzer mit Rennstreifen und Heckflügel, das schnellste Fahrzeug im Spiel. Der Beifahrer kann aus dem Fenster schießen.' },
+      { type: 'neu', text: 'Neuer Sportwagen für 2 Personen (Tokio): flacher Zweisitzer mit Keilnase, Fließheck, Diffusor, großem Heckflügel, Rennstreifen und roten Bremssätteln, das schnellste Fahrzeug im Spiel. Bei Höchsttempo schlagen Flammen aus dem Auspuff. Der Beifahrer kann aus dem Fenster schießen.' },
       { type: 'besser', text: 'Fahrzeugwerte neu abgestimmt. Tempo: Motorrad 86 km/h, Jeep 101 km/h, Sportwagen 137 km/h. Haltbarkeit: Jeep 520, Sportwagen 380, Motorrad 200 Lebenspunkte.' },
       { type: 'besser', text: 'Insassen nehmen weniger Schaden, je stabiler das Fahrzeug ist: auf dem Motorrad 100 %, im Sportwagen 75 %, im Jeep 50 % (Treffer beim Hinauslehnen, Unfälle, Explosionen).' },
       { type: 'neu', text: 'Mitfahren: Auf dem Motorrad und im Sportwagen haben 2 Personen Platz, im Jeep 4. Mit F steigst du ein (ans Steuer, wenn es frei ist, sonst auf den nächsten freien Platz). Zusteigen kann nur dein eigenes Team.' },

@@ -33,10 +33,10 @@ const glass = () => shared('glass', () => new THREE.MeshPhongMaterial({
   transparent: true, opacity: GLASS_OPACITY, depthWrite: false,
 }));
 // Sitzhöhe der Figuren (Wurzel der Figur über dem Fahrzeugboden) je Typ, beim Hinauslehnen weiter außen und höher
-const SEAT_Y = { car: 0.9, moto: 0.74, sport: 0.2 };
+const SEAT_Y = { car: 0.9, moto: 0.74, sport: 0.17 };
 const MOTO_PILLION_Y = 0.8;
 // Lenkrad im Sportwagen (vor den Händen des Fahrers)
-const SPORT_WHEEL = { y: 0.72, z: -0.3 };
+const SPORT_WHEEL = { y: 0.69, z: -0.3 };
 // Gabel des Motorrads: Lage der Radachse (z) und Lenkkopfwinkel (oben zum Fahrer)
 const MOTO_FORK = { z: -0.86, rake: 0.32 };
 // Lenkergriffe in Fahrzeuglage (y hoch, z nach hinten, w = halbe Breite): dort liegen die Hände des Fahrers
@@ -74,18 +74,31 @@ function add(parent, geometry, color, x, y, z, opts = {}) {
 const speed = (s) => s.speed || 0;
 
 // Rad: Reifen mit Felge, dreht sich um die x-Achse (Rollen)
-function wheel(parent, r, w, x, y, z, tread = false) {
+// style: 'tread' = Geländereifen mit Stollen, 'sport' = flacher Reifen, schwarze Felge mit fünf Speichen und
+// roter Bremssattel (steht still), sonst einfache Felge
+function wheel(parent, r, w, x, y, z, style = '') {
   const pivot = new THREE.Group(); // Lenkung (y)
   pivot.position.set(x, y, z);
   parent.add(pivot);
   const roll = new THREE.Group(); // Rollen (x)
   pivot.add(roll);
-  add(roll, cyl(r, r, w, 16), '#1d1e22', 0, 0, 0, { rz: Math.PI / 2 });
+  add(roll, cyl(r, r, w, 18), '#1d1e22', 0, 0, 0, { rz: Math.PI / 2 });
+  if (style === 'sport') {
+    const side = x < 0 ? -1 : 1;
+    add(roll, cyl(r * 0.74, r * 0.74, w + 0.01, 18), '#2b2d33', 0, 0, 0, { rz: Math.PI / 2, outline: 0 });
+    for (let i = 0; i < 5; i++) {
+      const t = (i / 5) * Math.PI * 2;
+      add(roll, box(0.03, r * 0.62, 0.06), '#d3d8df', side * (w / 2 + 0.01), Math.cos(t) * r * 0.36, Math.sin(t) * r * 0.36, { outline: 0, cast: false, rx: t });
+    }
+    add(roll, cyl(0.06, 0.06, w + 0.04, 8), '#d3d8df', 0, 0, 0, { rz: Math.PI / 2, outline: 0 });
+    add(pivot, box(0.06, 0.16, 0.12), '#d4252c', side * (w / 2 - 0.02), r * 0.42, r * 0.25, { outline: 0, cast: false, rx: 0.5 });
+    return { pivot, roll };
+  }
   add(roll, cyl(r * 0.55, r * 0.55, w + 0.02, 10), '#c9ced6', 0, 0, 0, { rz: Math.PI / 2, outline: 0 });
   // Speiche, damit man das Drehen sieht
   add(roll, box(w + 0.03, r * 1.5, 0.06), '#8d939c', 0, 0, 0, { outline: 0, cast: false });
   // Stollen auf der Lauffläche (Geländereifen)
-  if (tread) {
+  if (style === 'tread' || style === true) {
     for (let i = 0; i < 10; i++) {
       const t = (i / 10) * Math.PI * 2;
       add(roll, box(w * 0.86, 0.035, 0.09), '#2a2b30', 0, Math.cos(t) * (r - 0.005), Math.sin(t) * (r - 0.005), { outline: 0, cast: false, rx: -t });
@@ -93,6 +106,57 @@ function wheel(parent, r, w, x, y, z, tread = false) {
   }
   return { pivot, roll };
 }
+
+// Auspuffflammen des Sportwagens: zwei gekreuzte Flächen mit gemalter Flammenzunge (Spitze nach hinten),
+// davor ein leuchtender Glutpunkt am Endrohr
+const flameTex = () => shared('flameTex', () => canvasTexture(64, 160, (ctx, w, h) => {
+  ctx.filter = 'blur(3px)';
+  const tongue = (color, wf, len) => {
+    ctx.beginPath();
+    ctx.moveTo(w / 2, h * (1 - len));
+    ctx.bezierCurveTo(w / 2 + w * wf * 0.35, h * (1 - len * 0.6), w / 2 + w * wf, h * 0.86, w / 2, h - 4);
+    ctx.bezierCurveTo(w / 2 - w * wf, h * 0.86, w / 2 - w * wf * 0.35, h * (1 - len * 0.6), w / 2, h * (1 - len));
+    ctx.fillStyle = color;
+    ctx.fill();
+  };
+  tongue('rgba(255,60,10,0.85)', 0.44, 0.95);
+  tongue('rgba(255,150,30,0.95)', 0.32, 0.72);
+  tongue('rgba(255,236,160,1)', 0.2, 0.45);
+  tongue('rgba(255,255,255,1)', 0.1, 0.22);
+}));
+const flameGeo = () => shared('flameGeo', () => {
+  const a = new THREE.PlaneGeometry(0.34, 1);
+  a.translate(0, 0.5, 0);
+  a.rotateX(Math.PI / 2);
+  const b2 = a.clone();
+  b2.rotateZ(Math.PI / 2);
+  const g = new THREE.BufferGeometry();
+  const pos = [...a.attributes.position.array, ...b2.attributes.position.array];
+  const uv = [...a.attributes.uv.array, ...b2.attributes.uv.array];
+  const idx = [...a.index.array, ...[...b2.index.array].map((i) => i + 4)];
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx);
+  return g;
+});
+const flameMat = () => shared('flameMat', () => new THREE.MeshBasicMaterial({
+  map: flameTex(), transparent: true, depthWrite: false, side: THREE.DoubleSide,
+}));
+const emberMat = () => shared('emberMat', () => new THREE.SpriteMaterial({
+  map: canvasTexture(64, 64, (ctx, w, h) => {
+    const g = ctx.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2);
+    g.addColorStop(0, 'rgba(255,250,220,1)');
+    g.addColorStop(0.35, 'rgba(255,170,60,0.9)');
+    g.addColorStop(1, 'rgba(255,80,20,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, w, h);
+  }),
+  transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+}));
+// Auspuffenden des Sportwagens (Fahrzeugsystem, hinten ist +z)
+const SPORT_EXHAUST = [{ x: -0.24, y: 0.3, z: 2.26 }, { x: 0.24, y: 0.3, z: 2.26 }];
+// ab diesem Anteil der Höchstgeschwindigkeit schlagen Flammen aus dem Auspuff
+export const FLAME_SPEED = 0.95;
 
 export class VehicleModel {
   // Fahrbare Fahrzeuge sind immer heil, auch im verwüsteten Tokio
@@ -204,85 +268,118 @@ export class VehicleModel {
     add(b, cyl(0.2, 0.2, 0.24, 10), steel, 0, 1.22, 2.1, { rx: Math.PI / 2, outline: 0 });
     // Große Stollenreifen (vorn lenkbar)
     for (const [x, z] of [[-0.88, -1.38], [0.88, -1.38], [-0.88, 1.32], [0.88, 1.32]]) {
-      const w = wheel(this.tilt, 0.42, 0.32, x, 0.42, z, true);
+      const w = wheel(this.tilt, 0.42, 0.32, x, 0.42, z, 'tread');
       this.wheels.push(w);
       if (z < 0) this.steerers.push(w.pivot);
     }
     this.wheelRadius = 0.42;
   }
 
-  // Sportwagen: flacher Zweisitzer mit Keilnase, schmalen Scheinwerfern, Rennstreifen, Glaskuppel mit kurzem
-  // Dach, breiten Hinterbacken, Heckflügel und Doppelauspuff. Innen tiefe Schalensitze, Konsole, Lenkrad.
+  // Sportwagen (Supersportler): flache Keilnase mit LED-Scheinwerfern und Lufteinlässen, stark geneigte
+  // Frontscheibe, kurzes schwarzes Dach, Fließheck mit Heckscheibe, breite Hinterbacken mit Lufthutzen,
+  // Seitenschweller, Diffusor, großer Heckflügel, zwei dicke Endrohre (Flammen bei Höchsttempo),
+  // schwarze Fünfspeichenfelgen mit roten Bremssätteln. Innen Schalensitze, Konsole, Lenkrad.
   buildSport() {
     const b = this.body;
     const c = this.color;
-    const dark = '#1f2024', trim = '#2b2d32';
+    const dark = '#16171a', trim = '#1f2024';
     const stripe = this.color === '#f4f1ea' ? '#1d1f24' : '#f4f1ea';
     const seats = vehicleStats('sport').seats;
-    // Unterboden, hohle Wanne (Seiten, Spritzwand, Rückwand), Haube, Nase, Heckdeck
-    add(b, box(1.7, 0.14, 4.0), dark, 0, 0.2, 0, { outline: 0 });
-    for (const sx of [-1, 1]) add(b, rbox(0.1, 0.42, 4.2, 0.05), c, sx * 0.9, 0.48, 0);
-    add(b, box(1.7, 0.42, 0.08), c, 0, 0.48, -0.95, { outline: 0 });
-    add(b, box(1.7, 0.42, 0.08), c, 0, 0.48, 0.95, { outline: 0 });
-    add(b, rbox(1.8, 0.22, 1.24, 0.08), c, 0, 0.6, -1.56);
-    add(b, rbox(1.84, 0.22, 0.5, 0.1), c, 0, 0.42, -1.98);
-    add(b, rbox(1.84, 0.3, 1.24, 0.08), c, 0, 0.6, 1.56);
-    // Kotflügel über den Rädern (hinten breiter)
+    const HOOD = -0.17, BACK = 0.37; // Neigung von Haube und Fließheck
+    // Unterboden, Seitenschweller, Spritzwand, Rückwand der Kabine
+    add(b, box(1.7, 0.14, 4.0), trim, 0, 0.2, 0, { outline: 0 });
+    for (const sx of [-1, 1]) add(b, box(0.1, 0.1, 2.1), dark, sx * 0.97, 0.25, -0.05, { outline: 0 });
+    add(b, box(1.7, 0.42, 0.08), c, 0, 0.44, -0.98, { outline: 0 });
+    add(b, box(1.7, 0.5, 0.08), c, 0, 0.48, 0.45, { outline: 0 });
+    // Seitenwände bis zur Gürtellinie, vorn Kotflügel, hinten breite Hinterbacken
     for (const sx of [-1, 1]) {
-      add(b, rbox(0.16, 0.26, 0.9, 0.08), c, sx * 0.93, 0.6, -1.38);
-      add(b, rbox(0.2, 0.3, 1.0, 0.09), c, sx * 0.95, 0.6, 1.35);
-      add(b, box(0.02, 0.12, 0.45), dark, sx * 0.955, 0.48, 0.6, { outline: 0, cast: false }); // Lufteinlass
-      add(b, box(0.012, 0.4, 0.02), '#15161a', sx * 0.955, 0.48, -0.9, { outline: 0, cast: false }); // Türfuge
-      add(b, box(0.012, 0.4, 0.02), '#15161a', sx * 0.955, 0.48, 0.34, { outline: 0, cast: false });
-      add(b, box(0.03, 0.04, 0.14), trim, sx * 0.96, 0.62, 0.2, { outline: 0 }); // Türgriff
-      add(b, rbox(0.05, 0.1, 0.16, 0.02), c, sx * 0.98, 0.82, -0.72); // Spiegel
+      add(b, rbox(0.12, 0.36, 2.2, 0.06), c, sx * 0.9, 0.46, -0.1);
+      add(b, rbox(0.24, 0.36, 1.15, 0.14), c, sx * 0.88, 0.47, -1.45);
+      add(b, rbox(0.3, 0.46, 1.6, 0.18), c, sx * 0.88, 0.52, 1.3);
+      add(b, box(0.05, 0.16, 0.5), dark, sx * 1.02, 0.56, 0.62, { outline: 0, cast: false }); // Lufthutze
+      add(b, box(0.012, 0.32, 0.02), '#0f1012', sx * 0.965, 0.45, -0.86, { outline: 0, cast: false }); // Türfuge
+      add(b, box(0.012, 0.32, 0.02), '#0f1012', sx * 0.965, 0.45, 0.3, { outline: 0, cast: false });
+      add(b, box(0.02, 0.03, 0.16), dark, sx * 0.97, 0.58, 0.14, { outline: 0 }); // Griffmulde
+      add(b, rbox(0.06, 0.09, 0.17, 0.03), dark, sx * 0.97, 0.72, -0.78); // Spiegel
+      add(b, box(0.1, 0.02, 0.05), dark, sx * 0.92, 0.69, -0.76, { outline: 0 });
     }
-    // Rennstreifen über Haube, Dach und Heck
+    // Flache Keilnase: geneigte Haube über einem Block, Spoilerlippe, drei Lufteinlässe
+    add(b, rbox(1.74, 0.26, 1.25, 0.1), c, 0, 0.36, -1.6);
+    add(b, box(1.66, 0.08, 1.24), c, 0, 0.53, -1.58, { rx: HOOD });
+    add(b, box(1.94, 0.035, 0.3), dark, 0, 0.21, -2.16, { outline: 0 });
+    add(b, box(0.7, 0.12, 0.04), dark, 0, 0.32, -2.24, { outline: 0 });
+    for (const sx of [-1, 1]) add(b, box(0.32, 0.12, 0.04), dark, sx * 0.62, 0.3, -2.23, { outline: 0, ry: sx * 0.2 });
+    // LED-Scheinwerfer (schmal, schräg) mit Tagfahrlicht
     for (const sx of [-1, 1]) {
-      add(b, box(0.16, 0.012, 1.2), stripe, sx * 0.14, 0.715, -1.56, { outline: 0, cast: false });
-      add(b, box(0.16, 0.012, 0.8), stripe, sx * 0.14, 1.345, 0.2, { outline: 0, cast: false });
-      add(b, box(0.16, 0.012, 1.2), stripe, sx * 0.14, 0.755, 1.56, { outline: 0, cast: false });
+      add(b, box(0.44, 0.05, 0.14), dark, sx * 0.56, 0.5, -2.08, { outline: 0, ry: sx * 0.28 });
+      add(b, box(0.4, 0.025, 0.04), glow('#e8f6ff'), sx * 0.56, 0.5, -2.15, { ry: sx * 0.28 });
     }
-    // Front: schmale Scheinwerfer, Lufteinlass, Spoilerlippe
-    for (const sx of [-1, 1]) add(b, box(0.42, 0.06, 0.05), glow('#fff3c4'), sx * 0.6, 0.55, -2.19, { ry: sx * 0.15 });
-    add(b, box(1.1, 0.12, 0.04), dark, 0, 0.36, -2.23, { outline: 0 });
-    add(b, box(1.8, 0.04, 0.22), dark, 0, 0.27, -2.14, { outline: 0 });
-    // Heck: Leuchtband, Diffusor, Doppelauspuff, Flügel
-    add(b, box(1.5, 0.06, 0.04), glow('#ff3b30'), 0, 0.68, 2.2);
-    add(b, box(1.5, 0.12, 0.06), dark, 0, 0.3, 2.17, { outline: 0 });
-    for (const sx of [-1, 1]) add(b, cyl(0.06, 0.06, 0.14, 10), '#c9ced6', sx * 0.32, 0.33, 2.2, { rx: Math.PI / 2, outline: 0 });
-    add(b, box(0.4, 0.1, 0.02), glow('#f6f1df'), 0, 0.5, 2.22);
-    for (const sx of [-1, 1]) add(b, box(0.05, 0.22, 0.12), dark, sx * 0.55, 0.85, 1.95, { outline: 0 });
-    add(b, rbox(1.72, 0.05, 0.34, 0.02), c, 0, 0.98, 1.98);
-    // Innenraum: Boden, Mittelkonsole, Schalensitze, Armaturenbrett, Lenkrad
-    add(b, box(1.66, 0.02, 1.84), '#26282d', 0, 0.21, 0, { outline: 0, cast: false });
-    add(b, box(0.22, 0.2, 1.2), '#1f2125', 0, 0.38, -0.25, { outline: 0, cast: false });
+    // Stark geneigte Frontscheibe, kurzes schwarzes Dach, Seitenscheiben, Fließheck mit Heckscheibe
+    add(b, box(1.6, 0.035, 1.0), glass(), 0, 0.91, -0.6, { rx: -0.63 });
+    for (const sx of [-1, 1]) add(b, box(0.06, 0.06, 1.0), dark, sx * 0.8, 0.91, -0.6, { rx: -0.63, outline: 0 });
+    add(b, rbox(1.6, 0.52, 0.66, 0.04), glass(), 0, 0.94, 0.05);
+    add(b, rbox(1.5, 0.05, 0.62, 0.02), dark, 0, 1.22, 0.04);
+    add(b, box(1.5, 0.05, 1.24), c, 0, 0.96, 0.93, { rx: BACK });
+    add(b, box(1.24, 0.02, 0.62), glass(), 0, 1.09, 0.66, { rx: BACK });
+    for (const sx of [-1, 1]) {
+      add(b, box(0.07, 0.07, 1.24), c, sx * 0.79, 0.97, 0.93, { rx: BACK });
+    }
+    // Heck: Deck, Leuchtband, Diffusor mit Lamellen, zwei Endrohre, Flügel mit Endplatten
+    add(b, rbox(1.84, 0.34, 0.8, 0.1), c, 0, 0.58, 1.78);
+    add(b, box(1.62, 0.05, 0.04), glow('#ff2a2a'), 0, 0.66, 2.19);
+    for (const sx of [-1, 1]) add(b, box(0.2, 0.1, 0.04), glow('#ff2a2a'), sx * 0.76, 0.62, 2.17);
+    add(b, box(1.5, 0.14, 0.2), dark, 0, 0.27, 2.12, { outline: 0 });
+    for (let i = -2; i <= 2; i++) add(b, box(0.03, 0.14, 0.24), '#2a2c31', i * 0.3, 0.25, 2.12, { outline: 0, cast: false });
+    for (const E of SPORT_EXHAUST) {
+      add(b, cyl(0.085, 0.085, 0.16, 12), '#c9ced6', E.x, E.y, E.z - 0.06, { rx: Math.PI / 2, outline: 0 });
+      add(b, cyl(0.06, 0.06, 0.02, 12), '#0c0c0e', E.x, E.y, E.z + 0.02, { rx: Math.PI / 2, outline: 0, cast: false });
+    }
+    for (const sx of [-1, 1]) {
+      add(b, box(0.04, 0.24, 0.08), dark, sx * 0.48, 0.85, 1.92, { outline: 0 });
+      add(b, box(0.03, 0.22, 0.4), dark, sx * 0.9, 1.0, 1.95, { outline: 0 });
+    }
+    add(b, rbox(1.8, 0.045, 0.38, 0.02), dark, 0, 1.0, 1.95, { rx: -0.08 });
+    // Rennstreifen über Haube, Dach, Fließheck und Deck
+    for (const sx of [-1, 1]) {
+      add(b, box(0.15, 0.012, 1.22), stripe, sx * 0.13, 0.575, -1.58, { outline: 0, cast: false, rx: HOOD });
+      add(b, box(0.15, 0.012, 1.2), stripe, sx * 0.13, 0.99, 0.93, { outline: 0, cast: false, rx: BACK });
+      add(b, box(0.15, 0.012, 0.8), stripe, sx * 0.13, 0.755, 1.78, { outline: 0, cast: false });
+    }
+    // Innenraum: Boden, Mittelkonsole, Schalensitze mit roten Wangen, Armaturenbrett, Lenkrad
+    add(b, box(1.66, 0.02, 1.4), '#26282d', 0, 0.21, -0.25, { outline: 0, cast: false });
+    add(b, box(0.22, 0.2, 1.1), '#1f2125', 0, 0.36, -0.35, { outline: 0, cast: false });
     for (const S of seats) {
       const z = -S.a;
-      add(b, rbox(0.5, 0.1, 0.5, 0.04), '#2c2e35', S.b, 0.27, z - 0.1, { outline: 0, cast: false });
-      add(b, rbox(0.5, 0.64, 0.12, 0.05), '#2c2e35', S.b, 0.62, z + 0.24, { outline: 0, cast: false, rx: 0.28 });
-      for (const sx of [-1, 1]) add(b, box(0.06, 0.4, 0.14), '#c33b2f', S.b + sx * 0.24, 0.58, z + 0.2, { outline: 0, cast: false, rx: 0.28 });
+      add(b, rbox(0.5, 0.1, 0.5, 0.04), '#2c2e35', S.b, 0.24, z - 0.1, { outline: 0, cast: false });
+      add(b, rbox(0.5, 0.64, 0.12, 0.05), '#2c2e35', S.b, 0.58, z + 0.22, { outline: 0, cast: false, rx: 0.28 });
+      for (const sx of [-1, 1]) add(b, box(0.06, 0.4, 0.14), '#c33b2f', S.b + sx * 0.24, 0.54, z + 0.18, { outline: 0, cast: false, rx: 0.28 });
     }
-    add(b, rbox(1.56, 0.16, 0.32, 0.05), '#24262b', 0, 0.74, -0.8, { outline: 0, cast: false });
+    add(b, rbox(1.56, 0.14, 0.3, 0.05), '#24262b', 0, 0.66, -0.84, { outline: 0, cast: false });
     add(b, shared('wheelRing', () => new THREE.TorusGeometry(0.17, 0.025, 6, 16)), '#1b1c20', seats[0].b, SPORT_WHEEL.y, SPORT_WHEEL.z, { outline: 0, cast: false, rx: -0.35 });
-    // Glaskuppel: schräge Frontscheibe, Seitenscheiben, flache Heckscheibe, kurzes Dach
-    add(b, box(1.6, 0.04, 1.02), glass(), 0, 0.99, -0.55, { rx: -0.62 });
-    for (const sx of [-1, 1]) add(b, box(0.06, 0.06, 1.02), trim, sx * 0.8, 0.99, -0.55, { rx: -0.62, outline: 0 });
-    add(b, rbox(1.66, 0.62, 0.86, 0.04), glass(), 0, 1.0, 0.2);
-    add(b, box(1.56, 0.04, 0.9), glass(), 0, 1.04, 0.9, { rx: 0.62 });
-    // Dachrahmen: Mittelsäule und schräge Heckpfosten in Wagenfarbe
-    for (const sx of [-1, 1]) {
-      add(b, box(0.07, 0.6, 0.08), c, sx * 0.81, 1.0, 0.4, { outline: 0 });
-      add(b, box(0.1, 0.06, 0.92), c, sx * 0.78, 1.04, 0.9, { rx: 0.62 });
-    }
-    add(b, rbox(1.62, 0.06, 0.82, 0.03), c, 0, 1.31, 0.2);
     // Breite Räder (vorn lenkbar)
-    for (const [x, z] of [[-0.84, -1.38], [0.84, -1.38], [-0.84, 1.35], [0.84, 1.35]]) {
-      const w = wheel(this.tilt, 0.34, 0.3, x, 0.34, z);
+    for (const [x, z] of [[-0.86, -1.42], [0.86, -1.42], [-0.86, 1.3], [0.86, 1.3]]) {
+      const w = wheel(this.tilt, 0.37, 0.32, x, 0.37, z, 'sport');
       this.wheels.push(w);
       if (z < 0) this.steerers.push(w.pivot);
     }
-    this.wheelRadius = 0.34;
+    this.wheelRadius = 0.37;
+    // Auspuffflammen (nur bei Höchsttempo sichtbar)
+    this.flames = new THREE.Group();
+    for (const E of SPORT_EXHAUST) {
+      const g = new THREE.Group();
+      g.position.set(E.x, E.y, E.z + 0.02);
+      const tongue = new THREE.Mesh(flameGeo(), flameMat());
+      tongue.renderOrder = 2;
+      g.add(tongue);
+      const ember = new THREE.Sprite(emberMat());
+      ember.scale.setScalar(0.32);
+      g.add(ember);
+      g.userData.ember = ember;
+      this.flames.add(g);
+    }
+    this.flames.visible = false;
+    this.flameK = 0;
+    b.add(this.flames);
   }
 
   // Motorrad: vorn die Gabel mit Lenkkopfwinkel (oben zum Fahrer geneigt), Lenker mit Griffen genau dort,
@@ -357,8 +454,25 @@ export class VehicleModel {
       // Räder kippen mit (sie hängen am Körper bzw. an der Gabel)
       this.body.position.y = Math.abs(this.lean) * 0.08 - this.squash * 0.6;
     } else this.body.position.y = -this.squash;
+    if (this.flames) this.updateFlames(dt, speed);
     this.shadow.visible = s.grounded !== false;
     this.root.updateMatrixWorld(true);
+  }
+
+  // Sportwagen bei Höchsttempo: Flammen flackern aus beiden Endrohren (Länge und Dicke zufällig je Bild)
+  updateFlames(dt, speed) {
+    const hot = speed >= vehicleStats(this.type).maxSpeed * FLAME_SPEED;
+    this.flameK = THREE.MathUtils.damp(this.flameK, hot ? 1 : 0, hot ? 8 : 14, dt);
+    this.flames.visible = this.flameK > 0.04;
+    if (!this.flames.visible) return;
+    for (const g of this.flames.children) {
+      const pop = Math.random() < 0.08 ? 1.6 : 1; // gelegentlicher Fehlzündungsstoß
+      const k = this.flameK * pop;
+      const tongue = g.children[0];
+      tongue.scale.set(0.8 + Math.random() * 0.5, 0.8 + Math.random() * 0.5, k * (0.6 + Math.random() * 0.7));
+      tongue.rotation.z = Math.random() * Math.PI; // gekreuzte Flächen drehen, damit es nicht starr wirkt
+      g.userData.ember.scale.setScalar(0.22 + 0.18 * k * Math.random());
+    }
   }
 
   // Am Boden: Neigung nach vorn/hinten und zur Seite aus der Bodenhöhe unter den Rädern.
