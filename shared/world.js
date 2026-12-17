@@ -1080,7 +1080,16 @@ export function raycastTerrain(world, ox, oy, oz, dx, dy, dz, maxDist) {
 
 // Erster Treffer gegen Gelände oder Hindernisse; Infinity, falls nichts innerhalb maxDist
 export function raycastWorld(world, ox, oy, oz, dx, dy, dz, maxDist) {
-  let best = raycastTerrain(world, ox, oy, oz, dx, dy, dz, maxDist);
+  return raycastGrid(world, ox, oy, oz, dx, dy, dz, maxDist, raycastTerrain(world, ox, oy, oz, dx, dy, dz, maxDist));
+}
+
+// Nur Hindernisse (Gebäude, Mauern, Bäume …), ohne Gelände – z. B. für rollende Granaten,
+// deren Bodenkontakt getrennt über groundHeight läuft
+export function raycastColliders(world, ox, oy, oz, dx, dy, dz, maxDist) {
+  return raycastGrid(world, ox, oy, oz, dx, dy, dz, maxDist, Infinity);
+}
+
+function raycastGrid(world, ox, oy, oz, dx, dy, dz, maxDist, best) {
   // Rasterfelder entlang des Strahls ablaufen (2D-DDA) und nur deren Hindernisse prüfen.
   // Ein Treffer bei t liegt in einem Feld, das der Strahl spätestens bei t betritt – daher exakt
   // dasselbe Ergebnis wie ein Test gegen alle Hindernisse.

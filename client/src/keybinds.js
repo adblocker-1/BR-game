@@ -17,6 +17,8 @@ export const ACTIONS = [
   { id: 'use', label: 'Aufnehmen / Tauschen', keys: ['KeyE', ''] },
   { id: 'vehicle', label: 'Einsteigen / Aussteigen (Fahrzeug)', keys: ['KeyF', ''] },
   { id: 'seat', label: 'Platz wechseln (Fahrzeug)', keys: ['KeyX', ''] },
+  { id: 'frag', label: 'Sprenggranate (halten = zielen, loslassen = werfen)', keys: ['KeyG', ''] },
+  { id: 'smoke', label: 'Rauchgranate (halten = zielen, loslassen = werfen)', keys: ['KeyH', ''] },
   { id: 'slot1', label: 'Nahkampf (Feld 1)', keys: ['Digit1', ''] },
   { id: 'slot2', label: 'Waffe 2', keys: ['Digit2', ''] },
   { id: 'slot3', label: 'Waffe 3', keys: ['Digit3', ''] },

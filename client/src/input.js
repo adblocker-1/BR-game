@@ -17,6 +17,8 @@ export class Input {
     this.lastLookAt = 0; // Zeitpunkt der letzten Kamerabewegung (Fahrzeugkamera folgt sonst von selbst)
     this.fireLatch = false; // kurzer Klick zwischen zwei Eingabepaketen soll trotzdem schießen
     this.jumpLatch = false; // ebenso ein kurzer Sprungtipp (wichtig für den Doppelsprung)
+    this.fragLatch = false; // kurzer Druck auf die Granatentaste wirft trotzdem
+    this.smokeLatch = false;
     this.slotRequest = -1;
     this.wheel = 0;
     this.lookScale = 1; // im Zielfernrohr langsamer umsehen, passend zur Vergrößerung
@@ -63,6 +65,8 @@ export class Input {
     this.seatLatch = false;
     this.fireLatch = false;
     this.jumpLatch = false;
+    this.fragLatch = false;
+    this.smokeLatch = false;
     this.slotRequest = -1;
     this.wheel = 0;
     this.emit('tab', false);
@@ -132,6 +136,9 @@ export class Input {
       if (action === 'seat' && !repeat) this.seatLatch = true;
       if (action === 'fire' && !repeat) this.fireLatch = true;
       if (action === 'jump' && !repeat) this.jumpLatch = true;
+      // Granate: auch ein ganz kurzer Tastendruck kommt als „halten, dann loslassen“ beim Server an
+      if (action === 'frag' && !repeat) this.fragLatch = true;
+      if (action === 'smoke' && !repeat) this.smokeLatch = true;
       if (action === 'slot1') this.slotRequest = 0;
       if (action === 'slot2') this.slotRequest = 1;
       if (action === 'slot3') this.slotRequest = 2;
@@ -152,6 +159,8 @@ export class Input {
       this.seatLatch = false;
       this.fireLatch = false;
       this.jumpLatch = false;
+      this.fragLatch = false;
+      this.smokeLatch = false;
       return 0;
     }
     const k = this.keys;
@@ -180,6 +189,10 @@ export class Input {
       bits |= KEY.SEAT;
       this.seatLatch = false;
     }
+    if (b.held('frag', k) || this.fragLatch) bits |= KEY.FRAG;
+    if (b.held('smoke', k) || this.smokeLatch) bits |= KEY.SMOKE;
+    this.fragLatch = false;
+    this.smokeLatch = false;
     return bits;
   }
 

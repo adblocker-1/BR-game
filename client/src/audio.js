@@ -820,6 +820,39 @@ export class Sfx {
     this.layerNoise(out, t + 0.15, { dur: 0.7, f: 3200, q: 2, gain: 0.07, attack: 0.05 });
   }
 
+  // Granate werfen: Stift ziehen (heller Ring), Bügel springt ab, Luftzug des Wurfs
+  grenadeThrow(spot = 1) {
+    const v = this.voice(spot, 0.6, 0.08);
+    if (!v) return;
+    const { out, t } = v;
+    const p = vary(1, 0.06);
+    this.layerNoise(out, t, { dur: 0.035, f: 4200 * p, q: 5, gain: 0.18 });
+    this.layerTone(out, t + 0.01, { f: 2900 * p, f2: 2600, dur: 0.12, gain: 0.03, type: 'triangle' });
+    this.layerNoise(out, t + 0.12, { dur: 0.03, f: 2300 * p, q: 4, gain: 0.2 });
+    this.layerNoise(out, t + 0.16, { dur: 0.22, f: 600 * p, f2: 2400, q: 1.2, gain: 0.32, attack: 0.08 });
+  }
+
+  // Granate schlägt auf: kurzes metallisches Klacken
+  grenadeBounce(spot = 1) {
+    const v = this.voice(spot, 0.25, 0.1);
+    if (!v) return;
+    const { out, t } = v;
+    const p = vary(1, 0.12);
+    this.layerNoise(out, t, { dur: 0.04, f: 1700 * p, q: 3, gain: 0.3 });
+    this.layerTone(out, t, { f: 820 * p, f2: 610, dur: 0.07, gain: 0.06, type: 'triangle' });
+  }
+
+  // Rauchgranate zündet: Ploppen und langes Zischen, das leiser wird
+  smokeHiss(spot = 1) {
+    const v = this.voice(spot, 4.2, 0.2);
+    if (!v) return;
+    const { out, t } = v;
+    this.layerTone(out, t, { f: 180, f2: 70, dur: 0.12, gain: 0.25 });
+    this.layerNoise(out, t, { dur: 0.06, type: 'highpass', f: 1800, gain: 0.25 });
+    this.layerNoise(out, t + 0.04, { dur: 4, f: 3800, f2: 2200, q: 0.6, gain: 0.26, attack: 0.15 });
+    this.layerNoise(out, t + 0.04, { dur: 3.2, type: 'lowpass', f: 900, f2: 300, q: 0.5, gain: 0.18, attack: 0.2, brown: true });
+  }
+
   // Quietschende Reifen (Handbremse, scharfe Kurve)
   skid(volume = 1) {
     const v = this.voice(volume, 0.35, 0.05);

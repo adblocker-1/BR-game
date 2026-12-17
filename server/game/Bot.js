@@ -5,6 +5,7 @@ import { BASE_WEAPONS, weaponStats } from '../../shared/weapons.js';
 import { ROCKET } from '../../shared/rocket.js';
 import { fireAt } from '../../shared/ruins.js';
 import { ENTER_RANGE, vehicleDistance } from '../../shared/vehicles.js';
+import { FRAG, THROW, smokeBlocks, throwVelocity } from '../../shared/grenades.js';
 
 // Wert einer Waffe für Bots: Grundstärke plus Seltenheit
 const worth = (w, r) => BASE_WEAPONS[w].tier + (r || 0) * 0.8;
@@ -24,6 +25,16 @@ const REVIVE_SEARCH = 90;
 // höchstens so weit weg ist und höchstens so schnell fährt (m, m/s)
 const BOARD_DISTANCE = 30;
 const BOARD_MAX_SPEED = 3;
+// Granaten (Annahmen ohne Playtest): Sprenggranaten auf 10–28 m (gelegentlich) bzw. dorthin, wo ein
+// Gegner gerade hinter Deckung verschwunden ist; Rauch bei wenig Leben zwischen sich und den Gegner.
+const FRAG_MIN = 9;
+const FRAG_MAX = 28;
+const FRAG_CHANCE = 0.12; // je Lagebeurteilung (ca. 4× pro Sekunde) bei sichtbarem Gegner
+const FRAG_LOST_CHANCE = 0.45; // je Lagebeurteilung, kurz nachdem der Gegner aus der Sicht ist
+const SMOKE_HP = 0.35; // Rauch unter diesem Anteil der Lebenspunkte (Schild zählt mit)
+const THROW_PAUSE = 6; // Sekunden zwischen zwei Würfen derselben KI
+const GRENADE_FLEE = FRAG.radius + 1.5; // so weit von liegenden Sprenggranaten weglaufen
+const GRENADE_REACTION = 0.45; // Sekunden, bis eine KI eine Granate bemerkt
 
 function angleDiff(a, b) {
   let d = (b - a) % (Math.PI * 2);
@@ -100,8 +111,109 @@ export class BotBrain {
     this.airborne(intent);
     this.avoidZone(intent);
     this.avoidFire(intent);
+    this.avoidGrenades(intent);
     this.handleStuck(dt, intent);
-    return this.toInput(dt, intent);
+    return this.applyThrow(this.toInput(dt, intent), dt);
+  }
+
+  // Granate werfen: Taste kurz halten (Blick auf die Wurfrichtung), dann loslassen
+  applyThrow(out, dt) {
+    const plan = this.throwPlan;
+    if (!plan) return out;
+    plan.hold -= dt;
+    out.y = plan.yaw;
+    out.p = plan.pitch;
+    out.k &= ~KEY.FIRE;
+    if (plan.hold > 0) out.k |= plan.key;
+    else this.throwPlan = null;
+    this.aimYaw = plan.yaw;
+    return out;
+  }
+
+  // Wurf vorbereiten: Richtung und Abwurfwinkel so wählen, dass die Granate bei (tx, ty, tz) landet
+  // (das Ausrollen ist mit eingerechnet), dazu ein kleiner Fehler je nach Können
+  planThrow(kind, tx, ty, tz) {
+    const p = this.p;
+    const dx = tx - p.x;
+    const dz = tz - p.z;
+    const d = Math.hypot(dx, dz) * (1 + (this.rand() - 0.5) * 0.16 * this.aimSkill);
+    const dh = ty - (p.y + 1.45);
+    const want = Math.max(2, d * 0.82);
+    let best = 0;
+    let bestErr = Infinity;
+    for (let pitch = -0.4; pitch <= 1.0; pitch += 0.02) {
+      const v = throwVelocity(0, pitch);
+      const vh = Math.hypot(v.vx, v.vz);
+      const disc = v.vy * v.vy - 2 * THROW.gravity * dh;
+      if (disc < 0) continue;
+      const t = (v.vy + Math.sqrt(disc)) / THROW.gravity;
+      const err = Math.abs(vh * t - want);
+      if (err < bestErr) {
+        bestErr = err;
+        best = pitch;
+      }
+    }
+    let yaw = yawTo(dx, dz) + (this.rand() - 0.5) * 0.08 * this.aimSkill;
+    yaw = ((yaw % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+    this.throwPlan = { key: kind === 'frag' ? KEY.FRAG : KEY.SMOKE, yaw, pitch: best, hold: 0.3 + this.rand() * 0.2 };
+    this.nextThrow = this.room.time + THROW_PAUSE + this.rand() * 4;
+  }
+
+  // Granaten einsetzen (aus evaluate): Sprenggranate auf mittlere Distanz oder hinter Deckung, Rauch zum Rückzug
+  considerThrow(best) {
+    const p = this.p;
+    if (this.throwPlan || p.gliding || p.vehicle || p.downed || p.reviving || this.room.time < (this.nextThrow || 0)) return;
+    if (p.gren[1] > 0 && best && p.hp + p.armor * 0.5 < p.maxHp * SMOKE_HP) {
+      const d = Math.hypot(best.x - p.x, best.z - p.z);
+      if (d > 8) {
+        // Zwischen sich und den Gegner, etwas näher bei sich
+        const k = Math.min(5, d * 0.35) / d;
+        this.planThrow('smoke', p.x + (best.x - p.x) * k, p.y, p.z + (best.z - p.z) * k);
+        return;
+      }
+    }
+    if (p.gren[0] <= 0) return;
+    if (best) {
+      const d = Math.hypot(best.x - p.x, best.z - p.z);
+      if (d >= FRAG_MIN && d <= FRAG_MAX && this.seenFor > this.reaction && this.rand() < FRAG_CHANCE) {
+        this.planThrow('frag', best.x + (best.vx || 0) * 1.2, best.y, best.z + (best.vz || 0) * 1.2);
+      }
+      return;
+    }
+    const lost = this.lost;
+    if (lost && this.room.time - lost.t < 3) {
+      const d = Math.hypot(lost.x - p.x, lost.z - p.z);
+      if (d >= FRAG_MIN - 2 && d <= FRAG_MAX + 2 && this.rand() < FRAG_LOST_CHANCE) {
+        this.planThrow('frag', lost.x, lost.y, lost.z);
+        this.lost = null;
+      }
+    }
+  }
+
+  // Von liegenden oder rollenden Sprenggranaten weglaufen (auch von den eigenen)
+  avoidGrenades(intent) {
+    const p = this.p;
+    const list = this.room.grenades;
+    if (!list.length || p.gliding) return;
+    let ax = 0;
+    let az = 0;
+    for (const g of list) {
+      if (g.kind !== 'frag' || g.age < GRENADE_REACTION) continue;
+      const dx = p.x - g.x;
+      const dz = p.z - g.z;
+      const d = Math.hypot(dx, dz);
+      if (d > GRENADE_FLEE || Math.abs(p.y - g.y) > 4) continue;
+      const w = (GRENADE_FLEE - d) / GRENADE_FLEE + 0.5;
+      ax += (d > 0.01 ? dx / d : 1) * w;
+      az += (d > 0.01 ? dz / d : 0) * w;
+    }
+    const al = Math.hypot(ax, az);
+    if (al < 1e-3) return;
+    const w = intent.combat ? 0.85 : 1;
+    intent.x = intent.x * (1 - w) + (ax / al) * w;
+    intent.z = intent.z * (1 - w) + (az / al) * w;
+    intent.sprint = true;
+    intent.fleeing = true;
   }
 
   // Niedergeschlagen: zum nächsten stehenden Teammitglied kriechen (außerhalb der Zone zur Zonenmitte)
@@ -126,6 +238,7 @@ export class BotBrain {
   }
 
   onDowned() {
+    this.throwPlan = null;
     this.target = null;
     this.goal = null;
     this.goalItem = null;
@@ -511,7 +624,7 @@ export class BotBrain {
       if (f < -0.35) keys |= KEY.BACK;
       if (r > 0.35) keys |= KEY.RIGHT;
       if (r < -0.35) keys |= KEY.LEFT;
-      if (sprint && f > 0.35 && !combat) keys |= KEY.SPRINT;
+      if (sprint && f > 0.35 && (!combat || intent.fleeing)) keys |= KEY.SPRINT;
     }
     if (intent.fire) keys |= KEY.FIRE;
 
@@ -527,6 +640,7 @@ export class BotBrain {
     this.boardVehicle = null;
     const best = this.pickTarget();
     this.chooseWeapon(best ? Math.hypot(best.x - this.p.x, best.z - this.p.z) : 25);
+    this.considerThrow(best);
     if (best) return;
     if (this.p.gliding) {
       this.planLanding();
@@ -548,6 +662,7 @@ export class BotBrain {
   // Sichtbares Ziel suchen (das bisherige Ziel wird bevorzugt) und Zielfehler neu würfeln
   pickTarget() {
     const p = this.p;
+    const smokes = this.room.smokes || [];
     let best = null;
     let bestScore = Infinity;
     for (const q of this.room.players.values()) {
@@ -555,6 +670,8 @@ export class BotBrain {
       const d = Math.hypot(q.x - p.x, q.y - p.y, q.z - p.z);
       if (d > SIGHT_RANGE) continue;
       if (!hasLineOfSight(this.room.world, p.x, p.y + 1.5, p.z, q.x, q.y + (q.downed ? 0.5 : 1.2), q.z)) continue;
+      // Rauch nimmt die Sicht (Kugeln fliegen trotzdem durch)
+      if (smokes.length && smokeBlocks(smokes, this.room.time, p.x, p.y + 1.5, p.z, q.x, q.y + (q.downed ? 0.5 : 1.2), q.z)) continue;
       let score = d;
       if (q.downed) score *= 1.8; // Stehende Gegner sind gefährlicher
       if (q === this.target) score *= 0.6;
@@ -565,6 +682,8 @@ export class BotBrain {
     }
     const hasGun = p.slots.some((s) => s && BASE_WEAPONS[s.w].type === 'gun' && s.ammo > 0);
     if (best && !hasGun && bestScore > 14) best = null; // Nur mit Klinge: lieber erst Waffe suchen
+    // Gegner gerade aus der Sicht verschwunden: Stelle merken (Sprenggranate hinter die Deckung)
+    if (!best && this.target && this.target.alive) this.lost = { x: this.target.x, y: this.target.y, z: this.target.z, t: this.room.time };
     if (best !== this.target) this.seenFor = 0;
     if (best) this.lastSeen = { x: best.x, z: best.z };
     this.target = best;
@@ -626,6 +745,8 @@ export class BotBrain {
     if (!item && guns.length && totalAmmo < 15) item = this.nearestLoot((it) => it.t === 'ammo' || it.t === 'weapon', 60);
     if (!item && p.hp < p.maxHp * 0.7) item = this.nearestLoot((it) => it.t === 'medkit', 55);
     if (!item && p.armor < 40) item = this.nearestLoot((it) => it.t === 'armor', 45);
+    if (!item && p.gren[0] < 2) item = this.nearestLoot((it) => it.t === 'frag', 35);
+    if (!item && p.gren[1] < 1) item = this.nearestLoot((it) => it.t === 'smoke', 20);
     const gunSlots = p.slots.length - 1;
     if (!item && guns.length < gunSlots) item = this.nearestLoot((it) => it.t === 'weapon' && !guns.some((g) => g.w === it.w), 45);
     if (!item && guns.length === gunSlots) {

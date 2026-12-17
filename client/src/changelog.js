@@ -6,6 +6,19 @@
 
 export const CHANGELOG = [
   {
+    version: '1.30.0',
+    date: '2026-12-17',
+    title: 'Sprenggranaten und Rauchgranaten',
+    changes: [
+      { type: 'neu', text: 'Sprenggranaten und Rauchgranaten liegen als Beute herum und werden im Vorbeilaufen aufgesammelt (je Fund 2). Sie haben eigene Plätze neben den Waffen: höchstens 4 Spreng- und 3 Rauchgranaten.' },
+      { type: 'neu', text: 'Werfen: G (Sprenggranate) bzw. H (Rauchgranate) gedrückt halten zeigt die Flugbahn mit Landepunkt und Wirkungskreis, Loslassen wirft. Granaten fliegen im Bogen gut 30 m weit, prallen von Wänden und Boden ab und rollen aus. Beide Tasten sind in der Tastenbelegung änderbar.' },
+      { type: 'neu', text: 'Sprenggranate: zündet 3 Sekunden nach dem Wurf und blinkt immer schneller. Radius 7 m, im Kern 90 Schaden, am Rand noch 20 %. Wände schützen, das eigene Team bleibt heil, dich selbst trifft der halbe Schaden. Ein roter Pfeil warnt, wenn eine Granate neben dir liegt.' },
+      { type: 'neu', text: 'Rauchgranate: eine dichte Wolke (6 m Radius) für 15 Sekunden. KI-Gegner sehen und beschießen niemanden durch den Rauch, Namensschilder verschwinden darin. Kugeln fliegen trotzdem durch.' },
+      { type: 'neu', text: 'Die KI wirft Sprenggranaten auf Gegner und dorthin, wo jemand gerade hinter Deckung verschwunden ist, nebelt sich bei wenig Leben ein und läuft vor liegenden Granaten weg.' },
+      { type: 'besser', text: 'Leistung: Alle Rauchwolken zusammen sind ein einziger Zeichenaufruf, die Flugbahn-Vorschau ebenso.' },
+    ],
+  },
+  {
     version: '1.26.0',
     date: '2026-12-17',
     title: 'Impressum und Datenschutz',

@@ -217,6 +217,8 @@
 
     <!-- HUD -->
     <section id="hud" class="hidden">
+      <!-- Rauch: grauer Schleier, wenn die Kamera in einer Wolke steckt (unter allen HUD-Teilen) -->
+      <div id="smoke-veil"></div>
       <!-- Visier beim Zielen (Zielfernrohr, Rotpunkt, Leuchtkreis, Kimme und Korn): liegt unter allen anderen HUD-Teilen -->
       <div id="scope" class="hidden" aria-hidden="true" data-sight="scope"><div class="lens"><b></b></div><div class="sight"><i></i><i></i><b></b></div></div>
       <!-- Siegeszeitlupe: Papierstreifen oben und unten wie bei einer Filmszene (unter den übrigen HUD-Teilen) -->
@@ -264,6 +266,7 @@
       <div id="speedlines"></div>
       <div id="damage-vignette"></div>
       <div id="zone-vignette"></div>
+      <div id="grenade-warn"><span class="g-arrow"></span><span class="g-text">Granate!</span></div>
       <div id="dmg-numbers"></div>
       <div id="scoreboard" class="panel hidden"></div>
       <div id="spectate-bar" class="hidden">
@@ -277,7 +280,7 @@
       <div class="panel lock-panel">
         <h2>Klicke hier, um die Steuerung zu aktivieren</h2>
         <p>Die Partie läuft weiter. Mit der Maus drehst du die Kamera. Mit <kbd>Esc</kbd> gibst du sie wieder frei.</p>
-        <p class="small muted"><span data-key="move">WASD</span> bewegen · <span data-key="sprint">Shift</span> sprinten · <span data-key="jump">Leertaste</span> springen (2× Doppelsprung) · <span data-key="crouch">C</span> ducken/sliden · <span data-key="fire">Linksklick</span> angreifen · <span data-key="use">E</span> aufnehmen · <span data-key="vehicle">F</span> einsteigen · <span data-key="slot1">1</span>/<span data-key="slot2">2</span>/<span data-key="slot3">3</span> Waffen · Tasten änderst du im Menü unter Einstellungen</p>
+        <p class="small muted"><span data-key="move">WASD</span> bewegen · <span data-key="sprint">Shift</span> sprinten · <span data-key="jump">Leertaste</span> springen (2× Doppelsprung) · <span data-key="crouch">C</span> ducken/sliden · <span data-key="fire">Linksklick</span> angreifen · <span data-key="use">E</span> aufnehmen · <span data-key="vehicle">F</span> einsteigen · <span data-key="slot1">1</span>/<span data-key="slot2">2</span>/<span data-key="slot3">3</span> Waffen · <span data-key="frag">G</span>/<span data-key="smoke">H</span> Granate halten und loslassen · Tasten änderst du im Menü unter Einstellungen</p>
         <div class="row">
           <button id="btn-leave-match" class="small-btn">Partie verlassen</button>
         </div>

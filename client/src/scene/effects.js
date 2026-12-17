@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { mesh, toon, canvasTexture } from './toon.js';
 import { HEX_GLSL } from './worldMesh.js';
 import { createWeaponMesh } from './weapons.js';
+import { createGrenadeMesh } from './grenades.js';
 import { RARITY_COLORS, weaponStats } from '../../../shared/weapons.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
@@ -374,6 +375,15 @@ export function createLootMesh(item) {
     c.rotation.x = Math.PI / 2;
     holder.add(c);
     color = '#5ab8ff';
+  } else if (item.t === 'frag' || item.t === 'smoke') {
+    // Zwei Granaten nebeneinander
+    for (const dx of [-0.12, 0.12]) {
+      const g = createGrenadeMesh(item.t);
+      g.scale.setScalar(2.2);
+      g.position.x = dx;
+      holder.add(g);
+    }
+    color = item.t === 'frag' ? '#ff7a4d' : '#d5dde6';
   }
   holder.position.y = 0.7;
   const tall = item.t === 'weapon';

@@ -1,6 +1,6 @@
 // Spielansicht: Three.js-Szene, Client-Vorhersage mit Server-Abgleich, Interpolation, Kamera, Effekte.
 import * as THREE from 'three';
-import { createWorld, groundHeight, reachableLoot, aimPivot, aimDirection, raycastWorld } from '../../shared/world.js';
+import { createWorld, groundHeight, reachableLoot, aimPivot, aimDirection, raycastWorld, eyeHeight } from '../../shared/world.js';
 import { TICK_DT, FLAG, WATER_LEVEL, PICKUP_RANGE, KEY, MAX_PITCH, DOWN_HP, DOWN_BLEED, REVIVE_RANGE, CHUTE_AUTO_HEIGHT } from '../../shared/constants.js';
 import { WEAPON_IDS, RARITY_COLORS, weaponStats, weaponLabel, addBloom, decayBloom, spreadFactor, aimSpreadFactor } from '../../shared/weapons.js';
 import { dragonAt, dragonYaw } from '../../shared/dragon.js';
@@ -21,6 +21,8 @@ import { VEHICLE_KINDS, ENTER_RANGE, hasCabin, vehicleStats, vehicleDistance, ra
 import { VehicleModel } from './scene/vehicles.js';
 import { MateMarker } from './scene/mateMarker.js';
 import { RocketView } from './scene/rockets.js';
+import { GrenadeView } from './scene/grenades.js';
+import { throwOrigin, throwVelocity, smokeBlocks, GRENADE_KINDS } from '../../shared/grenades.js';
 import { dropAngle } from '../../shared/rocket.js';
 import { MATE_COLORS } from './ui.js';
 import { riverZ, CROSSING } from '../../shared/city.js';
@@ -101,6 +103,8 @@ export class Game {
     applyPaperScene(this);
     this.effects = new Effects(this.scene);
     this.rockets = new RocketView(this.scene, this.effects);
+    this.grenades = new GrenadeView(this.scene, this.effects);
+    this.grenades.onBounce = (g) => this.sfx.grenadeBounce(this.sfx.spot(g.x, g.z, 45, 1, g.y));
     this.menu = null;
     this.joining = false;
     this.graphics = loadSettings();
@@ -479,6 +483,7 @@ export class Game {
     this.vehicles = null;
     this.effects.clear();
     this.rockets.clear();
+    this.grenades.clear();
     this.players = null;
     this.loot = null;
     this.worldGroup = null;
@@ -595,7 +600,8 @@ export class Game {
     this.activeSlot = me.ac;
     if (prevMe) {
       const countAmmo = (m) => m.sl.reduce((a, s) => a + (s ? s[1] : 0), 0);
-      if (me.hp > prevMe.hp || me.ar > prevMe.ar || countAmmo(me) > countAmmo(prevMe) || me.sl.filter(Boolean).length > prevMe.sl.filter(Boolean).length) this.sfx.pickup();
+      if (me.hp > prevMe.hp || me.ar > prevMe.ar || countAmmo(me) > countAmmo(prevMe) || me.sl.filter(Boolean).length > prevMe.sl.filter(Boolean).length
+        || (me.gr && prevMe.gr && me.gr[0] + me.gr[1] > prevMe.gr[0] + prevMe.gr[1])) this.sfx.pickup();
     }
     // Eigenes Fahrzeug (am Steuer oder als Mitfahrer) und Platz
     const drivingId = me.dv ? me.dv[0] : me.vs ? me.vs[0] : 0;
@@ -693,6 +699,10 @@ export class Game {
       this.handleRocketFx(f);
       return;
     }
+    if (f.k === 'gt' || f.k === 'gx' || f.k === 'gs') {
+      this.handleGrenadeFx(f);
+      return;
+    }
     if (f.k === 'vd') {
       // Treffer auf eine Karosserie
       const at = this.tmpV.set(f.x, f.y, f.z);
@@ -779,6 +789,72 @@ export class Game {
     const vol = this.volumeAt(f.x, f.z, 150);
     this.sfx.explosion(this.sfx.spot(f.x, f.z, 200, 0.85, f.y));
     this.trauma = Math.min(1, this.trauma + 0.7 * vol * vol);
+  }
+
+  // Granaten: geworfen (gt), Sprenggranate explodiert (gx), Rauch gezündet (gs)
+  handleGrenadeFx(f) {
+    if (f.k === 'gt') {
+      const kind = GRENADE_KINDS[f.n] || 'frag';
+      this.grenades.launch(f.i, f.s, kind, { x: f.x, y: f.y, z: f.z }, { vx: f.d[0], vy: f.d[1], vz: f.d[2] });
+      const p = this.players.get(f.s);
+      if (f.s === this.myId) {
+        this.vmSwing = 1;
+        this.localCd = Math.max(this.localCd || 0, 0.35);
+        p?.model.swing();
+        this.sfx.grenadeThrow(1);
+      } else {
+        if (p && p.inView) p.model.swing();
+        this.sfx.grenadeThrow(this.sfx.spot(f.x, f.z, 30, 0.8, f.y));
+      }
+      return;
+    }
+    this.grenades.remove(f.i);
+    if (f.k === 'gs') {
+      this.grenades.addCloud(f.i, f.x, f.y, f.z);
+      this.sfx.smokeHiss(this.sfx.spot(f.x, f.z, 70, 1, f.y));
+      return;
+    }
+    const at = new THREE.Vector3(f.x, f.y + 0.35, f.z);
+    this.effects.explosion(at, 0.7);
+    const vol = this.volumeAt(f.x, f.z, 120);
+    this.sfx.explosion(this.sfx.spot(f.x, f.z, 180, 0.8, f.y));
+    this.trauma = Math.min(1, this.trauma + 0.6 * vol * vol);
+  }
+
+  // Steht eine Figur im Rauch oder dahinter (von der Kamera aus)? Dann kein Namensschild.
+  inSmoke(pos) {
+    const G = this.grenades;
+    if (!G.clouds.length) return false;
+    const c = this.camera.position;
+    return G.hidden(pos.x, pos.y + 1.2, pos.z) || smokeBlocks(G.clouds, G.time, c.x, c.y, c.z, pos.x, pos.y + 1.2, pos.z);
+  }
+
+  // Bereitgehaltene Granate ('frag'/'smoke') der eigenen Figur oder null (wie auf dem Server: Taste gehalten,
+  // Granate vorhanden, zu Fuß und nicht am Boden, nicht im Gleitflug)
+  heldGrenade() {
+    const L = this.local;
+    const gr = this.me?.gr;
+    if (!this.myAlive || this.ended || !this.input.locked || !L || !gr || this.riding) return null;
+    if (L.gliding || L.drive || L.passenger || L.downed || this.me?.rv?.[2] === 1) return null;
+    const b = this.input.binds;
+    if (gr[0] > 0 && b.held('frag', this.input.keys)) return 'frag';
+    if (gr[1] > 0 && b.held('smoke', this.input.keys)) return 'smoke';
+    return null;
+  }
+
+  // Flugbahn-Vorschau, Warnung vor Sprenggranaten in der Nähe, Schleier im Rauch
+  updateGrenadeView() {
+    const kind = this.heldGrenade();
+    if (kind) {
+      const L = this.local;
+      const yaw = this.input.yaw;
+      const pitch = Math.max(-MAX_PITCH, Math.min(MAX_PITCH, this.input.pitch));
+      this.grenades.showPath(this.world, kind, throwOrigin(this.world, L, yaw, eyeHeight(L)), throwVelocity(yaw, pitch));
+    } else this.grenades.showPath(null);
+    const selfP = this.myAlive ? this.players.get(this.myId) : null;
+    const near = selfP ? this.grenades.nearestFrag(selfP.pos) : null;
+    this.hud.setGrenadeWarning(near ? Math.atan2(near.x - selfP.pos.x, -(near.z - selfP.pos.z)) + this.input.yaw : null);
+    this.hud.setSmokeVeil(this.grenades.fogAt(this.camera.position));
   }
 
   // Teams: niedergeschlagen (dn), Wiederbeleben beginnt (rs) bzw. geschafft (rv)
@@ -1001,6 +1077,7 @@ export class Game {
     const held = this.me?.sl[this.activeSlot];
     if (this.localBloom) this.localBloom = held ? decayBloom(weaponStats(WEAPON_IDS[held[0]], held[2]), this.localBloom, step) : 0;
     if (!(keys & KEY.FIRE) || this.local.gliding || this.local.drive || this.local.downed || this.me?.rv?.[2] === 1 || this.localCd > 0 || !this.me) return;
+    if (this.heldGrenade()) return; // Granate in der Hand: kein Schuss (wie auf dem Server)
     const slot = this.me.sl[this.activeSlot];
     if (!slot) return;
     const id = WEAPON_IDS[slot[0]];
@@ -1499,7 +1576,7 @@ export class Game {
       p.downed = downed && p.alive;
       if (m.nameTag) {
         const d = p.pos.distanceTo(this.camera.position);
-        m.nameTag.visible = p.alive && d < 45;
+        m.nameTag.visible = p.alive && d < 45 && !this.inSmoke(p.pos);
       }
       if (p.marker && p.alive) {
         // Teammitglied: Markierung über dem Kopf (am Boden tiefer und rot), nicht direkt vor der Kamera
@@ -1749,6 +1826,8 @@ export class Game {
 
   updateWorldFx(dt) {
     this.rockets.update(dt, this.world);
+    this.grenades.update(dt, this.world);
+    if (this.world) this.updateGrenadeView();
     this.effects.update(dt, this.camera.position, this.time);
     this.animateWorld(this.worldGroup);
     this.updateAmbienceSound(dt);
@@ -1800,7 +1879,7 @@ export class Game {
     const downed = !!(this.myAlive && this.local?.downed);
     if (me) {
       hud.setHealth(me.hp, me.ar, downed ? DOWN_HP : this.myStats?.hp, downed);
-      hud.setSlots(me.sl, this.activeSlot, this.predictedAmmo);
+      hud.setSlots(me.sl, this.activeSlot, this.predictedAmmo, me.gr, [this.input.binds.label('frag'), this.input.binds.label('smoke')]);
       if (me.hp < this.lastHp && me.out) hud.damageFlash(0.35);
       this.lastHp = me.hp;
       hud.setNavigation(this.zone, this.myAlive ? this.local : null, this.input.yaw, !!me.out);

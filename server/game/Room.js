@@ -10,6 +10,10 @@ import { sanitizeView } from '../../shared/view.js';
 import { CHARACTER_IDS, BOT_NAMES, characterStats } from '../../shared/characters.js';
 import { WEAPON_IDS, weaponIndex, weaponStats, clampRarity, BASE_WEAPONS, damageAtDistance, addBloom, decayBloom, spreadFactor, aimSpreadFactor, ammoFromBox, capAmmo } from '../../shared/weapons.js';
 import { ROCKET, createRocket, rocketStep, rocketWorldHit, rocketAdvance, impactPoint, splashFactor } from '../../shared/rocket.js';
+import {
+  GRENADE_KINDS, GRENADE_MAX, GRENADE_PICKUP, THROW, FRAG, SMOKE,
+  createGrenade, advanceGrenade, grenadeDue, throwOrigin, throwVelocity, fragFactor,
+} from '../../shared/grenades.js';
 import { mulberry32, pick, pickWeighted, randRange } from '../../shared/rng.js';
 import {
   createWorld, stepPlayer, aimPivot, aimDirection, raycastWorld, rayCylinder,
@@ -48,7 +52,9 @@ const VIS_FAR = 260; // Meter: darüber nie (Reichweite des Präzisionsgewehrs)
 const VIS_MEMORY = 0.6; // Sekunden: nach Sichtverlust noch übertragen
 
 // Tasten, die ein laufendes Wiederbeleben abbrechen (bewegen, springen, schießen, einsteigen)
-const REVIVE_CANCEL_KEYS = KEY.FWD | KEY.BACK | KEY.LEFT | KEY.RIGHT | KEY.JUMP | KEY.FIRE | KEY.VEHICLE;
+const REVIVE_CANCEL_KEYS = KEY.FWD | KEY.BACK | KEY.LEFT | KEY.RIGHT | KEY.JUMP | KEY.FIRE | KEY.VEHICLE | KEY.FRAG | KEY.SMOKE;
+// Granatentasten je Art (Index wie GRENADE_KINDS)
+const GRENADE_KEYS = [KEY.FRAG, KEY.SMOKE];
 
 const r2 = (v) => Math.round(v * 100) / 100;
 const r3 = (v) => Math.round(v * 1000) / 1000;
@@ -59,6 +65,8 @@ const RARITY_WEIGHTS_RICH = [[0, 25], [1, 35], [2, 27], [3, 13]];
 // Panzerfaust als Bodenbeute (Gewicht neben den anderen Waffen, Summe ≈ 100 bzw. 110; Annahme)
 const ROCKET_WEIGHT = 0.8;
 const ROCKET_WEIGHT_RICH = 3;
+// Bodenbeute je Fundort: Waffe, Munition, Medikit, Schild, Sprenggranaten, Rauchgranaten (Annahme)
+const LOOT_WEIGHTS = [['weapon', 42], ['ammo', 24], ['medkit', 18], ['armor', 16], ['frag', 14], ['smoke', 9]];
 
 export class Room {
   /**
@@ -112,6 +120,9 @@ export class Room {
     this.fx = [];
     this.rockets = []; // fliegende Raketen der Panzerfaust
     this.nextRocketId = 1;
+    this.grenades = []; // geworfene Granaten (fliegen, rollen oder liegen bis zur Zündung)
+    this.smokes = []; // Rauchwolken { id, x, y, z, t0 }
+    this.nextGrenadeId = 1;
     this.lootAdded = [];
     this.lootRemoved = [];
     this.diedThisTick = [];
@@ -148,6 +159,8 @@ export class Room {
       jumpHeld: false, airJumps: 0, fallTop: null, fallDrop: 0,
       yaw: 0, pitch: 0, hp: stats.hp, maxHp: stats.hp, armor: 0, alive: true, stats,
       slots: emptySlots(stats), active: 0, cooldown: 0, bloom: 0,
+      // Granaten [Spreng, Rauch], bereitgehaltene Art (0 = keine, 1 = Spreng, 2 = Rauch), Wurfpause
+      gren: [0, 0], grenHold: 0, throwCd: 0,
       queue: [], tokens: 3, lastSeq: -1, lastQueuedSeq: -1, lastInputAt: 0, prevKeys: 0,
       kills: 0, damage: 0, place: 0, killedBy: null, zoneAcc: 0, fireAcc: 0, brain: null,
       hist: [], viewT: null, vehicle: null, seat: 0, leanUntil: 0,
@@ -349,6 +362,8 @@ export class Room {
 
     this.rockets = [];
     this.rocketsSpawned = 0;
+    this.grenades = [];
+    this.smokes = [];
     this.spawnLoot();
     this.spawnVehicles();
     this.state = 'playing';
@@ -419,7 +434,7 @@ export class Room {
     const fast = this.map.fast;
     for (const spot of this.world.lootSpots) {
       if (this.rand() > (chance[spot.kind] ?? 0.5) * (fast?.lootChance ?? 1)) continue;
-      const type = pickWeighted(this.rand, [['weapon', 42], ['ammo', 24], ['medkit', 18], ['armor', 16]]);
+      const type = pickWeighted(this.rand, LOOT_WEIGHTS);
       if (type === 'weapon') {
         weapons++;
         const rich = spot.kind === 'center' || spot.kind === 'tower' || (fast?.richLoot && this.rand() < 0.5);
@@ -497,6 +512,8 @@ export class Room {
       it.w = item.w;
       it.r = clampRarity(item.w, item.r);
       it.a = typeof item.a === 'number' ? item.a : BASE_WEAPONS[item.w].ammoPickup;
+    } else if (it.t === 'frag' || it.t === 'smoke') {
+      it.a = typeof item.a === 'number' ? item.a : GRENADE_PICKUP[GRENADE_KINDS.indexOf(it.t)];
     }
     it.y = this.world.heightAt(it.x, it.z);
     this.loot.set(id, it);
@@ -541,6 +558,9 @@ export class Room {
     if (this.state !== 'playing') return;
     if (this.rockets.length) this.updateRockets(sdt);
     if (this.state !== 'playing') return;
+    if (this.grenades.length) this.updateGrenades(sdt);
+    if (this.state !== 'playing') return;
+    if (this.smokes.length) this.smokes = this.smokes.filter((c) => this.time - c.t0 < SMOKE.life);
     if (this.teamSize > 1) this.updateTeams(sdt);
     if (this.state !== 'playing') return;
 
@@ -586,8 +606,9 @@ export class Room {
       processed++;
     }
     if (!processed && p.alive && this.time - p.lastInputAt > IDLE_AFTER) {
-      // Keine Eingaben (Lag/Tab im Hintergrund): Physik trotzdem weiterlaufen lassen
-      this.applyInput(p, { k: 0, y: p.yaw, p: p.pitch, w: -1 }, dt);
+      // Keine Eingaben (Lag/Tab im Hintergrund): Physik trotzdem weiterlaufen lassen. Eine bereitgehaltene
+      // Granate bleibt in der Hand (sonst würde eine Verzögerung sie ungewollt werfen).
+      this.applyInput(p, { k: p.prevKeys & (KEY.FRAG | KEY.SMOKE), y: p.yaw, p: p.pitch, w: -1 }, dt);
     }
   }
 
@@ -603,6 +624,8 @@ export class Room {
     const edge = inp.k & ~p.prevKeys;
     p.prevKeys = inp.k;
     p.aiming = (inp.k & KEY.AIM) !== 0 && !p.downed;
+    p.throwCd = Math.max(0, p.throwCd - dt);
+    if (p.downed || p.vehicle) p.grenHold = 0; // bereitgehaltene Granate wird wieder eingesteckt
     if (p.downed) {
       // Niedergeschlagen: nur kriechen (stepPlayer begrenzt die Tasten), kein Kampf, keine Beute, kein Fahrzeug
       stepPlayer(this.world, p, inp.k, inp.y, dt);
@@ -636,7 +659,60 @@ export class Room {
     const held = p.slots[p.active];
     if (p.bloom) p.bloom = held ? decayBloom(weaponStats(held.w, held.r), p.bloom, dt) : 0;
     if ((edge & KEY.USE) && !p.gliding && !useTaken && !this.tryStartRevive(p)) this.tryPickupWeapon(p);
-    if ((inp.k & KEY.FIRE) && !p.gliding && !p.reviving && p.cooldown <= 0) this.fire(p);
+    this.handleThrow(p, inp.k);
+    if ((inp.k & KEY.FIRE) && !p.gliding && !p.reviving && !p.grenHold && p.cooldown <= 0) this.fire(p);
+  }
+
+  // ---------- Granaten ----------
+
+  // Granatentaste gedrückt halten = Granate bereithalten (der Client zeigt die Flugbahn), loslassen = werfen.
+  // Solange eine Granate bereitgehalten wird, schießt man nicht.
+  handleThrow(p, keys) {
+    if (p.grenHold) {
+      const k = p.grenHold - 1;
+      if (keys & GRENADE_KEYS[k]) return;
+      p.grenHold = 0;
+      if (!p.gliding && !p.reviving && p.gren[k] > 0) this.throwGrenade(p, k);
+      return;
+    }
+    if (p.gliding || p.reviving || p.throwCd > 0) return;
+    for (let k = 0; k < GRENADE_KEYS.length; k++) {
+      if ((keys & GRENADE_KEYS[k]) && p.gren[k] > 0) {
+        p.grenHold = k + 1;
+        return;
+      }
+    }
+  }
+
+  throwGrenade(p, k) {
+    p.gren[k] -= 1;
+    p.throwCd = THROW.cooldown;
+    p.cooldown = Math.max(p.cooldown, 0.35); // kurz nach dem Wurf nicht schießen (Hand ist noch nicht an der Waffe)
+    const o = throwOrigin(this.world, p, p.yaw, eyeHeight(p));
+    const v = throwVelocity(p.yaw, p.pitch);
+    const g = createGrenade(this.nextGrenadeId++, GRENADE_KINDS[k], p, p.team, o, v);
+    this.grenades.push(g);
+    // Clients rechnen die Flugbahn aus genau diesen Werten selbst nach (shared/grenades.js)
+    this.fx.push({ k: 'gt', i: g.id, s: p.id, n: k, x: o.x, y: o.y, z: o.z, d: [v.vx, v.vy, v.vz] });
+  }
+
+  updateGrenades(dt) {
+    for (const g of this.grenades) {
+      advanceGrenade(this.world, g, dt);
+      if (!grenadeDue(g)) continue;
+      g.dead = true;
+      if (g.kind === 'frag') {
+        this.fx.push({ k: 'gx', i: g.id, s: g.owner.id, x: r2(g.x), y: r2(g.y), z: r2(g.z) });
+        this.splash(g.owner, g.team, g.x, g.y + 0.3, g.z, {
+          radius: FRAG.radius, damage: FRAG.damage, self: FRAG.self, vehicle: FRAG.vehicle, factor: fragFactor,
+        }, 'frag');
+        if (this.state !== 'playing') return;
+      } else {
+        this.smokes.push({ id: g.id, x: g.x, y: g.y, z: g.z, t0: this.time });
+        this.fx.push({ k: 'gs', i: g.id, s: g.owner.id, x: r2(g.x), y: r2(g.y), z: r2(g.z) });
+      }
+    }
+    this.grenades = this.grenades.filter((g) => !g.dead);
   }
 
   // ---------- Teams: Niederschlagen und Wiederbeleben ----------
@@ -1217,11 +1293,19 @@ export class Room {
     if (r.dead) return;
     r.dead = true;
     this.fx.push({ k: 'rx', i: r.id, s: r.owner.id, x: r2(x), y: r2(y), z: r2(z) });
-    const attacker = r.owner;
-    const R = ROCKET.radius;
+    this.splash(r.owner, r.team, x, y, z, {
+      radius: ROCKET.radius, damage: r.damage, self: ROCKET.self, vehicle: ROCKET.vehicle, factor: splashFactor,
+    }, 'rocket');
+  }
+
+  // Flächenschaden (Rakete, Sprenggranate): voller Schaden im Kern, nach außen weniger (B.factor);
+  // Wände schützen (Sichtlinie zur Explosion). Das eigene Team bleibt unverletzt (applyDamage),
+  // die auslösende Figur selbst bekommt B.self × Schaden.
+  splash(attacker, team, x, y, z, B, cause) {
+    const R = B.radius;
     for (const q of [...this.players.values()]) {
       if (!q.alive || q.gliding || q.riding) continue;
-      if (q !== attacker && q.team === r.team) continue;
+      if (q !== attacker && q.team === team) continue;
       const h = bodyHeight(q);
       // Abstand zum nächsten Punkt der Figur (senkrechte Achse von Fuß bis Kopf)
       const cy = Math.max(q.y, Math.min(q.y + h, y));
@@ -1230,19 +1314,19 @@ export class Room {
       const open = hasLineOfSight(this.world, x, y, z, q.x, q.y + h * 0.5, q.z)
         || hasLineOfSight(this.world, x, y, z, q.x, q.y + h * 0.9, q.z);
       if (!open) continue;
-      let dmg = r.damage * splashFactor(d);
-      if (q === attacker) dmg *= ROCKET.self;
-      if (dmg >= 1) this.applyDamage(q, dmg, q === attacker ? null : attacker, 'rocket', false);
+      let dmg = B.damage * B.factor(d);
+      if (q === attacker) dmg *= B.self;
+      if (dmg >= 1) this.applyDamage(q, dmg, q === attacker ? null : attacker, cause, false);
       if (this.state !== 'playing') return;
     }
     for (const v of [...this.vehicleList]) {
       if (v.dead) continue;
       // Fahrzeuge des eigenen Teams bleiben heil (sonst würde die Explosion das Team mittelbar treffen)
-      if (v.seats.some((q) => q && q !== attacker && q.team === r.team)) continue;
+      if (v.seats.some((q) => q && q !== attacker && q.team === team)) continue;
       const T = vehicleStats(v.type);
       const d = Math.max(0, Math.hypot(v.x - x, v.y + T.height * 0.5 - y, v.z - z) - Math.min(T.width, T.length) / 2);
-      const k = splashFactor(d);
-      if (k > 0) this.damageVehicle(v, ROCKET.vehicle * k, attacker, 'rocket');
+      const k = B.factor(d);
+      if (k > 0) this.damageVehicle(v, B.vehicle * k, attacker, cause);
       if (this.state !== 'playing') return;
     }
   }
@@ -1503,6 +1587,11 @@ export class Room {
       this.addLoot({ t: 'weapon', w: slot.w, r: slot.r, a: Math.max(slot.ammo, Math.ceil(BASE_WEAPONS[slot.w].ammoPickup / 3)), x: v.x + Math.cos(a) * 1.2, z: v.z + Math.sin(a) * 1.2 });
     }
     if (this.rand() < 0.5) this.addLoot({ t: 'medkit', x: v.x, z: v.z });
+    for (let k = 0; k < GRENADE_KINDS.length; k++) {
+      if (v.gren[k] > 0) this.addLoot({ t: GRENADE_KINDS[k], a: v.gren[k], x: v.x + (k ? -0.9 : 0.9), z: v.z + 0.6 });
+    }
+    v.gren = [0, 0];
+    v.grenHold = 0;
     v.slots = emptySlots(v.stats);
     v.active = 0;
 
@@ -1561,6 +1650,15 @@ export class Room {
           if (p.armor < MAX_ARMOR) {
             p.armor = Math.min(MAX_ARMOR, p.armor + ARMOR_PICKUP);
             this.removeLoot(it.id);
+          }
+        } else if (it.t === 'frag' || it.t === 'smoke') {
+          // Granaten: so viele mitnehmen, wie Platz ist; der Rest bleibt liegen
+          const k = it.t === 'frag' ? 0 : 1;
+          const take = Math.min(GRENADE_MAX[k] - p.gren[k], it.a);
+          if (take > 0) {
+            p.gren[k] += take;
+            it.a -= take;
+            if (it.a <= 0) this.removeLoot(it.id);
           }
         }
       }
@@ -1786,7 +1884,7 @@ export class Room {
       const fx = this.fx.filter((f) => {
         if (f.k === 'h') return f.v === viewer.id || f.a === viewer.id || visible.has(f.v);
         if (f.k === 'vd') return f.a === viewer.id || withinRange(viewer, f, VIS_FAR);
-        if (f.k === 'vc' || f.k === 'vx' || f.k === 'rx') return withinRange(viewer, f, VIS_FAR);
+        if (f.k === 'vc' || f.k === 'vx' || f.k === 'rx' || f.k === 'gt' || f.k === 'gx' || f.k === 'gs') return withinRange(viewer, f, VIS_FAR);
         if (f.k === 'rl') return f.s === viewer.id || visible.has(f.s) || withinRange(viewer, f, VIS_FAR);
         return f.s === viewer.id || visible.has(f.s);
       });
@@ -1808,6 +1906,8 @@ export class Room {
         vs: viewer.vehicle && viewer.seat > 0 ? [viewer.vehicle.id, viewer.seat] : 0,
         sl: viewer.slots.map((sl) => (sl ? [WEAPON_IDS.indexOf(sl.w), sl.ammo, sl.r] : null)),
         ac: viewer.active,
+        gr: [viewer.gren[0], viewer.gren[1]], // Granaten [Spreng, Rauch]
+        gh: viewer.grenHold,
         hp: Math.max(0, Math.ceil(viewer.hp)),
         ar: Math.ceil(viewer.armor),
         k: viewer.kills,
