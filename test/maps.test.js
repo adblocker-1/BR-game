@@ -97,7 +97,7 @@ test('Tokio: Brücken tragen über den Fluss, Hochbahn erkletterbar, Fernsehturm
   const climb = (start, yaw, ok) => {
     const p = { ...start, vy: 0, onGround: true, gliding: false };
     for (let i = 0; i < 600; i++) {
-      stepPlayer(w, p, KEY.FWD, yaw, TICK_DT);
+      stepPlayer(w, p, KEY.FWD | KEY.JUMP, yaw, TICK_DT);
       if (p.onGround && ok(p)) return true;
     }
     return false;

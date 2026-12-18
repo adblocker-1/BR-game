@@ -1,7 +1,7 @@
 // Spielansicht: Three.js-Szene, Client-Vorhersage mit Server-Abgleich, Interpolation, Kamera, Effekte.
 import * as THREE from 'three';
 import { createWorld, groundHeight, reachableLoot, aimPivot, aimDirection, raycastWorld, canOpenChute, eyeHeight } from '../../shared/world.js';
-import { TICK_DT, FLAG, WATER_LEVEL, PICKUP_RANGE, KEY, MAX_PITCH, DOWN_HP, DOWN_BLEED, REVIVE_RANGE, CHUTE_AUTO_HEIGHT, DRAGON_HEIGHT, EYE_HEIGHT } from '../../shared/constants.js';
+import { TICK_DT, FLAG, WATER_LEVEL, PICKUP_RANGE, KEY, MAX_PITCH, DOWN_HP, DOWN_BLEED, REVIVE_RANGE, CHUTE_AUTO_HEIGHT, DRAGON_HEIGHT, EYE_HEIGHT, CLIMB_REGRIP } from '../../shared/constants.js';
 import { WEAPON_IDS, RARITY_COLORS, weaponStats, weaponLabel, addBloom, decayBloom, spreadFactor, aimSpreadFactor, canReload, reloadCount } from '../../shared/weapons.js';
 import { reloadPlan, reloadPose, reloadState, setSpent } from './scene/reload.js';
 import { dragonAt, dragonYaw } from '../../shared/dragon.js';
@@ -9,6 +9,7 @@ import { DragonModel } from './scene/dragon.js';
 import { createViewModel, poseViewModel, viewCamera, viewFovFor, viewPointToWorld, VIEW_LAYER } from './scene/viewmodel.js';
 import { HeldMap } from './scene/heldMap.js';
 import { HeldGrenade } from './scene/heldGrenade.js';
+import { ClimbHands } from './scene/climbHands.js';
 import { BOLT_TIME, weaponModelEpoch } from './scene/weapons.js';
 import { buildWorldMesh } from './scene/worldMesh.js';
 import { initSurfaces, setSurfaceResolution } from './scene/surfaces.js';
@@ -134,6 +135,7 @@ export class Game {
     this.viewModel = null;
     this.heldMap = new HeldMap(this.camera); // große Karte in der Hand (Taste M)
     this.heldGren = new HeldGrenade(this.camera); // Granate in der Hand: Stift ziehen, ausholen, werfen
+    this.climbHands = new ClimbHands(this.camera); // Klettern: Hände greifen die Wand hoch, Waffe ist weg
     this.heldGren.onPin = () => this.sfx.grenadePin();
     this.heldGren.onRelease = () => { this.localThrowCd = THROW.cooldown; }; // Wurfpause wie auf dem Server
     this.mapOpen = false;
@@ -901,7 +903,7 @@ export class Game {
 
   // Eigenes Nachladen beginnen (Taste R oder Schuss mit leerem Magazin); gleiche Bedingungen wie auf dem Server
   startLocalReload(el = 0) {
-    if (this.localReload || !this.me || !this.local || this.local.gliding || this.local.drive || this.local.downed) return false;
+    if (this.localReload || !this.me || !this.local || this.local.gliding || this.local.drive || this.local.downed || this.local.climbing) return false;
     if (this.heldGrenade() || this.heldGren.blocksFire) return false;
     const slot = this.me.sl[this.activeSlot];
     if (!slot) return false;
@@ -928,7 +930,7 @@ export class Game {
   updateLocalReload(dt) {
     const R = this.localReload;
     if (!R) return;
-    if (!this.myAlive || this.local?.drive || this.local?.downed || this.local?.gliding || this.activeSlot !== R.slot) {
+    if (!this.myAlive || this.local?.drive || this.local?.downed || this.local?.gliding || this.local?.climbing || this.activeSlot !== R.slot) {
       this.stopLocalReload();
       return;
     }
@@ -1064,7 +1066,7 @@ export class Game {
   canHoldGrenade() {
     const L = this.local;
     if (!this.myAlive || this.ended || !this.input.locked || !L || !this.me?.gr || this.riding) return false;
-    return !(L.gliding || L.drive || L.passenger || L.downed || this.me?.rv?.[2] === 1);
+    return !(L.gliding || L.drive || L.passenger || L.downed || L.climbing || this.me?.rv?.[2] === 1);
   }
 
   // Granate in der Ich-Sicht: Taste gedrückt = ziehen, Stift raus, ausholen; losgelassen = Wurf (früh
@@ -1331,6 +1333,11 @@ export class Game {
     this.localCd = Math.max(0, this.localCd - step);
     const held = this.me?.sl[this.activeSlot];
     if (this.localBloom) this.localBloom = held ? decayBloom(weaponStats(WEAPON_IDS[held[0]], held[2]), this.localBloom, step) : 0;
+    if (this.local.climbing) {
+      // Klettern: Hände an der Wand, keine Waffe (wie auf dem Server); danach kurz zurück an den Griff
+      this.localCd = Math.max(this.localCd, CLIMB_REGRIP);
+      return;
+    }
     if (!(keys & KEY.FIRE) || this.local.gliding || this.local.drive || this.local.downed || this.me?.rv?.[2] === 1 || this.localCd > 0 || !this.me) return;
     if (this.heldGrenade() || this.heldGren.blocksFire) return; // Granate in der Hand: kein Schuss (wie auf dem Server)
     const slot = this.me.sl[this.activeSlot];
@@ -1916,6 +1923,7 @@ export class Game {
       if (p.id === this.myId) m.root.visible = m.root.visible && (this.viewDist > 1.0 || this.headCamId === p.id);
       const camD2 = p.pos.distanceToSquared(this.camera.position);
       const distant = p.id !== this.myId && camD2 > 55 ** 2;
+      p.climb = climb; // Zuschauen in der Ich-Sicht: Kletterhände der beobachteten Figur
       const [lodNear, lodFar] = this.quality.lod || [22, 60];
       m.setLod(camD2 > lodFar ** 2 ? 2 : camD2 > lodNear ** 2 ? 1 : 0);
       // Figuren außer Sicht (Radius 4 m schließt ihren Schatten ein; nahe Figuren immer) nicht zeichnen und nur
@@ -2156,7 +2164,7 @@ export class Game {
   updateScope(dt, gliding, riding) {
     const held = this.myAlive && !this.ended ? this.me?.sl[this.activeSlot] : null;
     const W = held ? weaponStats(WEAPON_IDS[held[0]], held[2]) : null;
-    const canScope = !!(W?.aim && this.local && !gliding && !riding && !this.local.downed);
+    const canScope = !!(W?.aim && this.local && !gliding && !riding && !this.local.downed && !this.local.climbing);
     // Beim Nachladen kommt die Waffe aus dem Visier
     const want = canScope && this.input.aiming && !this.local.sprinting && !this.local.sliding && !this.localReload;
     if (want) {
@@ -2227,7 +2235,11 @@ export class Game {
     const aimable = !!(id && weaponStats(id, held[2]).aim);
     // Bei offener Karte hält die Figur den Bogen statt der Waffe
     // Granate in der Hand: Waffe senkt sich aus dem Bild (heldGrenade.js)
-    const down = THREE.MathUtils.smootherstep(this.heldGren.weaponDown, 0, 1);
+    // Klettern: beide Hände an der Wand (climbHands.js), die Waffe ist ganz weg
+    const me0 = spec || this.players.get(this.myId);
+    const climbing = !!(this.viewDist < 1.0 && this.heldMap.t <= 0 && !this.mapOpen && (spec ? spec.climb : this.myAlive && !this.ended && this.local?.climbing));
+    this.climbHands.update(dt, { climbing, vy: spec ? spec.vy || 0 : this.local?.vy || 0, pitch: this.camera.rotation.x, def: me0?.model.def || null });
+    const down = Math.max(THREE.MathUtils.smootherstep(this.heldGren.weaponDown, 0, 1), THREE.MathUtils.smootherstep(this.climbHands.k, 0, 0.6));
     const show = !!(id && this.viewDist < 1.0 && !this.mapOpen && this.heldMap.t <= 0 && down < 0.98 && (spec || (this.scopeT > 0 && aimable) || this.fpT > 0.5));
     this.vmKick = Math.max(0, this.vmKick - dt * 9);
     this.vmSwing = Math.max(0, this.vmSwing - dt / 0.34);
@@ -2441,6 +2453,12 @@ export class Game {
     const W = held ? weaponStats(WEAPON_IDS[held[0]], held[2]) : null;
     const aimF = W && this.local ? aimSpreadFactor(W, { ...this.local, aiming: this.scopeState.scoped }) : 1;
     const spread = W && W.type === 'gun' ? (W.spread * (this.myStats?.spread ?? 1) * (this.local ? spreadFactor(this.local) : 1) + (this.localBloom || 0)) * aimF : 0;
+    // Klettern: Hände an der Wand, kein Fadenkreuz
+    const climbing = !!(this.myAlive && this.local?.climbing);
+    if (climbing !== this.crossClimb) {
+      this.crossClimb = climbing;
+      document.getElementById('hud')?.classList.toggle('climbing', climbing);
+    }
     const gap = Math.round(7 + spread * 260);
     if (gap !== this.crossGap) {
       this.crossGap = gap;

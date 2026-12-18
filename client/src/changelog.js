@@ -6,6 +6,17 @@
 
 export const CHANGELOG = [
   {
+    version: '1.40.0',
+    date: '2026-12-18',
+    title: 'Climbing with both hands',
+    changes: [
+      { type: 'neu', text: 'Climbing now needs the jump key: walk into a wall and hold Space. On the ground you jump up and grab the wall. Let go of Space to drop off the wall. At the top the held key does not make you jump again, press it again to jump.' },
+      { type: 'fix', text: 'Climbing now shows up in first person: your weapon goes away and both hands grab the wall in turn and pull you up. While you slide down a wall that is too high, both hands hold on at the top.' },
+      { type: 'fix', text: 'No weapon while climbing: you cannot shoot, aim, reload or pull a grenade, and a running reload stops. At the top your hand needs a moment (0.3 s) to get back to the weapon. The crosshair is hidden while you climb.' },
+      { type: 'fix', text: 'Other players no longer climb with a floating weapon in their hand, and their climbing arms and legs now move as fast as they actually climb.' },
+    ],
+  },
+  {
     version: '1.39.0',
     date: '2026-12-18',
     title: 'New trees',

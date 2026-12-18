@@ -3,7 +3,7 @@
 import {
   TICK_DT, FINALE_SECONDS, FINALE_TIME_SCALE, SNAPSHOT_EVERY_TICKS, KEY, FLAG, MAX_ARMOR, PLAYER_HEIGHT,
   PICKUP_RANGE, HEADSHOT_HEIGHT, MEDKIT_HEAL, ARMOR_PICKUP,
-  DOWN_HP, DOWN_BLEED, REVIVE_SECONDS, REVIVE_RANGE, REVIVE_HP,
+  DOWN_HP, DOWN_BLEED, REVIVE_SECONDS, REVIVE_RANGE, REVIVE_HP, CLIMB_REGRIP,
 } from '../../shared/constants.js';
 import { sanitizeTeamSize, teamForIndex } from '../../shared/teams.js';
 import { sanitizeView } from '../../shared/view.js';
@@ -669,6 +669,15 @@ export class Room {
     p.cooldown = Math.max(0, p.cooldown - dt);
     const held = p.slots[p.active];
     if (p.bloom) p.bloom = held ? decayBloom(weaponStats(held.w, held.r), p.bloom, dt) : 0;
+    if (p.climbing) {
+      // Klettern: beide Hände an der Wand. Kein Schuss, kein Zielen, kein Nachladen, keine Granate; nach dem
+      // Klettern braucht die Hand CLIMB_REGRIP Sekunden zurück an die Waffe.
+      p.aiming = false;
+      p.grenHold = p.grenLet = 0;
+      if (p.reload) this.stopReload(p);
+      p.cooldown = Math.max(p.cooldown, CLIMB_REGRIP);
+      return;
+    }
     if ((edge & KEY.USE) && !p.gliding && !useTaken && !this.tryStartRevive(p)) this.tryPickupWeapon(p);
     this.handleThrow(p, inp.k, dt);
     this.updateReload(p, dt);
@@ -2003,7 +2012,7 @@ export class Room {
         gl: viewer.gliding ? (viewer.chute === false ? 2 : 1) : 0, // 2 = freier Fall (Schirm noch zu)
         // Für den Abgleich der Vorhersage: [Ducktaste gehalten, geduckt, rutscht, Slidezeit, Abklingzeit, klettert, Sprungtaste gehalten, Luftsprünge]
         // Index 8: niedergeschlagen (kriecht)
-        mv: [viewer.crouchHeld ? 1 : 0, viewer.crouching ? 1 : 0, viewer.sliding ? 1 : 0, r3(viewer.slideT || 0), r3(viewer.slideCd || 0), viewer.climbing ? 1 : 0, viewer.jumpHeld ? 1 : 0, viewer.airJumps || 0, viewer.downed ? 1 : 0, viewer.climbSpent ? 1 : 0, r3(viewer.climbBase || 0)],
+        mv: [viewer.crouchHeld ? 1 : 0, viewer.crouching ? 1 : 0, viewer.sliding ? 1 : 0, r3(viewer.slideT || 0), r3(viewer.slideCd || 0), viewer.climbing ? 1 : 0, viewer.jumpHeld ? 1 : 0, viewer.airJumps || 0, viewer.downed ? 1 : 0, viewer.climbSpent ? 1 : 0, r3(viewer.climbBase || 0), viewer.climbHold ? 1 : 0],
         // Wiederbeleben: [Fortschritt 0–1, ID der anderen Person, 1 = ich helfe / 2 = mir wird geholfen] oder 0
         rv: reviveInfo(viewer),
         rd: viewer.riding ? 1 : 0,

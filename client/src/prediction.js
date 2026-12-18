@@ -232,5 +232,6 @@ function applyStance(L, me) {
   L.downed = mv[8] === 1; // niedergeschlagen: kriecht (Duo/Squad)
   L.climbSpent = mv[9] === 1; // Klettergrenze erreicht: rutscht herunter
   L.climbBase = mv[10] || 0;
+  L.climbHold = mv[11] === 1; // oben angekommen, Sprungtaste noch gehalten: kein Sprung
   L.riding = me.rd === 1;
 }

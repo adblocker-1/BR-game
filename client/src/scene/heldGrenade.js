@@ -61,7 +61,7 @@ const ease = (t) => THREE.MathUtils.smootherstep(t, 0, 1);
 const clamp01 = (t) => Math.min(1, Math.max(0, t));
 
 // Basis eines Arms: −y zeigt vom Handgelenk zum Ellbogen (wie in forearm()), x = Handrücken (side·x)
-function armQuat(dir, roll, side, target) {
+export function armQuat(dir, roll, side, target) {
   _y.fromArray(dir).normalize().negate();
   _x.set(side, 0.35, 0).addScaledVector(_y, -_y.dot(_v.set(side, 0.35, 0))).normalize();
   _x.applyAxisAngle(_y, roll * side);
@@ -78,7 +78,7 @@ function lerpPose(a, b, t, side, out) {
 }
 
 // Arm als Gruppe am Ellbogen; Hand am Handgelenk (y = −0.253); Oberarmärmel nach hinten aus dem Bild
-function buildArm(def, side, hand) {
+export function buildArm(def, side, hand) {
   const arm = new THREE.Group();
   arm.add(forearm(def, side));
   const upper = mesh(new THREE.CylinderGeometry(0.056, 0.05, 0.34, 14), toon(def.colors.top, { rim: 0.28 }), { outline: 0.0032 });
@@ -88,7 +88,7 @@ function buildArm(def, side, hand) {
   return arm;
 }
 
-function placeArm(arm, pose) {
+export function placeArm(arm, pose) {
   arm.quaternion.copy(pose.q);
   arm.position.copy(_d.set(0, FOREARM, 0).applyQuaternion(pose.q)).add(pose.w);
 }
