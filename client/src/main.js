@@ -1,4 +1,5 @@
 // Einstiegspunkt des Browser-Clients: verbindet Menüs, Netzwerk und Spielansicht.
+import { isSoftwareRenderer } from './graphics.js';
 import './styles.css';
 import './showcase.css';
 import './paper.css';
@@ -43,6 +44,30 @@ const menu = new Menu({
   onGraphics: (next) => game.setGraphics(next),
 });
 setupChangelog(document.querySelector('[data-dialog="changelog"]'), $('changelog'));
+showGpuInfo(game.gpu);
+
+// Welche Grafik nutzt der Browser? Im Grafikmenü anzeigen und im Hauptmenü warnen, wenn ohne
+// Grafikkarte (Software-Rendering) gerechnet wird: dann hilft keine Grafikstufe, nur der Browser.
+function showGpuInfo(gpu) {
+  const name = gpu || 'unknown (hidden by the browser)';
+  const software = isSoftwareRenderer(gpu);
+  const info = $('gfx-gpu');
+  info.textContent = `Graphics: ${name}${software ? ' – software rendering, no GPU!' : ''}`;
+  info.classList.toggle('warn', software);
+  if (!software) return;
+  const firefox = /firefox/i.test(navigator.userAgent);
+  const box = $('gpu-warning');
+  box.innerHTML = '<b>Your browser is not using your graphics card.</b> '
+    + `It renders the game in software (${escapeHtml(name)}), so it will be slow on every setting. `
+    + (firefox
+      ? 'In Firefox open <code>about:support</code> and check “WebGL 1 Driver Renderer”. On Ubuntu the Snap version of Firefox often cannot use the GPU driver: try the Firefox .deb from Mozilla or Chrome/Chromium.'
+      : 'In Chrome open <code>chrome://settings/system</code>, turn on “Use graphics acceleration when available” and restart the browser. <code>chrome://gpu</code> shows whether WebGL is hardware accelerated.');
+  box.hidden = false;
+}
+
+function escapeHtml(t) {
+  return String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+}
 const lobby = new LobbyView({
   onStartNow: () => net.startNow(),
   onLeave: () => backToMenu(),

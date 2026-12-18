@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import { updateVisibleMatrices, manualMatrices } from '../client/src/scene/matrices.js';
 import { mergeStatic } from '../client/src/scene/merge.js';
 import { toon, addOutline } from '../client/src/scene/toon.js';
-import { DynamicResolution, detectPreset, hasStoredSettings, defaultSettings, renderQuality, sanitize, matchPreset, PRESETS } from '../client/src/graphics.js';
+import { DynamicResolution, detectPreset, isSoftwareRenderer, hasStoredSettings, defaultSettings, renderQuality, sanitize, matchPreset, PRESETS } from '../client/src/graphics.js';
 
 const worldPos = (o) => new THREE.Vector3().setFromMatrixPosition(o.matrixWorld);
 
@@ -266,4 +266,12 @@ test('Pixeldichte: Hoch höchstens 1,5×, Ultra 2×; alte Einstellungen passen w
   assert.equal(s.pixelRatio, PRESETS.high.pixelRatio);
   assert.equal(s.dynamicRes, true);
   assert.equal(matchPreset({ ...s, pixelRatio: 2 }), 'custom');
+});
+
+test('Software-Rendering wird erkannt (Warnung im Hauptmenü)', () => {
+  assert.equal(isSoftwareRenderer('llvmpipe (LLVM 19.1.1, 256 bits)'), true);
+  assert.equal(isSoftwareRenderer('ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero)), SwiftShader driver)'), true);
+  assert.equal(isSoftwareRenderer('Intel -- Mesa Intel(R) HD Graphics 630 (KBL GT2)'), false);
+  assert.equal(isSoftwareRenderer('AMD -- AMD Radeon RX Vega M GL Graphics (radeonsi, vegam, ACO)'), false);
+  assert.equal(isSoftwareRenderer(''), false);
 });

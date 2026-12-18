@@ -336,3 +336,13 @@ body.paper #menu .match-options .map-list .map-card[aria-checked="true"]::before
 #hud .altimeter #alt-speed { display: block; font: 800 13px var(--type); white-space: nowrap; }
 #hud .altimeter.low b, #hud .altimeter.low #alt-speed { color: var(--stamp); }
 #hud .altimeter.open #alt-speed { color: var(--ink-2); }
+
+/* Grafik, die der Browser nutzt (Grafikmenü), und Warnung bei Software-Rendering (Hauptmenü) */
+.gfx-gpu { opacity: .75; }
+.gfx-gpu.warn { opacity: 1; color: var(--stamp); }
+.gpu-warning {
+  position: relative; z-index: 3; margin: 8px auto 0; max-width: 760px; padding: 10px 14px;
+  background: #fff3c4; color: #3b2a1f; border: 2px solid var(--stamp); box-shadow: 3px 3px 0 #2a211844;
+  font-size: .85rem; line-height: 1.4;
+}
+.gpu-warning code { font-size: .8rem; background: #0000000f; padding: 0 3px; }

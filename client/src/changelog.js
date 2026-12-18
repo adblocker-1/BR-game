@@ -6,6 +6,15 @@
 
 export const CHANGELOG = [
   {
+    version: '1.38.1',
+    date: '2026-12-18',
+    title: 'Which graphics card is the game using?',
+    changes: [
+      { type: 'neu', text: 'Settings → Graphics now shows which graphics chip your browser gives the game. On laptops with two GPUs this tells you at a glance whether the fast one is in use.' },
+      { type: 'neu', text: 'If the browser renders without any graphics card (software rendering, e.g. "llvmpipe" or "SwiftShader"), the main menu shows a warning with steps for Firefox and Chrome, because no graphics setting can make the game fast in that case.' },
+    ],
+  },
+  {
     version: '1.38.0',
     date: '2026-12-18',
     title: 'Pull the pin, wind up, throw',
