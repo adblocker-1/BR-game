@@ -1,0 +1,181 @@
+/* HUD-Aufteilung (1.36.0): Karte oben links, Zähler oben rechts, Team und eigene Lebenspunkte unten links,
+   Waffen unten rechts. Look wie bisher: Papier, Tusche, Klebeband, Stempel. */
+
+#hud { --hud-pad: clamp(10px, 1.2vw, 18px); }
+
+/* ---------- Oben links: Minikarte mit Klebeband, darunter Zone und Weg ---------- */
+.hud-tl {
+  position: absolute; top: var(--hud-pad); left: var(--hud-pad);
+  display: flex; flex-direction: column; gap: 7px; align-items: flex-start; max-width: min(360px, 40vw);
+}
+.hud-tl::before {
+  content: ''; position: absolute; top: -7px; left: clamp(48px, 5vw, 78px); width: 64px; height: 20px; z-index: 2;
+  transform: rotate(-4deg); background: var(--tape-2, #f1b2c3cc);
+  clip-path: polygon(4% 0, 96% 6%, 100% 50%, 96% 100%, 3% 94%, 0 50%);
+}
+#hud .hud-tl #minimap {
+  width: clamp(150px, 12.5vw, 220px); height: clamp(150px, 12.5vw, 220px);
+  transform: rotate(-1.4deg); margin-bottom: 4px;
+}
+.hud-tl > #ai-notice { max-width: 100%; }
+
+/* ---------- Oben rechts: Zählerfelder und Abschussliste ---------- */
+.hud-tr {
+  position: absolute; top: var(--hud-pad); right: var(--hud-pad);
+  display: flex; flex-direction: column; gap: 8px; align-items: flex-end;
+}
+.hud-stats { display: flex; gap: 6px; }
+.hud-stats .stat {
+  display: flex; flex-direction: column; align-items: center; min-width: 58px; padding: 3px 9px 4px;
+  color: var(--ink); background: var(--paper-bg); border: 1.5px solid var(--ink); border-radius: 1px;
+  box-shadow: 2px 3px 0 #2a211840; font-family: var(--type); line-height: 1.05;
+}
+.hud-stats .stat:nth-child(odd) { transform: rotate(-1.2deg); }
+.hud-stats .stat:nth-child(even) { transform: rotate(.9deg); }
+.hud-stats .stat small { font-size: .62rem; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; color: var(--ink-2); }
+.hud-stats .stat b { font: 700 1.35rem/1.05 var(--serif); }
+.hud-stats .stat b i { font-size: .7rem; font-style: normal; font-family: var(--type); color: var(--ink-2); margin-left: 1px; }
+.hud-stats .stat.kills b { color: var(--stamp); }
+
+/* ---------- Unten links: Team, darunter die eigene Figur ---------- */
+.hud-bl {
+  position: absolute; left: var(--hud-pad); bottom: var(--hud-pad);
+  width: clamp(250px, 20vw, 330px); display: flex; flex-direction: column; gap: 6px;
+}
+#hud .team-panel { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 5px; width: 88%; }
+#hud .team-panel li {
+  display: grid; grid-template-columns: 10px 1fr auto; column-gap: 6px; row-gap: 2px; align-items: center;
+  padding: 4px 8px 5px; color: var(--ink); background: var(--paper-bg); border: 1.5px solid var(--ink);
+  border-left: 5px solid var(--mc); border-radius: 1px; box-shadow: 2px 3px 0 #2a211840;
+  font-family: var(--type); font-size: .76rem; animation: none;
+}
+#hud .team-panel li:nth-child(odd) { transform: rotate(-.6deg); }
+#hud .team-panel li:nth-child(even) { transform: rotate(.5deg); }
+#hud .team-panel li i { width: 10px; height: 10px; border-radius: 50%; background: var(--mc); border: 1.5px solid var(--ink); }
+#hud .team-panel li b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 800; }
+#hud .team-panel li .st { font-size: .62rem; text-transform: uppercase; letter-spacing: .04em; }
+#hud .team-panel li .tb { grid-column: 1 / -1; position: relative; overflow: hidden; background: #2a21181a; border: 1px solid #2a211866; }
+#hud .team-panel li .tb span { position: absolute; left: 0; top: 0; bottom: 0; }
+#hud .team-panel li .ta { height: 4px; }
+#hud .team-panel li .ta span { background: repeating-linear-gradient(-45deg, var(--indigo) 0 3px, #5b7bb5 3px 5px); }
+#hud .team-panel li .th { height: 7px; }
+#hud .team-panel li .th span { background: repeating-linear-gradient(-45deg, #2f8a64 0 4px, #4cae86 4px 6px); }
+#hud .team-panel li.down, #hud .team-panel li.revive { background: #ffe3dd; }
+#hud .team-panel li.down .st, #hud .team-panel li.revive .st { color: var(--stamp); font-weight: 800; }
+#hud .team-panel li.down .th span { background: repeating-linear-gradient(-45deg, #c4392f 0 4px, #e0685c 4px 6px); animation: pulse .8s infinite; }
+#hud .team-panel li.revive .th span { background: repeating-linear-gradient(-45deg, #d08a1a 0 4px, #f2b134 4px 6px); }
+#hud .team-panel li.out { opacity: .55; }
+#hud .team-panel li.out b { text-decoration: line-through; }
+
+/* Eigene Anzeige: Name, Schild in vier Platten, Lebenspunkte */
+.me-card {
+  position: relative; display: flex; flex-direction: column; gap: 5px; padding: 7px 10px 9px;
+  color: var(--ink); background: var(--paper-bg); border: 1.5px solid var(--ink); border-radius: 1px;
+  box-shadow: 3px 5px 0 #2a211855, 0 8px 18px #1a10062e; font-family: var(--type); transform: rotate(-.6deg);
+}
+.me-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.me-head i { flex: none; width: 11px; height: 11px; border-radius: 50%; border: 1.5px solid var(--ink); }
+.me-head i[hidden] { display: none; }
+.me-head b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .86rem; font-weight: 800; color: var(--stamp); }
+.me-head #armor-text { flex: none; font-size: .66rem; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--indigo); }
+.me-head #armor-text.none { color: var(--ink-2); opacity: .7; }
+#hud .me-card .bar { box-shadow: none; }
+#hud .me-card .bar.armor { height: 12px; }
+#hud .me-card .bar.hp { height: 24px; }
+/* Trennstriche: jede Platte = 25 Schild */
+#hud .me-card .bar.armor::after {
+  content: ''; position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(90deg, transparent calc(25% - 1px), var(--ink) calc(25% - 1px) calc(25% + 1px), transparent calc(25% + 1px) calc(50% - 1px),
+    var(--ink) calc(50% - 1px) calc(50% + 1px), transparent calc(50% + 1px) calc(75% - 1px), var(--ink) calc(75% - 1px) calc(75% + 1px), transparent calc(75% + 1px));
+}
+#hud .me-card .bar span { font-size: .9rem; font-weight: 800; }
+
+/* ---------- Unten rechts: Waffen ---------- */
+.hud-br { position: absolute; right: var(--hud-pad); bottom: var(--hud-pad); }
+.weapons { display: flex; flex-direction: column; align-items: flex-end; gap: 7px; font-family: var(--type); color: var(--ink); }
+.weapons .icon { display: block; background-position: center; background-size: contain; background-repeat: no-repeat; }
+
+.weapons .key {
+  display: inline-grid; place-items: center; min-width: 16px; height: 16px; padding: 0 3px; flex: none;
+  font-size: .64rem; font-weight: 800; color: var(--ink); border: 1.5px solid var(--ink); border-radius: 2px; background: #fff8;
+}
+
+/* Alle Waffenplätze untereinander. Jede Zeile: Taste, Waffenbild, Stufe + Name, Munition. Die aktive Zeile ist
+   höher, gelb unterstrichen und ragt nach links heraus. */
+.wpn-list { display: flex; flex-direction: column; align-items: flex-end; gap: 5px; }
+.wpn {
+  --h: 38px;
+  display: grid; grid-template-columns: auto var(--iw, 70px) 1fr auto; align-items: center; column-gap: 8px;
+  width: clamp(250px, 18vw, 300px); height: var(--h); padding: 0 10px; box-sizing: border-box;
+  background: var(--paper-bg); border: 1.5px solid var(--ink); border-left: 5px solid var(--rc); border-radius: 1px;
+  box-shadow: 2px 3px 0 #2a211840; opacity: .82;
+  transition: height .16s ease-out, width .16s ease-out, transform .16s ease-out, opacity .16s, box-shadow .16s;
+}
+.wpn:nth-child(odd) { transform: rotate(.5deg); }
+.wpn:nth-child(even) { transform: rotate(-.5deg); }
+.wpn .icon { height: calc(var(--h) - 12px); transition: height .16s ease-out; }
+.wpn .info { display: flex; flex-direction: column; min-width: 0; line-height: 1.1; }
+.wpn .tier { font-size: .56rem; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; color: var(--rc); }
+.wpn .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .72rem; font-weight: 800; }
+.wpn .ammo { display: flex; align-items: baseline; gap: 2px; font-family: var(--serif); white-space: nowrap; }
+.wpn .ammo big { font-size: 1rem; font-weight: 700; transition: font-size .16s; }
+.wpn .ammo small { font-size: .7rem; font-weight: 700; color: var(--ink-2); }
+.wpn.empty { opacity: .45; }
+/* Die Klinge (Platz 1) liegt schmal oben drüber, die Schusswaffen darunter als größere Karten */
+.wpn { --h: 46px; --iw: 84px; }
+.wpn[data-i="0"]:not(.active) { --h: 28px; --iw: 70px; width: clamp(220px, 16vw, 260px); }
+.wpn[data-i="0"]:not(.active) .tier { display: none; }
+.wpn.empty .name { font-weight: 600; font-style: italic; }
+
+.wpn.active {
+  --h: 66px; --iw: 100px; width: clamp(320px, 23vw, 380px); opacity: 1;
+  background: linear-gradient(transparent 62%, #ffd95a8c 62% 88%, transparent 88%), var(--paper-bg);
+  border-left-width: 7px; box-shadow: 3px 6px 0 #2a211855, 0 10px 20px #1a10062e; transform: translateX(-12px) rotate(-1deg);
+}
+.wpn.active .name { font-size: .9rem; }
+.wpn.active .tier { font-size: .62rem; }
+.wpn.active .ammo big { font-size: 2rem; line-height: .9; }
+.wpn.active .ammo small { font-size: .85rem; }
+.wpn.active.r3 { box-shadow: 3px 6px 0 #2a211855, 0 0 18px #ffb30088; }
+.wpn.low .ammo big { color: var(--stamp); }
+
+/* Granaten: eine Reihe unter den Waffen */
+.weapons .grenades { display: flex; gap: 6px; }
+.weapons .grenades:empty { display: none; }
+.gren {
+  display: flex; align-items: center; gap: 5px; padding: 3px 7px;
+  background: var(--paper-bg); border: 1.5px solid var(--ink); border-radius: 1px; box-shadow: 2px 3px 0 #2a211840;
+}
+.gren:nth-child(1) { transform: rotate(1.4deg); }
+.gren:nth-child(2) { transform: rotate(-1deg); }
+.gren .gicon { width: 12px; height: 15px; flex: none; border: 2px solid var(--ink); }
+.gren.frag .gicon { border-radius: 50% 50% 45% 45%; background: radial-gradient(circle at 35% 35%, #9fb37a, #4f5d3a 70%); }
+.gren.smoke .gicon { border-radius: 3px; background: linear-gradient(#8f969e 0 30%, #e9eef4 30% 55%, #8f969e 55%); }
+.gren .n { font: 700 1.05rem var(--serif); min-width: 12px; text-align: center; }
+.gren.empty { opacity: .45; }
+
+/* ---------- Kleine Fenster ---------- */
+@media (max-width: 1100px), (max-height: 640px) {
+  .hud-bl { width: 220px; }
+  .wpn { width: 220px; --iw: 56px; }
+  .wpn.active { width: 250px; --h: 54px; --iw: 84px; }
+  .wpn.active .ammo big { font-size: 1.6rem; }
+  .hud-stats .stat { min-width: 46px; padding: 2px 6px 3px; }
+  .hud-stats .stat b { font-size: 1.05rem; }
+  #hud .hud-tl #minimap { width: 120px; height: 120px; }
+}
+@media (max-height: 520px) {
+  #hud .team-panel li .st { display: none; }
+}
+
+/* Höhenmesser beim Absprung: rechts in der Mitte (links stehen Karte, Zone und Team; die Waffen sind im Fall aus) */
+#hud .altimeter {
+  left: auto; right: calc(var(--hud-pad) + 18px); top: 58%; transform: translateY(-50%) rotate(1.2deg);
+  width: 80px; padding: 7px 6px 8px;
+}
+#hud .altimeter .alt-label { font-size: 8px; }
+#hud .altimeter b { font-size: 20px; margin: 1px 0 5px; }
+#hud .altimeter .alt-scale { height: 92px; width: 10px; margin-bottom: 5px; background-size: auto, auto; }
+#hud .altimeter #alt-chute { left: -5px; right: -5px; }
+#hud .altimeter #alt-marker { left: -8px; border-width: 5px; border-left-width: 7px; }
+#hud .altimeter #alt-speed { font-size: 10px; }

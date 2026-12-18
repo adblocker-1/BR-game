@@ -221,19 +221,19 @@
       <div id="scope" class="hidden" aria-hidden="true" data-sight="scope"><div class="lens"><b></b></div><div class="sight"><i></i><i></i><b></b></div></div>
       <!-- Siegeszeitlupe: Papierstreifen oben und unten wie bei einer Filmszene (unter den übrigen HUD-Teilen) -->
       <div id="slowmo" aria-hidden="true"><i></i><i></i><span>Zeitlupe</span></div>
+      <!-- Oben links: Minikarte, darunter Zone und Weg dorthin -->
       <div class="hud-tl">
+        <canvas id="minimap" width="180" height="180"></canvas>
         <div id="zone-info" class="pill"></div>
         <div id="match-info" class="pill small">
           <span id="zone-arrow" aria-hidden="true" class="hidden">↑</span>
           <span id="zone-distance"></span>
         </div>
         <div id="ai-notice" class="pill notice small hidden"></div>
-        <!-- Eigenes Team (Duo/Squad): Name, Lebenspunkte, Zustand -->
-        <ul id="team-panel" class="team-panel hidden" aria-label="Dein Team"></ul>
       </div>
+      <!-- Oben rechts: Übrige, Teams, K. o., darunter die Abschussliste -->
       <div class="hud-tr">
-        <canvas id="minimap" width="180" height="180"></canvas>
-        <div id="alive-info" class="pill"></div>
+        <div id="alive-info" class="hud-stats"></div>
         <ul id="killfeed" class="killfeed"></ul>
       </div>
       <!-- Höhenmesser nach dem Absprung vom Drachen: Höhe über dem Boden, Fallgeschwindigkeit, Schirmhöhe -->
@@ -263,12 +263,18 @@
         <span id="revive-text"></span>
         <div class="bar rv"><div id="revive-fill"></div></div>
       </div>
+      <!-- Unten links: Team (Duo/Squad) und darunter die eigene Figur mit Schild und Lebenspunkten -->
       <div class="hud-bl">
-        <div class="bar armor"><div id="armor-fill"></div><span id="armor-text"></span></div>
-        <div class="bar hp"><div id="hp-fill"></div><span id="hp-text"></span></div>
+        <ul id="team-panel" class="team-panel hidden" aria-label="Dein Team"></ul>
+        <div class="me-card">
+          <div class="me-head"><i id="me-dot" aria-hidden="true"></i><b id="me-name"></b><span id="armor-text"></span></div>
+          <div class="bar armor"><div id="armor-fill"></div></div>
+          <div class="bar hp"><div id="hp-fill"></div><span id="hp-text"></span></div>
+        </div>
       </div>
+      <!-- Unten rechts: aktive Waffe groß, die anderen Plätze klein darüber, Granaten daneben -->
       <div class="hud-br">
-        <div id="slots" class="slots"></div>
+        <div id="slots" class="weapons"></div>
       </div>
       <div id="speedlines"></div>
       <div id="damage-vignette"></div>

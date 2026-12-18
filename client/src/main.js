@@ -15,6 +15,8 @@ import { Hud, Menu, LobbyView, showScreen, renderResults, renderVictory, showVic
 import { teamModeName } from '../../shared/teams.js';
 import { preloadTextures } from './assets.js';
 import { loadWeaponModels } from './scene/weapons.js';
+import { buildWeaponIcons } from './weaponIcons.js';
+import './hud.css';
 import { mountKeybindEditor, refreshKeyHints } from './keybinds.js';
 import { setupChangelog } from './changelog.js';
 import { setupAuth, fetchAccount, logout } from './auth.js';
@@ -405,6 +407,7 @@ Promise.all([
   Promise.race([loadWeaponModels(game.renderer, (p) => showLoad(1, p)), new Promise((r) => setTimeout(r, 15000))]),
 ]).then(() => {
   $('loading').classList.add('hidden');
+  buildWeaponIcons(game.renderer);
 });
 
 // Für automatisierte Tests im Browser (z. B. Playwright) einsehbar
