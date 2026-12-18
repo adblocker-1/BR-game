@@ -65,17 +65,18 @@ test('Bereinigung entfernt nur Standardnamen aus der Rangliste', async (t) => {
   db.recordMatch(match([{ name: 'spieler4821' }, { name: 'Spieler 7' }, { name: 'SpielerX1' }, { name: 'Spieler' }]));
   // Ein Mensch, der sich wie ein Bot nennt, ist ein echter Name und bleibt
   db.recordMatch(match([{ name: 'Mei' }, { name: 'Spieler1000' }]));
+  db.recordMatch(match([{ name: 'Player2468' }, { name: 'Player 2' }]));
   const before = db.leaderboard(50).map((r) => r.name).sort();
-  assert.deepEqual(before, ['Felix', 'Mei', 'Spieler', 'Spieler 7', 'Spieler1000', 'Spieler12312', 'SpielerX1', 'spieler4821']);
+  assert.deepEqual(before, ['Felix', 'Mei', 'Player 2', 'Player2468', 'Spieler', 'Spieler 7', 'Spieler1000', 'Spieler12312', 'SpielerX1', 'spieler4821']);
 
-  assert.equal(db.purgeGenericNames(), 3);
+  assert.equal(db.purgeGenericNames(), 4);
 
   const after = db.leaderboard(50).map((r) => r.name).sort();
-  assert.deepEqual(after, ['Felix', 'Mei', 'Spieler', 'Spieler 7', 'SpielerX1']);
+  assert.deepEqual(after, ['Felix', 'Mei', 'Player 2', 'Spieler', 'Spieler 7', 'SpielerX1']);
   assert.equal(db.playerStats('Spieler12312'), null);
   assert.equal(db.playerStats('Felix').matches, 1, 'echte Werte unverändert');
   // Partienhistorie bleibt erhalten
-  assert.equal(db.recentMatches(10).length, 3);
+  assert.equal(db.recentMatches(10).length, 4);
   assert.equal(db.recentMatches(10).at(-1).winner, 'Spieler12312');
 
   // Zweiter Lauf findet nichts mehr

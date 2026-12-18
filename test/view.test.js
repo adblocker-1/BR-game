@@ -14,7 +14,7 @@ const manager = () => new RoomManager({ io: null, db: null, log: silent, config:
 test('Perspektive: jeder Wert ergibt die Ich-Perspektive', () => {
   assert.deepEqual(VIEWS, ['first']);
   for (const v of ['first', 'third', undefined, null, '', 'FIRST', 1, {}, ['first']]) assert.equal(sanitizeView(v), 'first');
-  assert.equal(viewName('third'), '1. Person');
+  assert.equal(viewName('third'), 'First person');
 });
 
 test('Matchmaking: alle Spieler kommen in dieselbe Lobby, egal was der Client als Sicht schickt', () => {

@@ -6,7 +6,7 @@ export const CHARACTERS = [
     id: 'kaito',
     name: 'Kaito',
     gender: 'm',
-    title: 'Sturmläufer',
+    title: 'Storm Runner',
     hairStyle: 'spiky',
     outfit: 'jacket',
     // Schnell, aber zerbrechlich
@@ -17,7 +17,7 @@ export const CHARACTERS = [
     id: 'ren',
     name: 'Ren',
     gender: 'm',
-    title: 'Silberklinge',
+    title: 'Silver Blade',
     hairStyle: 'swept',
     outfit: 'coat',
     // Nahkämpfer: Klinge stark, Schusswaffen streuen mehr
@@ -28,7 +28,7 @@ export const CHARACTERS = [
     id: 'takeshi',
     name: 'Takeshi',
     gender: 'm',
-    title: 'Funkenwächter',
+    title: 'Spark Warden',
     hairStyle: 'short',
     outfit: 'hoodie',
     // Tank: viele Lebenspunkte, langsamer
@@ -39,7 +39,7 @@ export const CHARACTERS = [
     id: 'aiko',
     name: 'Aiko',
     gender: 'f',
-    title: 'Himmelspilotin',
+    title: 'Sky Pilot',
     hairStyle: 'ponytail',
     outfit: 'jacket',
     // Beweglich in der Höhe: klettert, springt und gleitet besser
@@ -50,7 +50,7 @@ export const CHARACTERS = [
     id: 'yuna',
     name: 'Yuna',
     gender: 'f',
-    title: 'Abendrot-Taktikerin',
+    title: 'Sunset Tactician',
     hairStyle: 'bob',
     outfit: 'hoodie',
     // Trägt eine Waffe mehr, ist dafür etwas langsamer
@@ -61,7 +61,7 @@ export const CHARACTERS = [
     id: 'hikari',
     name: 'Hikari',
     gender: 'f',
-    title: 'Mondschein-Scharfschützin',
+    title: 'Moonlight Sharpshooter',
     hairStyle: 'long',
     outfit: 'coat',
     // Präzise auf Distanz, verträgt wenig
@@ -92,15 +92,15 @@ export function characterTraits(id) {
   const pct = (v) => `${v > 1 ? '+' : '−'}${Math.round(Math.abs(v - 1) * 100)} %`;
   const out = [];
   const add = (good, text) => out.push({ good, text });
-  if (s.hp !== D.hp) add(s.hp > D.hp, `${s.hp} Lebenspunkte`);
-  if (s.speed !== 1) add(s.speed > 1, `Lauftempo ${pct(s.speed)}`);
-  if (s.slots !== D.slots) add(s.slots > D.slots, `${s.slots} Waffenplätze statt ${D.slots}`);
-  if (s.climb !== 1) add(s.climb > 1, `Klettern ${pct(s.climb)}`);
-  if (s.jump !== 1) add(s.jump > 1, `Sprungkraft ${pct(s.jump)}`);
-  if (s.glide !== 1) add(s.glide > 1, `Gleiten ${pct(s.glide)}`);
-  if (s.blade !== 1) add(s.blade > 1, `Klingenschaden ${pct(s.blade)}`);
-  if (s.spread !== 1) add(s.spread < 1, `Streuung ${pct(s.spread)}`);
-  if (s.headshot !== 1) add(s.headshot > 1, `Kopftreffer ${pct(s.headshot)}`);
+  if (s.hp !== D.hp) add(s.hp > D.hp, `${s.hp} health`);
+  if (s.speed !== 1) add(s.speed > 1, `Move speed ${pct(s.speed)}`);
+  if (s.slots !== D.slots) add(s.slots > D.slots, `${s.slots} weapon slots instead of ${D.slots}`);
+  if (s.climb !== 1) add(s.climb > 1, `Climbing ${pct(s.climb)}`);
+  if (s.jump !== 1) add(s.jump > 1, `Jump height ${pct(s.jump)}`);
+  if (s.glide !== 1) add(s.glide > 1, `Gliding ${pct(s.glide)}`);
+  if (s.blade !== 1) add(s.blade > 1, `Blade damage ${pct(s.blade)}`);
+  if (s.spread !== 1) add(s.spread < 1, `Spread ${pct(s.spread)}`);
+  if (s.headshot !== 1) add(s.headshot > 1, `Headshots ${pct(s.headshot)}`);
   return out.sort((a, b) => b.good - a.good);
 }
 

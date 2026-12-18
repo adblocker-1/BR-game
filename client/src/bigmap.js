@@ -34,10 +34,10 @@ export function gridCell(x, z, half) {
 // Zustandstext der Zone für die Kopfzeile der Seitenspalte
 export function zoneLines(z) {
   if (!z) return ['Zone', '–'];
-  if (z.st === 'wait') return [`Zone ${z.ph}/${z.n}`, `schrumpft in ${fmtTime(z.t)}`];
-  if (z.st === 'shrink') return [`Zone ${z.ph}/${z.n}`, `schrumpft! ${fmtTime(z.t)}`];
-  if (z.st === 'move') return ['Endzone', `wandert! ${fmtTime(z.t)}`];
-  return ['Zone', 'geschlossen'];
+  if (z.st === 'wait') return [`Zone ${z.ph}/${z.n}`, `shrinks in ${fmtTime(z.t)}`];
+  if (z.st === 'shrink') return [`Zone ${z.ph}/${z.n}`, `shrinking! ${fmtTime(z.t)}`];
+  if (z.st === 'move') return ['Final zone', `moving! ${fmtTime(z.t)}`];
+  return ['Zone', 'closed'];
 }
 
 function text(ctx, str, x, y, font, color = INK, align = 'left') {
@@ -111,7 +111,7 @@ function legendRow(ctx, y, draw, label) {
 export function drawStatic(ctx, world, mapName) {
   const H = world.half ?? ARENA_HALF;
   drawPaper(ctx, (world.seed || 7) + 11);
-  text(ctx, mapName || 'Karte', MAP.x, 62, `italic bold 44px ${SERIF}`);
+  text(ctx, mapName || 'Map', MAP.x, 62, `italic bold 44px ${SERIF}`);
   text(ctx, `${Math.round(H * 2)} × ${Math.round(H * 2)} m`, MAP.x + MAP.size, 62, `bold 22px ${TYPE}`, INK_2, 'right');
   // Gelände (Grundkarte der Minikarte, doppelt so fein)
   const base = drawMapBase(world, 1024);
@@ -173,12 +173,12 @@ export function drawStatic(ctx, world, mapName) {
   text(ctx, 'N', cx, cy - 66, `bold 24px ${SERIF}`, '#b5432f', 'center');
   // Legende
   let y = 640;
-  text(ctx, 'Legende', SIDE_X, y, `italic bold 28px ${SERIF}`);
+  text(ctx, 'Legend', SIDE_X, y, `italic bold 28px ${SERIF}`);
   y += 36;
   legendRow(ctx, y, (c) => {
     c.fillStyle = '#fff3a8'; c.strokeStyle = '#1d1530'; c.lineWidth = 2;
     c.beginPath(); c.moveTo(0, -10); c.lineTo(7, 8); c.lineTo(0, 4); c.lineTo(-7, 8); c.closePath(); c.fill(); c.stroke();
-  }, 'Du');
+  }, 'You');
   y += 32;
   legendRow(ctx, y, (c) => {
     c.fillStyle = '#4fd1a5'; c.strokeStyle = '#1d1530'; c.lineWidth = 2;
@@ -187,23 +187,23 @@ export function drawStatic(ctx, world, mapName) {
   y += 32;
   legendRow(ctx, y, (c) => {
     c.fillStyle = '#5fc8ff'; c.beginPath(); c.arc(0, 0, 7, 0, Math.PI * 2); c.fill();
-  }, 'Fahrzeug (gesehen)');
+  }, 'Vehicle (spotted)');
   y += 32;
   legendRow(ctx, y, (c) => {
     c.strokeStyle = '#a868f0'; c.lineWidth = 4; c.beginPath(); c.arc(0, 14, 16, -2.3, -0.84); c.stroke();
-  }, 'Zone jetzt');
+  }, 'Current zone');
   y += 32;
   legendRow(ctx, y, (c) => {
     c.strokeStyle = '#ffffff'; c.lineWidth = 3; c.setLineDash([6, 4]); c.beginPath(); c.arc(0, 14, 16, -2.3, -0.84); c.stroke();
     c.strokeStyle = INK; c.lineWidth = 1; c.setLineDash([]); c.beginPath(); c.arc(0, 14, 18, -2.3, -0.84); c.stroke();
-  }, 'Nächste Zone');
+  }, 'Next zone');
   y += 32;
   legendRow(ctx, y, (c) => {
     c.fillStyle = '#ff8f6b';
     c.beginPath();
     for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + (i * Math.PI) / 5, rr = i % 2 ? 4 : 9; c.lineTo(Math.cos(a) * rr, Math.sin(a) * rr); }
     c.closePath(); c.fill();
-  }, 'Ort');
+  }, 'Location');
 }
 
 // Beweglicher Teil über dem festen: Zone, Laufweg, Drache, Team, Fahrzeuge, eigener Pfeil und Seitenspalte
@@ -303,16 +303,16 @@ export function drawDynamic(ctx, st) {
     text(ctx, st.guide, SIDE_X, y, `22px ${TYPE}`, INK_2);
   }
   y += 56;
-  text(ctx, 'Standort', SIDE_X, y, `italic bold 28px ${SERIF}`);
+  text(ctx, 'Position', SIDE_X, y, `italic bold 28px ${SERIF}`);
   y += 34;
-  text(ctx, st.me ? `Planquadrat ${gridCell(st.me.x, st.me.z, H)}` : '–', SIDE_X, y, `bold 24px ${TYPE}`);
+  text(ctx, st.me ? `Grid square ${gridCell(st.me.x, st.me.z, H)}` : '–', SIDE_X, y, `bold 24px ${TYPE}`);
   y += 56;
-  text(ctx, 'Im Spiel', SIDE_X, y, `italic bold 28px ${SERIF}`);
+  text(ctx, 'Still alive', SIDE_X, y, `italic bold 28px ${SERIF}`);
   y += 34;
-  text(ctx, st.teamMode ? `${st.alive} Spieler · ${st.teams} Teams` : `${st.alive} von ${st.total}`, SIDE_X, y, `bold 24px ${TYPE}`);
+  text(ctx, st.teamMode ? `${st.alive} players · ${st.teams} teams` : `${st.alive} of ${st.total}`, SIDE_X, y, `bold 24px ${TYPE}`);
   if (st.mates?.length) {
     y += 56;
-    text(ctx, 'Dein Team', SIDE_X, y, `italic bold 28px ${SERIF}`);
+    text(ctx, 'Your team', SIDE_X, y, `italic bold 28px ${SERIF}`);
     for (const m of st.mates) {
       y += 32;
       ctx.fillStyle = m.color;
@@ -322,7 +322,7 @@ export function drawDynamic(ctx, st) {
       ctx.arc(SIDE_X + 10, y - 8, 8, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
-      const state = !m.alive ? 'raus' : m.down ? 'am Boden' : '';
+      const state = !m.alive ? 'out' : m.down ? 'down' : '';
       const name = m.name.length > 13 ? `${m.name.slice(0, 12)}…` : m.name;
       text(ctx, name, SIDE_X + 28, y, `bold 21px ${TYPE}`, m.alive ? INK : INK_2);
       if (state) text(ctx, state, PAPER_W - 40, y, `21px ${TYPE}`, m.alive ? '#a3321f' : INK_2, 'right');

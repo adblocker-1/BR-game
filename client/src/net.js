@@ -33,13 +33,13 @@ export class Net {
     this.batcher.reset(); // keine Eingaben der letzten Partie in die neue tragen
     return new Promise((resolve) => {
       if (!this.socket.connected) {
-        resolve({ ok: false, error: 'Keine Verbindung zum Server. Läuft der Server und ist die Adresse richtig?' });
+        resolve({ ok: false, error: 'No connection to the server. Is the server running and is the address correct?' });
         return;
       }
-      const timer = setTimeout(() => resolve({ ok: false, error: 'Zeitüberschreitung beim Beitreten.' }), 6000);
+      const timer = setTimeout(() => resolve({ ok: false, error: 'Timed out while joining.' }), 6000);
       this.socket.emit('join', { ...payload, protocol: PROTOCOL_VERSION }, (res) => {
         clearTimeout(timer);
-        resolve(res || { ok: false, error: 'Leere Antwort vom Server.' });
+        resolve(res || { ok: false, error: 'Empty response from the server.' });
       });
     });
   }

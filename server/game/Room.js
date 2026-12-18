@@ -221,7 +221,7 @@ export class Room {
       else this.eliminate(p, null, reason === 'disconnect' ? 'disconnect' : 'leave');
     }
     if (this.connectedHumans.length === 0 && this.state !== 'closed') {
-      this.close(`keine verbundenen Spieler mehr (${reason})`);
+      this.close(`no connected players left (${reason})`);
     }
   }
 
@@ -315,7 +315,7 @@ export class Room {
         break;
       case 'ended':
         this.endTimer -= dt;
-        if (this.endTimer <= 0) this.close('Partie beendet');
+        if (this.endTimer <= 0) this.close('match over');
         break;
       default:
         break;

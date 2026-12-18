@@ -15,7 +15,7 @@ const MAX_HASHING = 6;
 
 function minutes(seconds) {
   const m = Math.ceil(seconds / 60);
-  return m <= 1 ? 'einer Minute' : `${m} Minuten`;
+  return m <= 1 ? 'a minute' : `${m} minutes`;
 }
 
 /**
@@ -49,11 +49,11 @@ export function createAuthRouter({ db, requestIp, allowedOrigins = [], log = con
   // Nur JSON von der eigenen Seite (Schutz gegen Formular-Angriffe fremder Seiten)
   const guard = (req, res, next) => {
     if (!originAllowed(req.headers, allowedOrigins)) {
-      res.status(403).json({ ok: false, error: 'Anfrage von fremder Seite abgelehnt.' });
+      res.status(403).json({ ok: false, error: 'Request from another site rejected.' });
       return;
     }
     if (!req.is('application/json')) {
-      res.status(415).json({ ok: false, error: 'Ungültige Anfrage.' });
+      res.status(415).json({ ok: false, error: 'Invalid request.' });
       return;
     }
     next();
@@ -63,7 +63,7 @@ export function createAuthRouter({ db, requestIp, allowedOrigins = [], log = con
 
   const busy = (res) => {
     if (hashing < MAX_HASHING) return false;
-    res.status(503).json({ ok: false, error: 'Der Server ist gerade ausgelastet. Bitte gleich noch einmal versuchen.' });
+    res.status(503).json({ ok: false, error: 'The server is busy right now. Please try again in a moment.' });
     return true;
   };
 
@@ -75,7 +75,7 @@ export function createAuthRouter({ db, requestIp, allowedOrigins = [], log = con
     return true;
   };
 
-  const unavailable = (res) => res.status(503).json({ ok: false, error: 'Konten sind gerade nicht verfügbar (Datenbank). Du kannst als Gast spielen.' });
+  const unavailable = (res) => res.status(503).json({ ok: false, error: 'Accounts are unavailable right now (database). You can play as a guest.' });
 
   router.get('/me', (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
@@ -88,7 +88,7 @@ export function createAuthRouter({ db, requestIp, allowedOrigins = [], log = con
     const ip = ipKey(req);
     const wait = ip ? registerIp.blockedFor(ip) : 0;
     if (wait) {
-      res.status(429).json({ ok: false, error: `Zu viele neue Konten von deiner Adresse. Bitte in ${minutes(wait)} erneut versuchen.` });
+      res.status(429).json({ ok: false, error: `Too many new accounts from your address. Please try again in ${minutes(wait)}.` });
       return;
     }
     const u = checkUsername(req.body?.name);
@@ -98,7 +98,7 @@ export function createAuthRouter({ db, requestIp, allowedOrigins = [], log = con
     const key = nameKey(u.name);
     if (db.accountByName(key)) {
       if (ip) registerIp.fail(ip);
-      return res.status(409).json({ ok: false, field: 'name', error: 'Dieser Name ist schon vergeben.' });
+      return res.status(409).json({ ok: false, field: 'name', error: 'This name is already taken.' });
     }
     if (busy(res)) return;
     hashing++;
@@ -110,7 +110,7 @@ export function createAuthRouter({ db, requestIp, allowedOrigins = [], log = con
     }
     if (ip) registerIp.fail(ip); // jede Anlage zählt mit
     const account = db.createAccount(u.name, key, passHash);
-    if (account.error === 'taken') return res.status(409).json({ ok: false, field: 'name', error: 'Dieser Name ist schon vergeben.' });
+    if (account.error === 'taken') return res.status(409).json({ ok: false, field: 'name', error: 'This name is already taken.' });
     if (account.error) return unavailable(res);
     log.info?.(`[Konto] neu: ${account.name}`);
     if (!startSession(req, res, account, req.body?.remember !== false)) return unavailable(res);
@@ -122,12 +122,12 @@ export function createAuthRouter({ db, requestIp, allowedOrigins = [], log = con
     const ip = ipKey(req);
     const rawName = typeof req.body?.name === 'string' ? req.body.name.normalize('NFC').trim().slice(0, 32) : '';
     const password = typeof req.body?.password === 'string' ? req.body.password.slice(0, 256) : '';
-    if (!rawName || !password) return res.status(400).json({ ok: false, error: 'Bitte Benutzername und Kennwort eingeben.' });
+    if (!rawName || !password) return res.status(400).json({ ok: false, error: 'Please enter username and password.' });
     const key = nameKey(rawName);
     const wait = Math.max(ip ? loginIp.blockedFor(ip) : 0, loginName.blockedFor(key));
     if (wait) {
       res.setHeader('Retry-After', String(wait));
-      res.status(429).json({ ok: false, error: `Zu viele Fehlversuche. Bitte in ${minutes(wait)} erneut versuchen.` });
+      res.status(429).json({ ok: false, error: `Too many failed attempts. Please try again in ${minutes(wait)}.` });
       return;
     }
     if (busy(res)) return;
@@ -142,7 +142,7 @@ export function createAuthRouter({ db, requestIp, allowedOrigins = [], log = con
     if (!good) {
       if (ip) loginIp.fail(ip);
       loginName.fail(key);
-      res.status(401).json({ ok: false, error: 'Benutzername oder Kennwort ist falsch.' });
+      res.status(401).json({ ok: false, error: 'Wrong username or password.' });
       return;
     }
     loginName.reset(key);
@@ -160,7 +160,7 @@ export function createAuthRouter({ db, requestIp, allowedOrigins = [], log = con
   // Kaputtes oder zu großes JSON: 400 statt Serverfehler
   router.use((err, req, res, next) => {
     if (err?.type === 'entity.parse.failed' || err?.type === 'entity.too.large') {
-      res.status(400).json({ ok: false, error: 'Ungültige Anfrage.' });
+      res.status(400).json({ ok: false, error: 'Invalid request.' });
       return;
     }
     next(err);

@@ -392,7 +392,7 @@ export class Game {
       const parts = [];
       if (showFps) {
         const k = this.pipeline.dynamicScale;
-        parts.push(`${Math.round((this.fpsFrames * 1000) / span)} FPS${k < 1 ? ` · Auflösung ${Math.round(k * 100)} %` : ''}`);
+        parts.push(`${Math.round((this.fpsFrames * 1000) / span)} FPS${k < 1 ? ` · resolution ${Math.round(k * 100)} %` : ''}`);
       }
       if (showNet) parts.push(perfNetText(this.active ? this.rtt : null, this.active && this.timeOffset !== null ? this.clock : null));
       this.hud.setPerf?.(parts.join(' · '));
@@ -712,10 +712,10 @@ export class Game {
       const b = this.input.binds;
       if (seat === 0 && !this.driveHinted) {
         this.driveHinted = true;
-        this.hud.toast(`${b.label('fwd')} Gas · ${b.label('back')} Bremse/Rückwärts · ${b.label('left')}/${b.label('right')} lenken · ${b.label('jump')} Handbremse · ${b.label('seat')} Platz wechseln · ${b.label('vehicle')} aussteigen`);
+        this.hud.toast(`${b.label('fwd')} throttle · ${b.label('back')} brake/reverse · ${b.label('left')}/${b.label('right')} steer · ${b.label('jump')} handbrake · ${b.label('seat')} switch seat · ${b.label('vehicle')} exit`);
       } else if (seat > 0 && !this.rideHinted) {
         this.rideHinted = true;
-        this.hud.toast(`Mitfahrer: zielen und schießen wie zu Fuß · ${b.label('seat')} Platz wechseln · ${b.label('vehicle')} aussteigen`);
+        this.hud.toast(`Passenger: aim and shoot like on foot · ${b.label('seat')} switch seat · ${b.label('vehicle')} exit`);
       }
     }
   }
@@ -1043,27 +1043,27 @@ export class Game {
         this.sfx.knocked();
         this.trauma = Math.min(1, this.trauma + 0.6);
         this.input.mouseDown = false;
-        this.hud.center('Niedergeschlagen!', 'Kriech zu deinem Team – es kann dich wiederbeleben', 3200);
+        this.hud.center('Knocked down!', 'Crawl to your team, they can revive you', 3200);
       } else if (this.mates.has(f.s)) {
         this.sfx.teamDown();
-        this.hud.toast(`${name} ist am Boden – hinlaufen und ${useKey} drücken!`, 3500);
+        this.hud.toast(`${name} is down! Go there and press ${useKey}!`, 3500);
       } else if (f.a === this.myId) {
         this.sfx.knockConfirm();
       }
     } else if (f.k === 'rs') {
       const helper = this.players.get(f.s);
-      if (f.v === this.myId && helper) this.hud.toast(`${helper.name} belebt dich wieder …`, 2200);
+      if (f.v === this.myId && helper) this.hud.toast(`${helper.name} is reviving you …`, 2200);
     } else if (f.k === 'rv') {
       const helper = this.players.get(f.a);
       if (f.s === this.myId) {
         this.sfx.revived();
-        this.hud.center('Wieder auf den Beinen!', helper ? `${helper.name} hat dich wiederbelebt` : '', 2200);
+        this.hud.center('Back on your feet!', helper ? `${helper.name} revived you` : '', 2200);
       } else if (f.a === this.myId) {
         this.sfx.revived();
-        this.hud.toast(`Du hast ${name} wiederbelebt`);
+        this.hud.toast(`You revived ${name}`);
       } else if (this.mates.has(f.s)) {
         this.sfx.revived();
-        this.hud.toast(`${name} ist wieder dabei`);
+        this.hud.toast(`${name} is back in the fight`);
       }
       if (p && p.inView) this.effects.star(this.tmpV.copy(p.pos).setY(p.pos.y + 1.2), '#b6ff6a', 1.4);
     }
@@ -1129,8 +1129,8 @@ export class Game {
     if (rv) {
       const other = this.players.get(rv[1]);
       info = rv[2] === 1
-        ? { text: `Belebe ${other?.name || ''} wieder … nicht bewegen`, progress: rv[0] }
-        : { text: `${other?.name || 'Jemand'} belebt dich wieder …`, progress: rv[0] };
+        ? { text: `Reviving ${other?.name || ''} … don’t move`, progress: rv[0] }
+        : { text: `${other?.name || 'Someone'} is reviving you …`, progress: rv[0] };
       // Leiser Puls einmal pro Sekunde
       const second = Math.floor(rv[0] * 5);
       if (second !== this.reviveSecond) {
@@ -1141,7 +1141,7 @@ export class Game {
       this.reviveSecond = -1;
       if (downed) {
         const left = Math.max(0, Math.ceil((me?.hp ?? 0) / DOWN_BLEED));
-        info = { text: `Am Boden · noch ${left} s · kriech zu deinem Team`, danger: true };
+        info = { text: `Down · ${left} s left · crawl to your team`, danger: true };
       }
     }
     hud.setRevive(info, downed);
@@ -1290,7 +1290,7 @@ export class Game {
     }
     if (this.predictedAmmo <= 0) {
       this.localCd = 0.25;
-      this.hud.toast('Keine Munition – Munition aufsammeln oder Waffe wechseln (1/2/3)');
+      this.hud.toast('No ammo! Pick up ammo or switch weapons (1/2/3)');
       return;
     }
     if (this.predictedMag <= 0) {
@@ -1466,7 +1466,7 @@ export class Game {
       fx.bellT = 0;
       fx.horned = 0;
       const me = this.myAlive ? this.local : null;
-      if (st.phase === 1 && me && Math.abs(me.x - sched.x) < 150) this.hud.toast('Ein Shinkansen nähert sich – Gleis der Hochbahn räumen!', 3500);
+      if (st.phase === 1 && me && Math.abs(me.x - sched.x) < 150) this.hud.toast('A Shinkansen is approaching! Clear the elevated rail track!', 3500);
     }
     // Nächster Punkt des Zuges (bzw. des Gleises) zum Zuhörer
     const lz = L ? L.z : 0;
@@ -1500,8 +1500,8 @@ export class Game {
     const me = this.myAlive ? this.local : null;
     if (me && !passed && fx.warned !== st.pass && inShinkansenLane(sched, me.x, me.y, 0.5)) {
       fx.warned = st.pass;
-      const when = st.phase === 1 ? `in ${Math.ceil(st.left)} s` : 'gleich';
-      this.hud.center('Shinkansen kommt!', `Runter vom Gleis – der Zug ist ${when} da`, 3500);
+      const when = st.phase === 1 ? `in ${Math.ceil(st.left)} s` : 'any second';
+      this.hud.center('Shinkansen incoming!', `Get off the track, the train arrives ${when}`, 3500);
     }
   }
 
@@ -2087,7 +2087,7 @@ export class Game {
     // Einmal pro Partie erklären, wie das Zielen geht
     if (canScope && !this.scopeHinted) {
       this.scopeHinted = true;
-      this.hud.toast(`Zielen: ${this.input.binds.label('aim')} gedrückt halten (weniger Streuung)`);
+      this.hud.toast(`Aim: hold ${this.input.binds.label('aim')} (less spread)`);
     }
   }
 
@@ -2277,16 +2277,16 @@ export class Game {
     const L = this.local;
     if (!this.riding && L?.gliding && L.chute === false) {
       // Freier Fall: Höhe über dem Boden, Schirm öffnen
-      const auto = `öffnet bei ${CHUTE_AUTO_HEIGHT} m`;
-      return `${key('move')} Lenken · ${key('jump')} Fallschirm öffnen · ${key('sprint')} Sturzflug · ${auto}`;
+      const auto = `opens at ${CHUTE_AUTO_HEIGHT} m`;
+      return `${key('move')} steer · ${key('jump')} open parachute · ${key('sprint')} dive · ${auto}`;
     }
-    if (!this.riding && L && !L.gliding) return `${key('jump')} Fallschirm öffnen`;
-    if (!this.riding) return `${key('move')} Gleiten · ${key('sprint')} Schneller sinken`;
+    if (!this.riding && L && !L.gliding) return `${key('jump')} open parachute`;
+    if (!this.riding) return `${key('move')} glide · ${key('sprint')} descend faster`;
     const t = this.serverNow();
     const r = this.dragonRoute;
-    if (t < r.open) return `Der Wolkendrache fliegt über ${this.world?.map?.kind === 'city' ? 'die Stadt' : 'das Tal'} · Absprung in ${Math.ceil(r.open - t)} s`;
-    const auto = `automatisch in ${Math.max(0, Math.ceil(r.forced - t))} s`;
-    return `${key('jump')} Abspringen · <kbd>Maus</kbd> Umsehen · ${auto}`;
+    if (t < r.open) return `The cloud dragon is flying over the ${this.world?.map?.kind === 'city' ? 'city' : 'valley'} · jump in ${Math.ceil(r.open - t)} s`;
+    const auto = `automatic in ${Math.max(0, Math.ceil(r.forced - t))} s`;
+    return `${key('jump')} jump · <kbd>Mouse</kbd> look around · ${auto}`;
   }
 
   updateHud(dt = 0) {
@@ -2325,7 +2325,7 @@ export class Game {
     const reviveMate = this.myAlive && !this.ended && this.local && !downed && !drive && !this.local.gliding && !me?.rv ? this.nearestDownedMate() : null;
     if (reviveMate) {
       // Wiederbeleben hat Vorrang vor dem Aufnehmen (gleiche Taste)
-      prompt = `[${this.input.binds.label('use')}] Wiederbeleben: ${reviveMate.name}`;
+      prompt = `[${this.input.binds.label('use')}] Revive: ${reviveMate.name}`;
       hud.setPromptColor('#5ff2a0');
     } else if (this.myAlive && this.local && !this.local.gliding && !drive && !downed && me) {
       let best = null;
@@ -2346,9 +2346,9 @@ export class Game {
         const full = me.sl.every(Boolean);
         const key = `[${this.input.binds.label('use')}] `;
         const swap = me.sl[this.activeSlot >= 1 ? this.activeSlot : 1];
-        prompt = own ? (best.r > (own[2] || 0) ? `${label}: wird automatisch aufgewertet` : `${label}: Munition wird automatisch aufgenommen`)
-          : full ? `${key}${label} aufnehmen (tauscht ${weaponLabel(WEAPON_IDS[swap[0]], swap[2])})`
-            : `${key}${label} aufnehmen`;
+        prompt = own ? (best.r > (own[2] || 0) ? `${label}: upgraded automatically` : `${label}: ammo is picked up automatically`)
+          : full ? `${key}Pick up ${label} (swaps ${weaponLabel(WEAPON_IDS[swap[0]], swap[2])})`
+            : `${key}Pick up ${label}`;
         hud.setPromptColor(RARITY_COLORS[weaponStats(best.w, best.r).rarity]);
       }
     }
@@ -2357,7 +2357,7 @@ export class Game {
     const near = !drive && !downed && this.myAlive && !this.ended && this.local && !this.local.gliding && !this.riding ? this.nearestVehicle() : null;
     const key = (id) => `[${this.input.binds.label(id)}] `;
     if (near && !prompt) {
-      prompt = `${key('vehicle')}Einsteigen: ${vehicleStats(near.type).name}${near.driver ? ' (Mitfahrer)' : ''}`;
+      prompt = `${key('vehicle')}Enter: ${vehicleStats(near.type).name}${near.driver ? ' (passenger)' : ''}`;
       hud.setPromptColor('#9fe4ff');
     }
     if (drive) {
@@ -2366,10 +2366,10 @@ export class Game {
       const kbd = (id) => `<kbd>${escapeKey(this.input.binds.label(id))}</kbd>`;
       const free = v ? v.seats.filter((id) => !id).length : 0;
       hud.setVehicle({
-        name: pass ? `${T.name} · Mitfahrer` : T.name,
+        name: pass ? `${T.name} · passenger` : T.name,
         hp: v ? v.hp / T.hp : 1,
         kmh: Math.round(Math.abs(drive.speed || 0) * 3.6),
-        hint: `${free ? `${kbd('seat')} Platz wechseln · ` : ''}${kbd('vehicle')} Aussteigen`,
+        hint: `${free ? `${kbd('seat')} switch seat · ` : ''}${kbd('vehicle')} exit`,
       });
     } else hud.setVehicle(null);
     hud.setGliding(!!(this.myAlive && this.local?.gliding));
@@ -2381,8 +2381,8 @@ export class Game {
 
     if (!this.myAlive && !this.ended) {
       const s = this.players.get(this.spectateId);
-      const teamText = this.mates.has(this.spectateId) ? ' (dein Team)' : '';
-      hud.setSpectate(s && s.alive ? `Du schaust ${s.name}${teamText} zu · Klick: nächster Spieler` : 'Zuschauermodus');
+      const teamText = this.mates.has(this.spectateId) ? ' (your team)' : '';
+      hud.setSpectate(s && s.alive ? `Spectating ${s.name}${teamText} · click: next player` : 'Spectator mode');
     } else {
       hud.setSpectate(null);
     }

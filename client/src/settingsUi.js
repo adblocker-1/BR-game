@@ -25,34 +25,34 @@ export function mountSettingsTabs(dialog) {
 
 // Aufbau der Grafik-Optionen: Gruppen mit Schiebereglern, Auswahlfeldern und Schaltern
 const GROUPS = [
-  { title: 'Bild', items: [
-    { key: 'resolution', label: 'Auflösungsskala', type: 'range', min: 50, max: 100, step: 5, unit: ' %', hint: 'Weniger = schneller, aber unschärfer' },
-    { key: 'dynamicRes', label: 'Dynamische Auflösung', type: 'toggle', hint: 'Fällt die Bildrate unter 60, wird das 3D-Bild in Stufen bis 70 % weicher gerechnet und später wieder scharf. Menüs und Anzeigen bleiben scharf.' },
-    { key: 'pixelRatio', label: 'Pixeldichte', type: 'select', levels: LEVELS.pixelRatio, hint: 'Nur bei hochauflösenden Bildschirmen (Skalierung über 100 %): wie viele Bildpunkte je Anzeigepunkt höchstens gerechnet werden. 2× = volle Schärfe, braucht aber viel Grafikleistung' },
-    { key: 'antialias', label: 'Kantenglättung', type: 'select', levels: LEVELS.antialias },
-    { key: 'fov', label: 'Sichtfeld', type: 'range', min: 60, max: 100, step: 1, unit: '°', hint: 'Wie viel du von der Welt siehst (Standard 70°)' },
-    { key: 'fpsLimit', label: 'FPS-Limit', type: 'select', levels: LEVELS.fpsLimit },
-    { key: 'showFps', label: 'FPS anzeigen', type: 'toggle' },
-    { key: 'showNet', label: 'Ping anzeigen', type: 'toggle', hint: 'Ping zum Server und Schwankung der Pakete (zum Vergleichen, z. B. mit und ohne Cloudflare)' },
+  { title: 'Display', items: [
+    { key: 'resolution', label: 'Resolution scale', type: 'range', min: 50, max: 100, step: 5, unit: ' %', hint: 'Lower = faster, but blurrier' },
+    { key: 'dynamicRes', label: 'Dynamic resolution', type: 'toggle', hint: 'If the frame rate drops below 60, the 3D image is rendered softer in steps down to 70 % and sharpened again later. Menus and HUD stay sharp.' },
+    { key: 'pixelRatio', label: 'Pixel density', type: 'select', levels: LEVELS.pixelRatio, hint: 'Only on high-resolution screens (scaling above 100 %): the most pixels rendered per display point. 2× = full sharpness, but needs a lot of GPU power' },
+    { key: 'antialias', label: 'Anti-aliasing', type: 'select', levels: LEVELS.antialias },
+    { key: 'fov', label: 'Field of view', type: 'range', min: 60, max: 100, step: 1, unit: '°', hint: 'How much of the world you see (default 70°)' },
+    { key: 'fpsLimit', label: 'FPS limit', type: 'select', levels: LEVELS.fpsLimit },
+    { key: 'showFps', label: 'Show FPS', type: 'toggle' },
+    { key: 'showNet', label: 'Show ping', type: 'toggle', hint: 'Ping to the server and packet jitter (for comparing, e.g. with and without Cloudflare)' },
   ] },
-  { title: 'Licht', items: [
-    { key: 'shadows', label: 'Schatten', type: 'select', levels: LEVELS.shadows },
-    { key: 'contactShadows', label: 'Kontaktschatten', type: 'toggle', hint: 'Weiche Schatten in Ecken und unter Gegenständen' },
-    { key: 'reflections', label: 'Wasserspiegelung', type: 'toggle' },
-    { key: 'bloom', label: 'Leuchten (Bloom)', type: 'toggle' },
+  { title: 'Lighting', items: [
+    { key: 'shadows', label: 'Shadows', type: 'select', levels: LEVELS.shadows },
+    { key: 'contactShadows', label: 'Contact shadows', type: 'toggle', hint: 'Soft shadows in corners and under objects' },
+    { key: 'reflections', label: 'Water reflections', type: 'toggle' },
+    { key: 'bloom', label: 'Glow (bloom)', type: 'toggle' },
   ] },
-  { title: 'Welt', items: [
-    { key: 'viewRange', label: 'Sichtweite', type: 'range', min: 40, max: 100, step: 5, unit: ' %', hint: 'Ab wann Häuser, Bäume und Beute in der Ferne erscheinen' },
-    { key: 'grass', label: 'Gras & Pflanzen', type: 'select', levels: LEVELS.grass },
-    { key: 'terrain', label: 'Geländedetail', type: 'select', levels: LEVELS.terrain },
-    { key: 'textures', label: 'Texturen', type: 'select', levels: LEVELS.textures, hint: 'Gemalt = Papier-Look. Realistisch = Fotos mit Tiefenstruktur (4K braucht viel Grafikspeicher)' },
-    { key: 'figures', label: 'Figurendetail', type: 'select', levels: LEVELS.figures, hint: 'Ab welcher Entfernung Figuren vereinfacht werden' },
+  { title: 'World', items: [
+    { key: 'viewRange', label: 'View distance', type: 'range', min: 40, max: 100, step: 5, unit: ' %', hint: 'How far away houses, trees and loot appear' },
+    { key: 'grass', label: 'Grass & plants', type: 'select', levels: LEVELS.grass },
+    { key: 'terrain', label: 'Terrain detail', type: 'select', levels: LEVELS.terrain },
+    { key: 'textures', label: 'Textures', type: 'select', levels: LEVELS.textures, hint: 'Painted = paper look. Realistic = photos with surface depth (4K needs a lot of video memory)' },
+    { key: 'figures', label: 'Character detail', type: 'select', levels: LEVELS.figures, hint: 'Distance at which characters are simplified' },
   ] },
-  { title: 'Effekte', items: [
-    { key: 'particles', label: 'Partikel & Rauch', type: 'select', levels: LEVELS.amount },
-    { key: 'ambience', label: 'Belebte Karte', type: 'select', levels: LEVELS.amount, hint: 'Vögel, Blüten, Enten, Lichter' },
-    { key: 'shake', label: 'Bildschirmwackeln', type: 'range', min: 0, max: 100, step: 10, unit: ' %' },
-    { key: 'speedlines', label: 'Bewegungslinien', type: 'toggle', hint: 'Linien am Rand beim Sprinten und Gleiten' },
+  { title: 'Effects', items: [
+    { key: 'particles', label: 'Particles & smoke', type: 'select', levels: LEVELS.amount },
+    { key: 'ambience', label: 'Living map', type: 'select', levels: LEVELS.amount, hint: 'Birds, blossoms, ducks, lights' },
+    { key: 'shake', label: 'Screen shake', type: 'range', min: 0, max: 100, step: 10, unit: ' %' },
+    { key: 'speedlines', label: 'Speed lines', type: 'toggle', hint: 'Lines at the screen edge when sprinting and gliding' },
   ] },
 ];
 

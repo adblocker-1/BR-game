@@ -8,60 +8,60 @@ const OLD_QUALITY_KEY = 'kumo.quality';
 // Stufen der Auswahlfelder: Wert für die Technik und Beschriftung im Menü
 export const LEVELS = {
   shadows: [
-    { value: 0, label: 'Aus' },
-    { value: 512, label: 'Niedrig' },
-    { value: 1024, label: 'Mittel' },
-    { value: 2048, label: 'Hoch' },
+    { value: 0, label: 'Off' },
+    { value: 512, label: 'Low' },
+    { value: 1024, label: 'Medium' },
+    { value: 2048, label: 'High' },
     { value: 4096, label: 'Ultra' },
   ],
   grass: [
-    { value: 0, label: 'Aus' },
-    { value: 20000, label: 'Wenig' },
-    { value: 45000, label: 'Mittel' },
-    { value: 110000, label: 'Viel' },
+    { value: 0, label: 'Off' },
+    { value: 20000, label: 'Few' },
+    { value: 45000, label: 'Medium' },
+    { value: 110000, label: 'Many' },
   ],
   // Abstand der Geländepunkte in Metern (kleiner = feiner)
   terrain: [
-    { value: 3.5, label: 'Niedrig' },
-    { value: 2.5, label: 'Mittel' },
-    { value: 1.75, label: 'Hoch' },
+    { value: 3.5, label: 'Low' },
+    { value: 2.5, label: 'Medium' },
+    { value: 1.75, label: 'High' },
   ],
   // Ab welcher Entfernung Figuren vereinfacht werden [Stufe 1, Stufe 2]
   figures: [
-    { value: 'low', label: 'Niedrig', lod: [12, 38] },
-    { value: 'medium', label: 'Mittel', lod: [18, 50] },
-    { value: 'high', label: 'Hoch', lod: [24, 65] },
+    { value: 'low', label: 'Low', lod: [12, 38] },
+    { value: 'medium', label: 'Medium', lod: [18, 50] },
+    { value: 'high', label: 'High', lod: [24, 65] },
   ],
   amount: [
-    { value: 0.4, label: 'Wenig' },
-    { value: 0.7, label: 'Mittel' },
-    { value: 1, label: 'Viel' },
+    { value: 0.4, label: 'Few' },
+    { value: 0.7, label: 'Medium' },
+    { value: 1, label: 'Many' },
   ],
   // Umgebungstexturen: gemalter Papier-Look oder fotorealistisch (Kantenlänge der Texturen in Pixeln)
   textures: [
-    { value: 0, label: 'Gemalt' },
-    { value: 1024, label: 'Realistisch 1K' },
-    { value: 2048, label: 'Realistisch 2K' },
-    { value: 4096, label: 'Realistisch 4K' },
+    { value: 0, label: 'Painted' },
+    { value: 1024, label: 'Realistic 1K' },
+    { value: 2048, label: 'Realistic 2K' },
+    { value: 4096, label: 'Realistic 4K' },
   ],
   antialias: [
-    { value: 'off', label: 'Aus' },
+    { value: 'off', label: 'Off' },
     { value: 'smaa', label: 'SMAA' },
   ],
   // Höchste Pixeldichte auf hochauflösenden Bildschirmen (Windows-Skalierung 125–200 %, Retina):
   // 2× heißt bei 200 % Skalierung volle Bildschirmauflösung, kostet aber viermal so viele Pixel wie 1×
   pixelRatio: [
     { value: 1, label: '1×' },
-    { value: 1.25, label: '1,25×' },
-    { value: 1.5, label: '1,5×' },
-    { value: 2, label: '2× (volle Schärfe)' },
+    { value: 1.25, label: '1.25×' },
+    { value: 1.5, label: '1.5×' },
+    { value: 2, label: '2× (full sharpness)' },
   ],
   fpsLimit: [
     { value: 30, label: '30' },
     { value: 60, label: '60' },
     { value: 120, label: '120' },
     { value: 144, label: '144' },
-    { value: 0, label: 'Unbegrenzt' },
+    { value: 0, label: 'Unlimited' },
   ],
 };
 
@@ -69,9 +69,9 @@ export const LEVELS = {
 export const PRESET_KEYS = ['resolution', 'pixelRatio', 'antialias', 'shadows', 'contactShadows', 'reflections', 'bloom', 'viewRange', 'grass', 'terrain', 'textures', 'figures', 'particles', 'ambience'];
 
 export const PRESETS = {
-  low: { label: 'Niedrig', resolution: 70, pixelRatio: 1, antialias: 'off', shadows: 0, contactShadows: false, reflections: false, bloom: false, viewRange: 50, grass: 0, terrain: 3.5, textures: 0, figures: 'low', particles: 0.4, ambience: 0.4 },
-  medium: { label: 'Mittel', resolution: 85, pixelRatio: 1.25, antialias: 'off', shadows: 1024, contactShadows: false, reflections: false, bloom: true, viewRange: 80, grass: 45000, terrain: 2.5, textures: 0, figures: 'medium', particles: 0.7, ambience: 0.7 },
-  high: { label: 'Hoch', resolution: 100, pixelRatio: 1.5, antialias: 'smaa', shadows: 2048, contactShadows: true, reflections: true, bloom: true, viewRange: 100, grass: 110000, terrain: 1.75, textures: 0, figures: 'high', particles: 1, ambience: 1 },
+  low: { label: 'Low', resolution: 70, pixelRatio: 1, antialias: 'off', shadows: 0, contactShadows: false, reflections: false, bloom: false, viewRange: 50, grass: 0, terrain: 3.5, textures: 0, figures: 'low', particles: 0.4, ambience: 0.4 },
+  medium: { label: 'Medium', resolution: 85, pixelRatio: 1.25, antialias: 'off', shadows: 1024, contactShadows: false, reflections: false, bloom: true, viewRange: 80, grass: 45000, terrain: 2.5, textures: 0, figures: 'medium', particles: 0.7, ambience: 0.7 },
+  high: { label: 'High', resolution: 100, pixelRatio: 1.5, antialias: 'smaa', shadows: 2048, contactShadows: true, reflections: true, bloom: true, viewRange: 100, grass: 110000, terrain: 1.75, textures: 0, figures: 'high', particles: 1, ambience: 1 },
   ultra: { label: 'Ultra', resolution: 100, pixelRatio: 2, antialias: 'smaa', shadows: 4096, contactShadows: true, reflections: true, bloom: true, viewRange: 100, grass: 110000, terrain: 1.75, textures: 4096, figures: 'high', particles: 1, ambience: 1 },
 };
 export const PRESET_ORDER = ['low', 'medium', 'high', 'ultra'];

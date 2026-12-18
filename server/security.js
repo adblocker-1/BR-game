@@ -120,7 +120,7 @@ export function createRateLimiter({ windowMs = 10000, max = 40, getIp }) {
     h.count++;
     if (h.count > max) {
       res.setHeader('Retry-After', String(Math.ceil((h.start + windowMs - now) / 1000)));
-      res.status(429).json({ ok: false, error: 'Zu viele Anfragen – bitte kurz warten.' });
+      res.status(429).json({ ok: false, error: 'Too many requests, please wait a moment.' });
       return;
     }
     next();

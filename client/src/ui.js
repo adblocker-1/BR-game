@@ -19,10 +19,10 @@ function fmtTime(s) {
 }
 
 const CAUSE_TEXT = {
-  zone: 'die Zone', fall: 'einen Sturz', disconnect: 'Verbindungsabbruch', leave: 'Verlassen',
-  car: 'Jeep', moto: 'Motorrad', crash: 'einen Unfall', explosion: 'eine Explosion', bleed: 'Ausbluten', fire: 'Feuer',
-  frag: 'Sprenggranate',
-  train: 'den Shinkansen',
+  zone: 'the zone', fall: 'a fall', disconnect: 'disconnect', leave: 'leaving',
+  car: 'Jeep', moto: 'Motorbike', crash: 'an accident', explosion: 'an explosion', bleed: 'bleeding out', fire: 'fire',
+  frag: 'Frag grenade',
+  train: 'the Shinkansen',
 };
 
 // Teamfarben (Duo/Squad): eigenes Team grün, Nummern 1–4 im Team mit eigenen Tönen
@@ -31,13 +31,13 @@ export const MATE_COLORS = ['#5ff2a0', '#5fd4ff', '#ffb35f', '#e98bff'];
 // Winkel relativ zur Kamera. Bei akutem Schaden zählt der aktuelle Ring.
 export function zoneGuide(z, pos, yaw, outside) {
   if (!pos || !z) return { text: '' };
-  if (z.st === 'final' || z.r <= 0) return { text: `Kein Schutz mehr · −${z.dps} LP/s` };
-  if (!outside && z.tr === 0) return { text: 'Letzter Ring · bleib in der Mitte' };
+  if (z.st === 'final' || z.r <= 0) return { text: `No safe area left · −${z.dps} HP/s` };
+  if (!outside && z.tr === 0) return { text: 'Final ring · stay in the middle' };
   const dx = (outside ? z.cx : z.tx) - pos.x;
   const dz = (outside ? z.cz : z.tz) - pos.z;
   const distance = Math.ceil(Math.hypot(dx, dz) - (outside ? z.r : z.tr));
-  if (distance <= 0) return { text: outside ? 'Am Zonenrand · weiter hinein' : 'In der nächsten Zone' };
-  const label = outside ? `Zur Zone · −${z.dps} LP/s` : 'Nächste Zone';
+  if (distance <= 0) return { text: outside ? 'At the zone edge · keep going in' : 'Inside the next zone' };
+  const label = outside ? `To the zone · −${z.dps} HP/s` : 'Next zone';
   return { text: `${distance} m · ${label}`, angle: Math.atan2(dx, -dz) + yaw };
 }
 
@@ -82,7 +82,7 @@ export class Hud {
     this.cache.team = key;
     const mates = rows ? rows.filter((r) => !r.me) : [];
     $('team-panel').classList.toggle('hidden', !mates.length);
-    const label = { ok: '', down: 'am Boden', revive: 'wird belebt', out: 'raus' };
+    const label = { ok: '', down: 'down', revive: 'reviving', out: 'out' };
     $('team-panel').innerHTML = mates.map((r) => {
       const max = r.state === 'down' || r.state === 'revive' ? DOWN_HP : r.maxHp || MAX_HP;
       const hp = r.state === 'out' ? 0 : Math.max(0, Math.min(1, r.hp / max)) * 100;
@@ -126,9 +126,9 @@ export class Hud {
     this.cache.health = key;
     $('hp-fill').style.width = `${Math.min(1, Math.max(0, hp) / maxHp) * 100}%`;
     $('armor-fill').style.width = `${(Math.max(0, armor) / MAX_ARMOR) * 100}%`;
-    $('hp-text').textContent = downed ? `Am Boden · ${hp} LP` : `${hp} LP`;
+    $('hp-text').textContent = downed ? `Down · ${hp} HP` : `${hp} HP`;
     $('hp-fill').parentElement.classList.toggle('downed', downed);
-    $('armor-text').textContent = armor > 0 ? `Schild ${armor}` : 'kein Schild';
+    $('armor-text').textContent = armor > 0 ? `Shield ${armor}` : 'no shield';
     $('armor-text').classList.toggle('none', armor <= 0);
     $('hp-fill').parentElement.classList.toggle('low', hp <= 30);
   }
@@ -154,7 +154,7 @@ export class Hud {
       let rc = '';
       if (!s) {
         cls += ' empty';
-        html = `<span class="key">${i + 1}</span><span class="icon"></span><span class="info"><b class="name">leer</b></span><span class="ammo"></span>`;
+        html = `<span class="key">${i + 1}</span><span class="icon"></span><span class="info"><b class="name">empty</b></span><span class="ammo"></span>`;
       } else {
         const id = WEAPON_IDS[s[0]];
         const W = weaponStats(id, s[2]);
@@ -176,8 +176,8 @@ export class Hud {
       if (prev.rc !== rc) row.style.setProperty('--rc', rc || 'var(--ink-2)');
       this.cache.wpnRows[i] = { html, cls, rc };
     });
-    const chip = (n, key, cls, name) => `<div class="gren ${cls}${n ? '' : ' empty'}" title="${name}granate"><span class="gicon"></span><span class="n">${n}</span><span class="key">${escapeHtml(key)}</span></div>`;
-    const g = gren ? `${chip(gren[0], keys[0], 'frag', 'Spreng')}${chip(gren[1], keys[1], 'smoke', 'Rauch')}` : '';
+    const chip = (n, key, cls, name) => `<div class="gren ${cls}${n ? '' : ' empty'}" title="${name} grenade"><span class="gicon"></span><span class="n">${n}</span><span class="key">${escapeHtml(key)}</span></div>`;
+    const g = gren ? `${chip(gren[0], keys[0], 'frag', 'Frag')}${chip(gren[1], keys[1], 'smoke', 'Smoke')}` : '';
     if (this.cache.gren !== g) {
       this.cache.gren = g;
       root.lastChild.innerHTML = g;
@@ -219,10 +219,10 @@ export class Hud {
   setZone(z) {
     if (!z) return;
     let text;
-    if (z.st === 'wait') text = `Zone ${z.ph}/${z.n} · schrumpft in ${fmtTime(z.t)}`;
-    else if (z.st === 'shrink') text = `⚠ Zone ${z.ph}/${z.n} schrumpft! ${fmtTime(z.t)}`;
-    else if (z.st === 'move') text = `⚠ Endzone wandert! ${fmtTime(z.t)}`;
-    else text = '⚠ Zone geschlossen';
+    if (z.st === 'wait') text = `Zone ${z.ph}/${z.n} · shrinks in ${fmtTime(z.t)}`;
+    else if (z.st === 'shrink') text = `⚠ Zone ${z.ph}/${z.n} shrinking! ${fmtTime(z.t)}`;
+    else if (z.st === 'move') text = `⚠ Final zone moving! ${fmtTime(z.t)}`;
+    else text = '⚠ Zone closed';
     this.set('zone-info', text);
   }
 
@@ -242,7 +242,7 @@ export class Hud {
   setAlive(alive, total, kills, teams = null) {
     const stat = (cls, label, value) => `<span class="stat ${cls}" title="${label}"><small>${label}</small><b>${value}</b></span>`;
     this.set('alive-info', (teams === null ? '' : stat('teams', 'Teams', teams))
-      + stat('alive', 'Übrig', `${alive}<i>/${total}</i>`) + stat('kills', 'K. o.', kills));
+      + stat('alive', 'Alive', `${alive}<i>/${total}</i>`) + stat('kills', 'Kills', kills));
   }
 
   // Leistungsanzeige oben (FPS, Ping, Schwankung); null = aus
@@ -338,9 +338,9 @@ export class Hud {
     const killer = feed.killer ? `<b class="${cls(feed.killerId)}">${escapeHtml(feed.killer)}</b>` : '';
     const weapon = WEAPONS[feed.cause] ? WEAPONS[feed.cause].name : CAUSE_TEXT[feed.cause] || feed.cause;
     const victim = `<b class="${cls(feed.victimId)}">${escapeHtml(feed.victim)}</b>`;
-    let html = feed.killer ? `${killer} <i>[${escapeHtml(weapon)}]</i> ${victim}` : `${victim} <i>ausgeschieden durch ${escapeHtml(weapon)}</i>`;
+    let html = feed.killer ? `${killer} <i>[${escapeHtml(weapon)}]</i> ${victim}` : `${victim} <i>eliminated by ${escapeHtml(weapon)}</i>`;
     // Niedergeschlagen (Duo/Squad): noch nicht ausgeschieden
-    if (feed.down) html = feed.killer ? `${killer} <i>[${escapeHtml(weapon)}]</i> ${victim} <i class="down">am Boden</i>` : `${victim} <i class="down">am Boden (${escapeHtml(weapon)})</i>`;
+    if (feed.down) html = feed.killer ? `${killer} <i>[${escapeHtml(weapon)}]</i> ${victim} <i class="down">down</i>` : `${victim} <i class="down">down (${escapeHtml(weapon)})</i>`;
     const li = document.createElement('li');
     if (feed.down) li.className = 'down';
     li.innerHTML = html;
@@ -409,11 +409,11 @@ export class Hud {
     const per = Math.ceil(rows.length / count);
     const columns = Array.from({ length: count }, (_, i) => rows.slice(i * per, (i + 1) * per));
     const compact = count > 2;
-    const table = (list) => `<table><thead><tr><th>Name</th>${compact ? '' : '<th>Status</th>'}<th>Elim.</th></tr></thead><tbody>${list
-      .map((r) => `<tr class="${r.alive ? '' : 'dead'} ${r.id === myId ? 'me' : ''} ${teamMode && r.team === myTeam ? 'mine' : ''}"><td>${teamMode ? `<span class="team-tag">T${r.team}</span> ` : ''}${escapeHtml(r.name)}${r.bot ? ` <span class="muted">${compact ? 'KI' : '(KI)'}</span>` : ''}</td>${compact ? '' : `<td>${r.alive ? (r.down ? 'am Boden' : 'im Spiel') : 'raus'}</td>`}<td>${r.kills}</td></tr>`)
+    const table = (list) => `<table><thead><tr><th>Name</th>${compact ? '' : '<th>Status</th>'}<th>Kills</th></tr></thead><tbody>${list
+      .map((r) => `<tr class="${r.alive ? '' : 'dead'} ${r.id === myId ? 'me' : ''} ${teamMode && r.team === myTeam ? 'mine' : ''}"><td>${teamMode ? `<span class="team-tag">T${r.team}</span> ` : ''}${escapeHtml(r.name)}${r.bot ? ` <span class="muted">${compact ? 'AI' : '(AI)'}</span>` : ''}</td>${compact ? '' : `<td>${r.alive ? (r.down ? 'down' : 'alive') : 'out'}</td>`}<td>${r.kills}</td></tr>`)
       .join('')}</tbody></table>`;
     const alive = rows.filter((r) => r.alive).length;
-    const html = `<h2>Teilnehmer <span class="muted">${alive} von ${rows.length} im Spiel</span></h2><div class="score-cols">${columns.map(table).join('')}</div>`;
+    const html = `<h2>Players <span class="muted">${alive} of ${rows.length} alive</span></h2><div class="score-cols">${columns.map(table).join('')}</div>`;
     $('scoreboard').classList.toggle('wide', columns.length > 1);
     $('scoreboard').classList.toggle('compact', compact);
     this.set('scoreboard', html);
@@ -452,7 +452,7 @@ export class Menu {
     }
     // Modus: Solo, Duo (2er-Teams) oder Squad (4er-Teams); freie Teamplätze bekommen KI-Teammitglieder
     this.team = sanitizeTeamSize(Number(localStorage.getItem('kumo.team')) || 1);
-    const sub = { 1: 'Jeder für sich', 2: '2er-Teams', 4: '4er-Teams' };
+    const sub = { 1: 'Every player for themselves', 2: 'Teams of 2', 4: 'Teams of 4' };
     const photo = { 1: 'solo', 2: 'duo', 4: 'squad' };
     for (const size of TEAM_SIZES) {
       const b = document.createElement('button');
@@ -506,7 +506,7 @@ export class Menu {
     $('rotate').addEventListener('click',()=>onInspect(Math.PI/2,view));
     $('zoom').addEventListener('click',()=>{
       view=(view+1)%3;
-      $('zoom').querySelector('span').textContent=['Porträt','Ganzkörper','Standard'][view];
+      $('zoom').querySelector('span').textContent=['Portrait','Full body','Default'][view];
       onInspect(0,view);
     });
 
@@ -552,8 +552,8 @@ export class Menu {
     if (!this.team) return;
     const m = getMap(this.map);
     const n = teamPlayerCount(m.maxPlayers, this.team);
-    $('multi-hint').textContent = this.team === 1 ? `Online mit bis zu ${n} Spielern` : `${n / this.team} Teams à ${this.team} · KI füllt auf`;
-    $('single-hint').textContent = this.team === 1 ? 'Gegen KI' : `Mit KI-Team gegen ${n / this.team - 1} Teams`;
+    $('multi-hint').textContent = this.team === 1 ? `Online with up to ${n} players` : `${n / this.team} teams of ${this.team} · AI fills up`;
+    $('single-hint').textContent = this.team === 1 ? 'Against AI' : `With AI team vs ${n / this.team - 1} teams`;
 
   }
 
@@ -565,7 +565,7 @@ export class Menu {
     $('char-number').textContent = `${String(CHARACTERS.indexOf(c)+1).padStart(2,'0')} / ${String(CHARACTERS.length).padStart(2,'0')}`;
     // Vor- und Nachteile der Figur (Werte aus shared/characters.js, gelten auch auf dem Server)
     const traits = characterTraits(id).map((t) => `<li class="${t.good ? 'pro' : 'con'}"><i aria-hidden="true">${t.good ? '+' : '−'}</i>${t.text}</li>`).join('');
-    $('char-desc').innerHTML = `<h2>${c.name}</h2><span>${c.title}</span><ul class="char-traits" aria-label="Eigenschaften">${traits}</ul>`;
+    $('char-desc').innerHTML = `<h2>${c.name}</h2><span>${c.title}</span><ul class="char-traits" aria-label="Traits">${traits}</ul>`;
     this.onCharacterChange?.(id);
   }
 
@@ -578,7 +578,7 @@ export class Menu {
   play(mode) {
     const v = this.values();
     if (mode === 'multi' && v.code && (v.code.length < 4 || v.code.length > 8)) {
-      this.error('Der Raumcode muss 4–8 Zeichen lang sein (A–Z, 0–9) – oder leer für öffentliches Matchmaking.');
+      this.error('The room code must be 4–8 characters (A–Z, 0–9), or empty for public matchmaking.');
       return;
     }
     this.error('');
@@ -607,23 +607,23 @@ export class Menu {
       const list = $('leaderboard');
       $('my-stats').textContent = '';
       if (!data.db) {
-        list.innerHTML = '<li class="muted">Datenbank nicht verfügbar – Statistiken werden nicht gespeichert.</li>';
+        list.innerHTML = '<li class="muted">Database unavailable, stats are not saved.</li>';
       } else if (!data.leaderboard.length) {
-        list.innerHTML = '<li class="muted">Noch keine Partien gespielt.</li>';
+        list.innerHTML = '<li class="muted">No matches played yet.</li>';
       } else {
         list.innerHTML = data.leaderboard
-          .map((r) => `<li><b>${escapeHtml(r.name)}</b> <span>· ${r.wins} Siege · ${r.kills} Elim. · ${r.matches} Partien</span></li>`)
+          .map((r) => `<li><b>${escapeHtml(r.name)}</b> <span>· ${r.wins} wins · ${r.kills} kills · ${r.matches} matches</span></li>`)
           .join('');
       }
       const name = this.accountName;
       if (name) {
         const s = await (await fetch(`/api/stats/${encodeURIComponent(name)}`, { cache: 'no-store' })).json();
         $('my-stats').innerHTML = s.stats
-          ? `<p>Deine Statistik (${escapeHtml(s.stats.name)}): ${s.stats.wins} Siege, ${s.stats.kills} Eliminierungen, beste Platzierung #${s.stats.bestPlace ?? '–'}</p>`
+          ? `<p>Your stats (${escapeHtml(s.stats.name)}): ${s.stats.wins} wins, ${s.stats.kills} kills, best placement #${s.stats.bestPlace ?? '–'}</p>`
           : '';
       }
     } catch {
-      $('leaderboard').innerHTML = '<li class="muted">Rangliste konnte nicht geladen werden.</li>';
+      $('leaderboard').innerHTML = '<li class="muted">Could not load the leaderboard.</li>';
     }
   }
 }
@@ -636,26 +636,26 @@ export class LobbyView {
 
   render(info, myId) {
     const single = info.mode === 'single';
-    const where = single ? 'Einzelspieler-Partie' : info.code ? `Privater Raum ${info.code}` : 'Öffentliche Mehrspieler-Lobby';
+    const where = single ? 'Single player match' : info.code ? `Private room ${info.code}` : 'Public multiplayer lobby';
     const team = sanitizeTeamSize(info.team);
     $('lobby-title').textContent = `${where} · ${getMap(info.map).name} · ${teamModeName(team)}`;
     let status;
-    if (info.state === 'countdown') status = `Partie startet in ${info.countdown} …`;
-    else if (single) status = 'Partie wird vorbereitet …';
-    else status = `${info.humans} ${info.humans === 1 ? 'Mensch' : 'Menschen'} + ${info.bots} KI = ${info.max} Teilnehmer${team > 1 ? ` in ${info.max / team} Teams` : ''} · Start in ${info.lobbyTimer}s`;
+    if (info.state === 'countdown') status = `Match starts in ${info.countdown} …`;
+    else if (single) status = 'Preparing match …';
+    else status = `${info.humans} ${info.humans === 1 ? 'human' : 'humans'} + ${info.bots} AI = ${info.max} players${team > 1 ? ` in ${info.max / team} teams` : ''} · Start in ${info.lobbyTimer}s`;
     $('lobby-status').textContent = status;
-    const players = info.players.map((p) => `<li>${team > 1 && p.team ? `<span class="team-tag">Team ${p.team}</span> ` : ''}${escapeHtml(p.name)}${p.id === myId ? ' (du)' : ''}${p.id === info.hostId ? ' ★' : ''}</li>`);
+    const players = info.players.map((p) => `<li>${team > 1 && p.team ? `<span class="team-tag">Team ${p.team}</span> ` : ''}${escapeHtml(p.name)}${p.id === myId ? ' (you)' : ''}${p.id === info.hostId ? ' ★' : ''}</li>`);
     // Viele KI-Plätze (bis zu 99) als eine Kachel zusammenfassen statt die Lobby zu fluten
-    if (info.bots > 6) players.push(`<li class="bot">+ ${info.bots} KI-Gegner</li>`);
-    else for (let i = 0; i < info.bots; i++) players.push('<li class="bot">KI-Gegner</li>');
+    if (info.bots > 6) players.push(`<li class="bot">+ ${info.bots} AI opponents</li>`);
+    else for (let i = 0; i < info.bots; i++) players.push('<li class="bot">AI opponent</li>');
     $('lobby-players').innerHTML = players.join('');
-    const teamNote = team > 1 ? ` Teams à ${team}: Menschen spielen in Beitrittsreihenfolge zusammen, freie Teamplätze übernimmt die KI.` : '';
+    const teamNote = team > 1 ? ` Teams of ${team}: humans are grouped in the order they join, AI takes the free team slots.` : '';
     $('lobby-notice').textContent = (info.humans <= 1
       ? (single
-        ? `Einzelspieler: Alle ${info.bots} Gegner sind KI-gesteuert.`
-        : `Noch keine anderen menschlichen Spieler verbunden. Alle ${info.bots} freien Plätze werden beim Start mit KI-Gegnern gefüllt.`)
-      : `${info.humans} menschliche Spieler verbunden. Alle ${info.bots} freien Plätze werden mit KI-Gegnern gefüllt.`) + teamNote;
-    $('lobby-share').textContent = single ? '' : `Andere Geräte: ${window.location.origin} öffnen, „Mehrspieler“ wählen${info.code ? ` und Raumcode ${info.code} eingeben` : ' (ohne Raumcode)'}.`;
+        ? `Single player: all ${info.bots} opponents are AI-controlled.`
+        : `No other human players connected yet. All ${info.bots} free slots will be filled with AI opponents at the start.`)
+      : `${info.humans} human players connected. All ${info.bots} free slots will be filled with AI opponents.`) + teamNote;
+    $('lobby-share').textContent = single ? '' : `Other devices: open ${window.location.origin}, choose “Multiplayer”${info.code ? ` and enter room code ${info.code}` : ' (without a room code)'}.`;
     $('btn-start-now').classList.toggle('hidden', single || info.hostId !== myId || info.state !== 'lobby');
   }
 }
@@ -674,14 +674,14 @@ export function renderResults(data, myId, myPlace) {
   const teamMode = (data.team || 1) > 1;
   const mine = data.standings.find((s) => s.id === myId);
   if (teamMode) {
-    $('results-title').textContent = won ? '🌸 Sieg! Euer Team ist als letztes übrig!' : data.winner ? `Team von ${data.winner.name}${data.winner.bot ? ' (KI)' : ''} hat gewonnen` : 'Partie beendet';
-    $('results-sub').textContent = `Platz deines Teams: #${myPlace || '–'} von ${data.teams} Teams · Dauer ${fmtTime(data.duration)}`;
+    $('results-title').textContent = won ? '🌸 Victory! Your team is the last one standing!' : data.winner ? `${data.winner.name}${data.winner.bot ? ' (AI)' : ''}’s team won` : 'Match over';
+    $('results-sub').textContent = `Your team’s placement: #${myPlace || '–'} of ${data.teams} teams · Duration ${fmtTime(data.duration)}`;
   } else {
-    $('results-title').textContent = won ? '🌸 Sieg! Du bist die letzte Person im Spiel!' : data.winner ? `${data.winner.name}${data.winner.bot ? ' (KI)' : ''} hat gewonnen` : 'Partie beendet';
-    $('results-sub').textContent = `Deine Platzierung: #${myPlace || '–'} von ${data.standings.length} · Dauer ${fmtTime(data.duration)}`;
+    $('results-title').textContent = won ? '🌸 Victory! You are the last one standing!' : data.winner ? `${data.winner.name}${data.winner.bot ? ' (AI)' : ''} won` : 'Match over';
+    $('results-sub').textContent = `Your placement: #${myPlace || '–'} of ${data.standings.length} · Duration ${fmtTime(data.duration)}`;
   }
   $('results-body').innerHTML = data.standings
-    .map((s) => `<tr class="${s.id === myId ? 'me' : teamMode && mine && s.team === mine.team ? 'mine' : ''}"><td>#${s.place}</td><td>${teamMode ? `<span class="team-tag">T${s.team}</span> ` : ''}${escapeHtml(s.name)}${s.bot ? ' <span class="muted">(KI)</span>' : ''}</td><td>${s.kills}</td><td>${s.damage}</td></tr>`)
+    .map((s) => `<tr class="${s.id === myId ? 'me' : teamMode && mine && s.team === mine.team ? 'mine' : ''}"><td>#${s.place}</td><td>${teamMode ? `<span class="team-tag">T${s.team}</span> ` : ''}${escapeHtml(s.name)}${s.bot ? ' <span class="muted">(AI)</span>' : ''}</td><td>${s.kills}</td><td>${s.damage}</td></tr>`)
     .join('');
 }
 
@@ -699,12 +699,12 @@ export function renderVictory(data, myId, photo) {
   $('victory-name').textContent = team.length > 1 ? team.join(' · ') : data.winner ? data.winner.name : '';
   $('victory-name').classList.toggle('team', team.length > 1);
   const teamMode = (data.team || 1) > 1;
-  $('victory-kicker').textContent = teamMode ? 'Letztes Team im Spiel' : 'Letzte Person im Spiel';
+  $('victory-kicker').textContent = teamMode ? 'Last team standing' : 'Last one standing';
   const stats = [
-    [teamMode ? 'Teamplatz' : 'Platz', `1 von ${teamMode ? data.teams : data.standings.length}`],
-    ['Elimi\u00adnierungen', mine.kills],
-    ['Schaden', mine.damage],
-    ['Dauer', fmtTime(data.duration)],
+    [teamMode ? 'Team place' : 'Place', `1 of ${teamMode ? data.teams : data.standings.length}`],
+    ['Elimi\u00adnations', mine.kills],
+    ['Damage', mine.damage],
+    ['Duration', fmtTime(data.duration)],
   ];
   $('victory-stats').innerHTML = stats.map(([k, v]) => `<li><span>${k}</span><b>${escapeHtml(String(v))}</b></li>`).join('');
 }

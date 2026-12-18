@@ -18,67 +18,67 @@
 //   ammoBox: Munition aus einer Munitionskiste (Standard: halbe ammoPickup), maxAmmo: Obergrenze im Inventar
 export const BASE_WEAPONS = {
   blade: {
-    id: 'blade', name: 'Energieklinge', type: 'melee', tier: 0, minR: 0, maxR: 0,
+    id: 'blade', name: 'Energy Blade', type: 'melee', tier: 0, minR: 0, maxR: 0,
     dmg: [34, 34, 34, 34], cooldown: 0.5, range: 2.9, arc: 1.2, headshot: 1, pierce: 0.5,
   },
   pistol: {
-    id: 'pistol', name: 'Kirschpistole', type: 'gun', tier: 1, minR: 0, maxR: 2,
+    id: 'pistol', name: 'Cherry Pistol', type: 'gun', tier: 1, minR: 0, maxR: 2,
     dmg: [19, 21, 23, 25], cooldown: 0.28, spread: 0.008, range: 100, pellets: 1, ammoPickup: 42, headshot: 1.75,
     falloff: [40, 100, 0.75],
     mag: 12, reload: 1.3, reloadEmpty: 1.6,
     aim: { zoom: 1.35, spread: 0.6, sight: 'iron' },
   },
   revolver: {
-    id: 'revolver', name: 'Donnerrevolver', type: 'gun', tier: 2, minR: 0, maxR: 3,
+    id: 'revolver', name: 'Thunder Revolver', type: 'gun', tier: 2, minR: 0, maxR: 3,
     dmg: [38, 42, 46, 51], cooldown: 0.62, spread: 0.004, range: 110, pellets: 1, ammoPickup: 24, headshot: 2,
     falloff: [35, 110, 0.7],
     mag: 6, reload: 2.1, reloadEmpty: 2.1, reloadStyle: 'cylinder',
     aim: { zoom: 1.5, spread: 0.5, sight: 'iron' },
   },
   smg: {
-    id: 'smg', name: 'Wirbel-MP', type: 'gun', tier: 2, minR: 0, maxR: 3,
+    id: 'smg', name: 'Whirlwind SMG', type: 'gun', tier: 2, minR: 0, maxR: 3,
     dmg: [10, 11, 12, 13], cooldown: 0.085, spread: 0.032, range: 55, pellets: 1, ammoPickup: 90, headshot: 1.5,
     falloff: [12, 45, 0.5], bloom: 0.003, bloomDecay: 4, bloomMax: 0.015,
     mag: 30, reload: 1.7, reloadEmpty: 2.1,
     aim: { zoom: 1.5, spread: 0.65, sight: 'red' },
   },
   shotgun: {
-    id: 'shotgun', name: 'Taifun-Schrotflinte', type: 'gun', tier: 2, minR: 0, maxR: 3,
+    id: 'shotgun', name: 'Typhoon Shotgun', type: 'gun', tier: 2, minR: 0, maxR: 3,
     dmg: [13, 14, 15, 16], cooldown: 0.9, spread: 0.075, range: 28, pellets: 8, ammoPickup: 20, headshot: 1.25,
     falloff: [6, 24, 0.35],
     mag: 6, reload: 0.5, reloadStart: 0.45, reloadEmpty: 0.45, reloadStyle: 'shell',
     aim: { zoom: 1.3, spread: 0.75, sight: 'iron' },
   },
   autoshotgun: {
-    id: 'autoshotgun', name: 'Sturmflinte', type: 'gun', tier: 2, minR: 1, maxR: 3,
+    id: 'autoshotgun', name: 'Storm Auto Shotgun', type: 'gun', tier: 2, minR: 1, maxR: 3,
     dmg: [8, 9, 10, 11], cooldown: 0.42, spread: 0.06, range: 22, pellets: 6, ammoPickup: 30, headshot: 1.25,
     falloff: [5, 20, 0.35],
     mag: 8, reload: 2.3, reloadEmpty: 2.7,
     aim: { zoom: 1.4, spread: 0.75, sight: 'red' },
   },
   rifle: {
-    id: 'rifle', name: 'Himmelsgewehr', type: 'gun', tier: 3, minR: 0, maxR: 3,
+    id: 'rifle', name: 'Sky Rifle', type: 'gun', tier: 3, minR: 0, maxR: 3,
     dmg: [16, 17, 18, 20], cooldown: 0.16, spread: 0.01, range: 130, pellets: 1, ammoPickup: 75, headshot: 1.5,
     falloff: [60, 130, 0.7], bloom: 0.005, bloomDecay: 3.5, bloomMax: 0.022,
     mag: 30, reload: 2.1, reloadEmpty: 2.5,
     aim: { zoom: 1.8, spread: 0.5, sight: 'holo' },
   },
   lmg: {
-    id: 'lmg', name: 'Gewitter-MG', type: 'gun', tier: 3, minR: 1, maxR: 3,
+    id: 'lmg', name: 'Thunderstorm LMG', type: 'gun', tier: 3, minR: 1, maxR: 3,
     dmg: [12, 13, 14, 15], cooldown: 0.12, spread: 0.026, range: 80, pellets: 1, ammoPickup: 120, headshot: 1.4,
     falloff: [25, 80, 0.55], bloom: 0.004, bloomDecay: 2, bloomMax: 0.03,
     mag: 45, reload: 2.8, reloadEmpty: 3.2,
     aim: { zoom: 1.7, spread: 0.6, sight: 'holo' },
   },
   dmr: {
-    id: 'dmr', name: 'Falkenauge', type: 'gun', tier: 3, minR: 1, maxR: 3,
+    id: 'dmr', name: 'Falcon Eye DMR', type: 'gun', tier: 3, minR: 1, maxR: 3,
     dmg: [33, 36, 40, 44], cooldown: 0.42, spread: 0.003, range: 150, pellets: 1, ammoPickup: 30, headshot: 1.8,
     falloff: [60, 150, 0.6],
     mag: 10, reload: 2.4, reloadEmpty: 2.8,
     aim: { zoom: 3.5, spread: 0.35, sight: 'scope' },
   },
   sniper: {
-    id: 'sniper', name: 'Mondlicht-Präzisionsgewehr', type: 'gun', tier: 4, minR: 1, maxR: 3,
+    id: 'sniper', name: 'Moonlight Sniper Rifle', type: 'gun', tier: 4, minR: 1, maxR: 3,
     dmg: [72, 80, 88, 95], cooldown: 1.4, spread: 0.02, range: 260, pellets: 1, ammoPickup: 12, headshot: 2,
     mag: 5, reload: 2.7, reloadEmpty: 3.2,
     aim: { zoom: 6, spread: 0, sight: 'scope' }, // aus der Hüfte ungenau, im Zielfernrohr exakt
@@ -87,7 +87,7 @@ export const BASE_WEAPONS = {
   // Nur legendär. dmg = Explosionsschaden im Kern (fällt zum Rand hin ab, siehe shared/rocket.js).
   // Annahmen ohne Playtest: 3 Raketen beim Fund, höchstens 6, keine Raketen aus Munitionskisten.
   rocket: {
-    id: 'rocket', name: 'Phönix-Panzerfaust', type: 'gun', tier: 5, minR: 3, maxR: 3,
+    id: 'rocket', name: 'Phoenix Launcher', type: 'gun', tier: 5, minR: 3, maxR: 3,
     dmg: [120, 120, 120, 120], cooldown: 1.6, spread: 0.006, range: 160, pellets: 1, ammoPickup: 3, headshot: 1,
     ammoBox: 0, maxAmmo: 6, rocket: true,
     mag: 1, reload: 3.0, reloadEmpty: 3.0, reloadStyle: 'rocket',
@@ -96,7 +96,7 @@ export const BASE_WEAPONS = {
 };
 
 // Seltenheit: Standard (grau), Selten (blau), Episch (lila), Legendär (gold)
-export const RARITY_NAMES = ['Standard', 'Selten', 'Episch', 'Legendär'];
+export const RARITY_NAMES = ['Common', 'Rare', 'Epic', 'Legendary'];
 export const RARITY_COLORS = ['#9aa0a6', '#3d8bff', '#a64dff', '#ffb300'];
 export const RARITY_COUNT = RARITY_NAMES.length;
 

@@ -66,7 +66,7 @@ test('Zurücksetzen stellt alles wieder her, kaputte oder reservierte Einträge 
   binds.resetAll();
   assert.equal(binds.isDefault(), true);
   assert.equal(binds.moveLabel(), 'WASD');
-  assert.equal(keyName('Mouse2'), 'Rechtsklick');
+  assert.equal(keyName('Mouse2'), 'Right click');
   assert.equal(keyName('Digit3'), '3');
 });
 

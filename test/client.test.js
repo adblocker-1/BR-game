@@ -18,7 +18,7 @@ test('Außerhalb zählt der aktuelle Ring, nach Schluss entfällt der Pfeil', ()
   const pos = { x: 0, z: 40 };
   const guide = zoneGuide(zone, pos, 0, true);
   assert.equal(guide.angle, 0);
-  assert.match(guide.text, /^10 m .*4 LP/);
+  assert.match(guide.text, /^10 m .*4 HP/);
   assert.equal(zoneGuide({ ...zone, tr: 0 }, pos, 0, false).angle, undefined);
   assert.equal(zoneGuide({ ...zone, st: 'final', r: 0 }, pos, 0, true).angle, undefined);
   assert.equal(zoneGuide(zone, null, 0, true).text, '');

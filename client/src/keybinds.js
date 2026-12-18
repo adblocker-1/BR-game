@@ -5,40 +5,43 @@
 const STORAGE = 'kumo.keys';
 
 export const ACTIONS = [
-  { id: 'fwd', label: 'Vorwärts', keys: ['KeyW', 'ArrowUp'] },
-  { id: 'back', label: 'Rückwärts', keys: ['KeyS', 'ArrowDown'] },
-  { id: 'left', label: 'Links', keys: ['KeyA', 'ArrowLeft'] },
-  { id: 'right', label: 'Rechts', keys: ['KeyD', 'ArrowRight'] },
-  { id: 'jump', label: 'Springen / Doppelsprung / Abspringen', keys: ['Space', ''] },
-  { id: 'sprint', label: 'Sprinten / Sinken', keys: ['ShiftLeft', ''] },
-  { id: 'crouch', label: 'Ducken / Slide', keys: ['KeyC', ''] },
-  { id: 'fire', label: 'Angreifen / Schießen', keys: ['Mouse0', ''] },
-  { id: 'aim', label: 'Zielen / Zielfernrohr (halten)', keys: ['Mouse2', ''] },
-  { id: 'reload', label: 'Nachladen', keys: ['KeyR', ''] },
-  { id: 'use', label: 'Aufnehmen / Tauschen', keys: ['KeyE', ''] },
-  { id: 'vehicle', label: 'Einsteigen / Aussteigen (Fahrzeug)', keys: ['KeyF', ''] },
-  { id: 'seat', label: 'Platz wechseln (Fahrzeug)', keys: ['KeyX', ''] },
-  { id: 'frag', label: 'Sprenggranate (halten = zielen, loslassen = werfen)', keys: ['KeyG', ''] },
-  { id: 'smoke', label: 'Rauchgranate (halten = zielen, loslassen = werfen)', keys: ['KeyH', ''] },
-  { id: 'slot1', label: 'Nahkampf (Feld 1)', keys: ['Digit1', ''] },
-  { id: 'slot2', label: 'Waffe 2', keys: ['Digit2', ''] },
-  { id: 'slot3', label: 'Waffe 3', keys: ['Digit3', ''] },
-  { id: 'slot4', label: 'Waffe 4 (nur Yuna)', keys: ['Digit4', ''] },
-  { id: 'scores', label: 'Teilnehmerübersicht', keys: ['Tab', ''] },
-  { id: 'map', label: 'Große Karte', keys: ['KeyM', ''] },
+  { id: 'fwd', label: 'Forward', keys: ['KeyW', 'ArrowUp'] },
+  { id: 'back', label: 'Backward', keys: ['KeyS', 'ArrowDown'] },
+  { id: 'left', label: 'Left', keys: ['KeyA', 'ArrowLeft'] },
+  { id: 'right', label: 'Right', keys: ['KeyD', 'ArrowRight'] },
+  { id: 'jump', label: 'Jump / Double jump / Bail out', keys: ['Space', ''] },
+  { id: 'sprint', label: 'Sprint / Dive', keys: ['ShiftLeft', ''] },
+  { id: 'crouch', label: 'Crouch / Slide', keys: ['KeyC', ''] },
+  { id: 'fire', label: 'Attack / Shoot', keys: ['Mouse0', ''] },
+  { id: 'aim', label: 'Aim / Scope (hold)', keys: ['Mouse2', ''] },
+  { id: 'reload', label: 'Reload', keys: ['KeyR', ''] },
+  { id: 'use', label: 'Pick up / Swap', keys: ['KeyE', ''] },
+  { id: 'vehicle', label: 'Enter / Exit (vehicle)', keys: ['KeyF', ''] },
+  { id: 'seat', label: 'Switch seat (vehicle)', keys: ['KeyX', ''] },
+  { id: 'frag', label: 'Frag grenade (hold = aim, release = throw)', keys: ['KeyG', ''] },
+  { id: 'smoke', label: 'Smoke grenade (hold = aim, release = throw)', keys: ['KeyH', ''] },
+  { id: 'slot1', label: 'Melee (slot 1)', keys: ['Digit1', ''] },
+  { id: 'slot2', label: 'Weapon 2', keys: ['Digit2', ''] },
+  { id: 'slot3', label: 'Weapon 3', keys: ['Digit3', ''] },
+  { id: 'slot4', label: 'Weapon 4 (Yuna only)', keys: ['Digit4', ''] },
+  { id: 'scores', label: 'Player list', keys: ['Tab', ''] },
+  { id: 'map', label: 'Big map', keys: ['KeyM', ''] },
 ];
 
 // Tasten, die der Browser selbst braucht und die nicht belegt werden können
 export const RESERVED = new Set(['Escape', 'F5', 'F11', 'F12', 'MetaLeft', 'MetaRight']);
 
 const NAMES = {
-  Space: 'Leertaste', ShiftLeft: 'Shift', ShiftRight: 'Shift rechts', ControlLeft: 'Strg', ControlRight: 'Strg rechts',
-  AltLeft: 'Alt', AltRight: 'Alt Gr', Tab: 'Tab', Enter: 'Enter', Backspace: '⌫', CapsLock: 'Feststell',
+  Space: 'Space', ShiftLeft: 'Shift', ShiftRight: 'Right Shift', ControlLeft: 'Ctrl', ControlRight: 'Right Ctrl',
+  AltLeft: 'Alt', AltRight: 'Alt Gr', Tab: 'Tab', Enter: 'Enter', Backspace: '⌫', CapsLock: 'Caps Lock',
   ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→',
-  Mouse0: 'Linksklick', Mouse1: 'Mittelklick', Mouse2: 'Rechtsklick', Mouse3: 'Maus 4', Mouse4: 'Maus 5',
-  Backquote: '^', Minus: 'ß', Equal: '´', BracketLeft: 'Ü', BracketRight: '+', Semicolon: 'Ö', Quote: 'Ä',
-  Backslash: '#', IntlBackslash: '<', Comma: ',', Period: '.', Slash: '-', Insert: 'Einfg', Delete: 'Entf',
-  Home: 'Pos1', End: 'Ende', PageUp: 'Bild ↑', PageDown: 'Bild ↓',
+  Mouse0: 'Left click', Mouse1: 'Middle click', Mouse2: 'Right click', Mouse3: 'Mouse 4', Mouse4: 'Mouse 5',
+  Insert: 'Ins', Delete: 'Del', Home: 'Home', End: 'End', PageUp: 'Page ↑', PageDown: 'Page ↓',
+};
+// Satzzeichen-Tasten: zuerst das echte Tastaturlayout (z. B. QWERTZ: Minus = „ß“), sonst US-Belegung
+const PUNCT = {
+  Backquote: '`', Minus: '-', Equal: '=', BracketLeft: '[', BracketRight: ']', Semicolon: ';', Quote: "'",
+  Backslash: '\\', IntlBackslash: '<', Comma: ',', Period: '.', Slash: '/',
 };
 
 // Tastaturlayout des Rechners (z. B. QWERTZ: KeyY = „Z“), wenn der Browser es verrät
@@ -50,6 +53,7 @@ export function keyName(code) {
   if (NAMES[code]) return NAMES[code];
   const fromLayout = layout?.get(code);
   if (fromLayout && fromLayout.trim()) return fromLayout.toUpperCase();
+  if (PUNCT[code]) return PUNCT[code];
   if (code.startsWith('Key')) return code.slice(3);
   if (code.startsWith('Digit')) return code.slice(5);
   if (code.startsWith('Numpad')) return `Num ${code.slice(6)}`;
@@ -172,7 +176,7 @@ export function mountKeybindEditor(binds, { table, reset, note, dialog }) {
   const render = () => {
     table.innerHTML = ACTIONS.map((a) => `<tr><th scope="row">${esc(a.label)}</th>${[0, 1].map((i) => {
       const code = binds.get(a.id, i);
-      return `<td><button type="button" class="bind${code ? '' : ' empty'}" data-action="${a.id}" data-slot="${i}" aria-label="${esc(a.label)}, ${i ? 'Zweittaste' : 'Taste'}: ${esc(code ? keyName(code) : 'keine')}">${esc(code ? keyName(code) : '–')}</button></td>`;
+      return `<td><button type="button" class="bind${code ? '' : ' empty'}" data-action="${a.id}" data-slot="${i}" aria-label="${esc(a.label)}, ${i ? 'secondary key' : 'key'}: ${esc(code ? keyName(code) : 'none')}">${esc(code ? keyName(code) : '–')}</button></td>`;
     }).join('')}</tr>`).join('');
     reset.disabled = binds.isDefault();
   };
@@ -191,9 +195,9 @@ export function mountKeybindEditor(binds, { table, reset, note, dialog }) {
     const { action, slot } = capture;
     const taken = binds.set(action, slot, code);
     const label = ACTIONS.find((a) => a.id === action).label;
-    if (!code) say(`${label}: Taste entfernt.`);
-    else if (taken) say(`${keyName(code)} gehört jetzt zu „${label}“ und wurde bei „${ACTIONS.find((a) => a.id === taken).label}“ entfernt.`);
-    else if (code.startsWith('Control')) say(`${label}: ${keyName(code)}. Achtung: Strg+W schließt im Browser den Tab.`);
+    if (!code) say(`${label}: key removed.`);
+    else if (taken) say(`${keyName(code)} now belongs to “${label}” and was removed from “${ACTIONS.find((a) => a.id === taken).label}”.`);
+    else if (code.startsWith('Control')) say(`${label}: ${keyName(code)}. Careful: Ctrl+W closes the browser tab.`);
     else say(`${label}: ${keyName(code)}.`);
     stop();
   };
@@ -202,9 +206,9 @@ export function mountKeybindEditor(binds, { table, reset, note, dialog }) {
     e.preventDefault();
     e.stopPropagation();
     if (e.repeat) return;
-    if (e.code === 'Escape') { say('Abgebrochen.'); stop(); return; }
+    if (e.code === 'Escape') { say('Cancelled.'); stop(); return; }
     if (e.code === 'Delete' || e.code === 'Backspace') { assign(''); return; }
-    if (RESERVED.has(e.code)) { say(`${keyName(e.code)} ist für den Browser reserviert.`); return; }
+    if (RESERVED.has(e.code)) { say(`${keyName(e.code)} is reserved by the browser.`); return; }
     assign(e.code);
   }
 
@@ -227,9 +231,9 @@ export function mountKeybindEditor(binds, { table, reset, note, dialog }) {
     const now = table.querySelector(`button[data-action="${capture.action}"][data-slot="${capture.slot}"]`);
     capture.button = now;
     now.classList.add('listening');
-    now.textContent = 'Drücken …';
+    now.textContent = 'Press …';
     now.focus();
-    say('Neue Taste oder Maustaste drücken (Linksklick: Feld noch einmal anklicken) · Entf löscht · Esc bricht ab');
+    say('Press a new key or mouse button (left click: click the field again) · Del clears · Esc cancels');
     // Erst ab dem nächsten Ereignis lauschen, sonst zählt der aktuelle Klick mit
     setTimeout(() => {
       if (!capture) return;
@@ -245,7 +249,7 @@ export function mountKeybindEditor(binds, { table, reset, note, dialog }) {
   reset.addEventListener('click', () => {
     stop();
     binds.resetAll();
-    say('Standardbelegung wiederhergestellt.');
+    say('Default bindings restored.');
   });
 
   binds.onChange(render);

@@ -56,7 +56,7 @@ async function main() {
   const solo = await connect();
   ok('Socket.IO-Verbindung (WebSocket) hergestellt');
   const res = await join(solo, { mode: 'single', name: '', character: 'yuna' });
-  if (res.ok && /^Spieler\d{4}$/.test(res.name)) ok(`Einzelspieler beigetreten, Standardname "${res.name}"`);
+  if (res.ok && /^Player\d{4}$/.test(res.name)) ok(`Einzelspieler beigetreten, Standardname "${res.name}"`);
   else fail(`Einzelspieler-Beitritt fehlgeschlagen: ${JSON.stringify(res)}`);
   const [start] = await waitFor(solo, 'matchStart', 8000);
   const total = start.players.length;

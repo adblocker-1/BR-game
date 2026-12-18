@@ -73,7 +73,7 @@ test('Tokio: große Stadt mit Hochhäusern, Fluss, Brücken und Wahrzeichen', ()
   const buildings = w.decor.filter((d) => d.type === 'building');
   assert.ok(buildings.length > 250, `${buildings.length} Hochhäuser`);
   assert.ok(buildings.some((d) => d.h > 40), 'es gibt hohe Türme');
-  for (const label of ['Große Kreuzung', 'Fernsehturm', 'Schreinpark', 'Hochbahn']) {
+  for (const label of ['Big Crossing', 'TV Tower', 'Shrine Park', 'Elevated Rail']) {
     assert.ok(w.hotspots.some((h) => h.label === label), label);
   }
   // Keine Gebäude im Fluss, Wasser ist knietief

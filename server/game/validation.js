@@ -22,13 +22,13 @@ export function sanitizeName(raw) {
 }
 
 export function defaultName() {
-  return `Spieler${Math.floor(1000 + Math.random() * 9000)}`;
+  return `Player${Math.floor(1000 + Math.random() * 9000)}`;
 }
 
-// Generischer Name wie ihn defaultName() vergibt: „Spieler“ + nur Ziffern (z. B. Spieler4821,
-// Spieler12312). Groß-/Kleinschreibung egal, weil die Rangliste Namen ohne Beachtung der
-// Schreibung vergleicht. Bewusst eng: „Spieler“, „Spieler 7“ oder „SpielerX1“ zählen nicht.
-const GENERIC_NAME = /^spieler[0-9]+$/i;
+// Generischer Name wie ihn defaultName() vergibt: „Player“ + nur Ziffern (z. B. Player4821), bis 1.36.0
+// „Spieler“ + Ziffern (Spieler12312). Groß-/Kleinschreibung egal, weil die Rangliste Namen ohne Beachtung der
+// Schreibung vergleicht. Bewusst eng: „Spieler“, „Player 7“ oder „SpielerX1“ zählen nicht.
+const GENERIC_NAME = /^(spieler|player)[0-9]+$/i;
 
 export function isGenericName(name) {
   return typeof name === 'string' && GENERIC_NAME.test(name);

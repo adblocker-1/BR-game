@@ -57,10 +57,10 @@ let sessionWaiters = [];
 function setAccount(next) {
   account = next;
   menu.accountName = account ? account.name : null;
-  $('account-label').textContent = account ? 'Angemeldet als' : 'Gast:';
-  $('account-name').textContent = account ? account.name : (guestName || 'zufälliger Name');
+  $('account-label').textContent = account ? 'Signed in as' : 'Guest:';
+  $('account-name').textContent = account ? account.name : (guestName || 'random name');
   $('account-badge').hidden = !account;
-  $('account-action').textContent = account ? 'Abmelden' : 'Anmelden';
+  $('account-action').textContent = account ? 'Sign out' : 'Sign in';
 }
 
 // Nach An- oder Abmelden neu verbinden und warten, bis der Server die Sitzung bestätigt
@@ -136,7 +136,7 @@ async function play(mode, values) {
     phase = 'menu';
     showScreen('menu');
     sfx.setMenuMusic(true);
-    menu.error(res.error || 'Beitritt fehlgeschlagen.');
+    menu.error(res.error || 'Could not join.');
     return;
   }
   myId = res.playerId;
@@ -144,7 +144,7 @@ async function play(mode, values) {
   if (res.guest && account) {
     // Sitzung abgelaufen oder anderswo abgemeldet: Server hat als Gast aufgenommen
     setAccount(null);
-    hud.toast(`Deine Anmeldung ist abgelaufen – du spielst als Gast „${res.name}“.`, 4500);
+    hud.toast(`Your sign-in has expired, you are playing as guest “${res.name}”.`, 4500);
   }
   phase = 'lobby';
   lobby.render(res.lobby, myId);
@@ -179,15 +179,15 @@ net.on('connect', () => {
   menu.loadLeaderboard();
 });
 net.on('connect_error', () => {
-  menu.setConnection('bad', 'Server nicht erreichbar – neuer Versuch läuft …');
+  menu.setConnection('bad', 'Server unreachable, retrying …');
 });
 net.on('disconnect', () => {
-  menu.setConnection('bad', 'Verbindung getrennt – verbinde neu …');
+  menu.setConnection('bad', 'Disconnected, reconnecting …');
   if (phase === 'lobby' || phase === 'playing' || phase === 'joining') {
-    backToMenu('Die Verbindung zum Server wurde unterbrochen. Bitte erneut beitreten.');
+    backToMenu('The connection to the server was lost. Please join again.');
   }
 });
-net.on('serverError', (e) => hud.toast(e?.error || 'Serverfehler'));
+net.on('serverError', (e) => hud.toast(e?.error || 'Server error'));
 
 net.on('lobby', (info) => {
   if (phase === 'lobby') lobby.render(info, myId);
@@ -209,10 +209,10 @@ net.on('matchStart', (data) => {
     // Duo/Squad: Teamgröße, Zahl der Teams und KI im eigenen Team
     const mine = data.players.find((p) => p.id === data.you)?.team;
     const mateBots = data.players.filter((p) => p.team === mine && p.bot).length;
-    notice = `${teamModeName(team)} · ${data.teams} Teams à ${team}${mateBots ? ` · ${mateBots} KI im Team` : ''}`;
-  } else if (data.mode === 'single') notice = `Solo · ${bots} KI-Gegner`;
-  else if (data.humans <= 1) notice = `Nur KI-Gegner · ${bots} Bots`;
-  else notice = `${data.humans} Menschen · ${bots} KI-Gegner`;
+    notice = `${teamModeName(team)} · ${data.teams} teams of ${team}${mateBots ? ` · ${mateBots} AI in your team` : ''}`;
+  } else if (data.mode === 'single') notice = `Solo · ${bots} AI opponents`;
+  else if (data.humans <= 1) notice = `AI opponents only · ${bots} bots`;
+  else notice = `${data.humans} humans · ${bots} AI opponents`;
   hud.setAiNotice(notice);
   updateLockOverlay();
 });
@@ -224,8 +224,8 @@ net.on('feed', (feed) => {
   hud.addFeed(feed, myId, game.mates);
   game.onFeed(feed);
   if (feed.killerId !== myId || feed.victimId === myId) return;
-  if (feed.down) hud.center(`${feed.victim} am Boden!`, 'Noch nicht ausgeschieden – das Team kann helfen', 1500);
-  else hud.center(`${feed.victim} eliminiert!`, game.teamSize > 1 ? `Noch ${feed.teams} ${feed.teams === 1 ? 'Team' : 'Teams'} übrig` : `Noch ${feed.alive} übrig`, 1800);
+  if (feed.down) hud.center(`${feed.victim} is down!`, 'Not out yet, the team can help', 1500);
+  else hud.center(`${feed.victim} eliminated!`, game.teamSize > 1 ? `${feed.teams} ${feed.teams === 1 ? 'team' : 'teams'} left` : `${feed.alive} left`, 1800);
 });
 
 net.on('eliminated', (d) => {
@@ -233,25 +233,25 @@ net.on('eliminated', (d) => {
   myPlace = d.place;
   game.onEliminated();
   const SELF_CAUSE = {
-    zone: 'Die Zone hat dich erwischt', fall: 'Zu tief gefallen', bleed: 'Ausgeblutet', fire: 'Verbrannt',
-    rocket: 'Von der eigenen Rakete erwischt', frag: 'Von der eigenen Granate erwischt', explosion: 'Von einer Explosion erwischt', crash: 'Bei einem Unfall erwischt',
-    train: 'Vom Shinkansen erfasst',
+    zone: 'Caught by the zone', fall: 'Fell too far', bleed: 'Bled out', fire: 'Burned',
+    rocket: 'Hit by your own rocket', frag: 'Hit by your own grenade', explosion: 'Caught in an explosion', crash: 'Caught in an accident',
+    train: 'Hit by the Shinkansen',
   };
-  const reason = d.by ? `Eliminiert von ${d.by}` : SELF_CAUSE[d.cause] || 'Du hast die Partie verlassen';
+  const reason = d.by ? `Eliminated by ${d.by}` : SELF_CAUSE[d.cause] || 'You left the match';
   if (!d.place) {
     // Duo/Squad: Das Team spielt weiter, man schaut zu
-    hud.center('Ausgeschieden – dein Team kämpft weiter', `${reason} · ${d.kills} Eliminierungen · du schaust deinem Team zu`, 6000);
+    hud.center('Eliminated, your team fights on', `${reason} · ${d.kills} eliminations · you are spectating your team`, 6000);
     return;
   }
-  const what = (d.team || 1) > 1 ? 'Dein Team ist raus' : 'Ausgeschieden';
-  hud.center(`${what} – Platz ${d.place} von ${d.total}`, `${reason} · ${d.kills} Eliminierungen`, 6000);
+  const what = (d.team || 1) > 1 ? 'Your team is out' : 'Eliminated';
+  hud.center(`${what} · place ${d.place} of ${d.total}`, `${reason} · ${d.kills} eliminations`, 6000);
 });
 
 // Duo/Squad: Das restliche Team ist auch ausgeschieden (man war schon vorher raus)
 net.on('teamOut', (d) => {
   if (phase !== 'playing') return;
   myPlace = d.place;
-  hud.center(`Dein Team ist raus – Platz ${d.place} von ${d.total}`, '', 5000);
+  hud.center(`Your team is out · place ${d.place} of ${d.total}`, '', 5000);
 });
 
 // Letzte Person übrig: Zeitlupe, die siegreiche Figur kann sich weiter bewegen
@@ -262,12 +262,12 @@ net.on('finale', (d) => {
   const ms = d.seconds * 1000;
   if (d.winner.id === myId || (d.team || []).includes(myId)) {
     sfx.victory();
-    if ((d.team || []).length > 1) hud.center('Euer Team gewinnt!', 'Genießt den Moment 🌸', ms);
-    else hud.center('Letzte Person!', 'Genieß den Moment 🌸', ms);
+    if ((d.team || []).length > 1) hud.center('Your team wins!', 'Enjoy the moment 🌸', ms);
+    else hud.center('Last one standing!', 'Enjoy the moment 🌸', ms);
   } else if ((d.team || []).length > 1) {
-    hud.center(`Team von ${d.winner.name} gewinnt!`, '', ms);
+    hud.center(`${d.winner.name}’s team wins!`, '', ms);
   } else {
-    hud.center(`${d.winner.name} gewinnt!`, '', ms);
+    hud.center(`${d.winner.name} wins!`, '', ms);
   }
 });
 
@@ -292,14 +292,14 @@ net.on('matchEnd', (data) => {
     }));
     return;
   }
-  hud.center((data.team || 1) > 1 && data.winner ? `Team von ${data.winner.name} gewinnt!` : `${data.winner ? data.winner.name : 'Niemand'} gewinnt!`, '', 3000);
+  hud.center((data.team || 1) > 1 && data.winner ? `${data.winner.name}’s team wins!` : `${data.winner ? data.winner.name : 'Nobody'} wins!`, '', 3000);
   setTimeout(() => {
     if (phase === 'results') showScreen('results');
   }, 1800);
 });
 
 net.on('roomClosed', (d) => {
-  if (phase === 'lobby' || phase === 'playing') backToMenu(`Raum geschlossen: ${d?.reason || 'unbekannt'}`);
+  if (phase === 'lobby' || phase === 'playing') backToMenu(`Room closed: ${d?.reason || 'unknown'}`);
 });
 
 // ---------- Eingabe/Overlay ----------
@@ -327,7 +327,7 @@ setTimeout(() => refreshKeyHints(input.binds), 500);
 $('lock-overlay').addEventListener('click', async () => {
   sfx.ensure();
   const ok = await input.requestLock();
-  if (!ok) hud.toast('Steuerung konnte nicht aktiviert werden – bitte kurz warten und erneut klicken.');
+  if (!ok) hud.toast('Could not capture the mouse. Please wait a moment and click again.');
 });
 // Früher gab es eine Design-Auswahl; „Paperwork“ ist jetzt das einzige Design.
 localStorage.removeItem('kumo.theme');
@@ -379,7 +379,7 @@ document.addEventListener('click', (e) => {
   if (e.target.closest('button, .char-card, .map-card, .team-card, summary')) sfx.ui();
 });
 
-menu.setConnection('', 'Verbinde mit Server …');
+menu.setConnection('', 'Connecting to server …');
 setAccount(null);
 // Gespeicherte Anmeldung („Angemeldet bleiben“) führt direkt ins Hauptmenü, sonst Startbildschirm
 showScreen('auth');

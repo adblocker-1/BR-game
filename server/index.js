@@ -105,7 +105,7 @@ io.on('connection', (socket) => {
   socket.data.ip = ip;
   const count = (connectionsPerIp.get(ip) || 0) + 1;
   if (count > config.maxConnectionsPerIp) {
-    socket.emit('serverError', { error: 'Zu viele Verbindungen von deiner Adresse.' });
+    socket.emit('serverError', { error: 'Too many connections from your address.' });
     socket.disconnect(true);
     return;
   }
@@ -145,18 +145,18 @@ io.on('connection', (socket) => {
     try {
       const now = Date.now();
       if (now - lastJoin < 1000) {
-        reply({ ok: false, error: 'Bitte einen Moment warten.' });
+        reply({ ok: false, error: 'Please wait a moment.' });
         return;
       }
       lastJoin = now;
       if (payload && payload.protocol !== undefined && payload.protocol !== PROTOCOL_VERSION) {
-        reply({ ok: false, error: 'Veraltete Spielversion – bitte die Seite neu laden.' });
+        reply({ ok: false, error: 'Outdated game version, please reload the page.' });
         return;
       }
       reply(manager.join(socket, payload));
     } catch (err) {
       log.error(`[Socket] join-Fehler: ${err.stack || err.message}`);
-      reply({ ok: false, error: 'Interner Fehler beim Beitreten.' });
+      reply({ ok: false, error: 'Internal error while joining.' });
     }
   });
 

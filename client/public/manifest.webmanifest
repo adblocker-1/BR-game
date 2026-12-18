@@ -1,8 +1,8 @@
 {
   "name": "Kumo Royale",
   "short_name": "Kumo Royale",
-  "description": "Anime-inspiriertes 3D-Battle-Royale im Browser",
-  "lang": "de",
+  "description": "Anime-inspired 3D battle royale in the browser",
+  "lang": "en",
   "start_url": "/",
   "scope": "/",
   "display": "fullscreen",

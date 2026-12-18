@@ -869,7 +869,7 @@ export class CharacterModel {
     this.nameTag = null;
     if (nameTag && name) {
       const tex = canvasTexture(320, 72, (ctx, w, h) => {
-        const label = isBot ? `${name} · KI` : name;
+        const label = isBot ? `${name} · AI` : name;
         ctx.font = '900 italic 32px "Segoe UI", system-ui, sans-serif';
         const tw = Math.min(w - 24, ctx.measureText(label).width + 36);
         ctx.fillStyle = 'rgba(29,21,48,0.72)';

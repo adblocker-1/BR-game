@@ -13,8 +13,8 @@ export function addInterior(b, detail, site, mat) {
     }
     detail.add(geometry,mat(site.x+x,y,site.z+z,0,angle),color);
   }
-  const school = (site.style || (site.label === 'Schule' ? 'school' : '')) === 'school';
-  const archive = (site.style || (site.label === 'Archiv' ? 'archive' : '')) === 'archive';
+  const school = (site.style || (site.label === 'School' ? 'school' : '')) === 'school';
+  const archive = (site.style || (site.label === 'Archive' ? 'archive' : '')) === 'archive';
   const wood = '#563d36', brass = '#dbad61';
   const paper = '#fff1d2';
   const light = new THREE.MeshBasicMaterial({ color: '#fff3d4' });
@@ -68,9 +68,9 @@ export function addInterior(b, detail, site, mat) {
       ctx.fillRect(0,0,1024,320);
       ctx.font='italic 52px serif';
       ctx.fillStyle='#fff6d0';
-      ctx.fillText('Astronomie',55,78);
+      ctx.fillText('Astronomy',55,78);
       ctx.font='italic 34px serif';
-      ctx.fillText('Der Lauf der Planeten',55,147);
+      ctx.fillText('The orbits of the planets',55,147);
       ctx.fillText('T²  ∝  a³',55,232);
       ctx.strokeStyle='#c2dfd1';
       ctx.lineWidth=3;

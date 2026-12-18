@@ -8,5 +8,5 @@ export function sanitizeView() {
 }
 
 export function viewName() {
-  return '1. Person';
+  return 'First person';
 }
