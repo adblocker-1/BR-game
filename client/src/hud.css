@@ -95,51 +95,53 @@
 .weapons { display: flex; flex-direction: column; align-items: flex-end; gap: 7px; font-family: var(--type); color: var(--ink); }
 .weapons .icon { display: block; background-position: center; background-size: contain; background-repeat: no-repeat; }
 
-/* Übrige Plätze: kleine Karteikarten */
-.wpn-minis { display: flex; gap: 6px; }
-.wpn-mini {
-  display: flex; align-items: center; gap: 6px; padding: 3px 8px; height: 30px;
-  background: var(--paper-bg); border: 1.5px solid var(--ink); border-top: 3px solid var(--rc, var(--ink)); border-radius: 1px;
-  box-shadow: 2px 3px 0 #2a211840; font-size: .7rem; font-weight: 700; opacity: .9;
-}
-.wpn-mini:nth-child(odd) { transform: rotate(.8deg); }
-.wpn-mini:nth-child(even) { transform: rotate(-.7deg); }
-.wpn-mini .icon { width: 58px; height: 20px; }
-.wpn-mini .name { max-width: 96px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.wpn-mini .ammo { font: 700 .85rem var(--serif); }
-.wpn-mini.empty { opacity: .5; border-top-color: var(--ink-2); }
 .weapons .key {
   display: inline-grid; place-items: center; min-width: 16px; height: 16px; padding: 0 3px; flex: none;
   font-size: .64rem; font-weight: 800; color: var(--ink); border: 1.5px solid var(--ink); border-radius: 2px; background: #fff8;
 }
 
-.wpn-row { display: flex; align-items: flex-end; gap: 8px; }
-
-/* Aktive Waffe: große Karteikarte mit Symbol, Name, Stufe und Munition */
-.wpn-card {
-  position: relative; width: clamp(250px, 19vw, 320px);
-  display: grid; grid-template-columns: auto 1fr auto; grid-template-areas: 'key tier tier' 'icon icon icon' 'name name ammo';
-  align-items: center; column-gap: 7px; padding: 6px 12px 8px;
-  background: linear-gradient(180deg, transparent 26px, #8fa9cf44 26px 27px, transparent 27px), var(--paper-bg);
-  border: 1.5px solid var(--ink); border-top: 5px solid var(--rc, var(--ink)); border-radius: 1px;
-  box-shadow: 3px 6px 0 #2a211855, 0 10px 20px #1a10062e; transform: rotate(-1deg);
+/* Alle Waffenplätze untereinander. Jede Zeile: Taste, Waffenbild, Stufe + Name, Munition. Die aktive Zeile ist
+   höher, gelb unterstrichen und ragt nach links heraus. */
+.wpn-list { display: flex; flex-direction: column; align-items: flex-end; gap: 5px; }
+.wpn {
+  --h: 38px;
+  display: grid; grid-template-columns: auto var(--iw, 70px) 1fr auto; align-items: center; column-gap: 8px;
+  width: clamp(250px, 18vw, 300px); height: var(--h); padding: 0 10px; box-sizing: border-box;
+  background: var(--paper-bg); border: 1.5px solid var(--ink); border-left: 5px solid var(--rc); border-radius: 1px;
+  box-shadow: 2px 3px 0 #2a211840; opacity: .82;
+  transition: height .16s ease-out, width .16s ease-out, transform .16s ease-out, opacity .16s, box-shadow .16s;
 }
-.wpn-card.r3 { box-shadow: 3px 6px 0 #2a211855, 0 0 18px #ffb30088; }
-.wpn-card .key { grid-area: key; }
-.wpn-card .tier { grid-area: tier; justify-self: end; font-size: .62rem; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; color: var(--rc); }
-.wpn-card .icon { grid-area: icon; height: clamp(52px, 4.4vw, 74px); margin: 2px 0; }
-.wpn-card .name {
-  grid-area: name; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .9rem; font-weight: 800;
-  background: linear-gradient(transparent 55%, #ffd95ab3 55% 92%, transparent 92%); justify-self: start;
-}
-.wpn-card .ammo { grid-area: ammo; display: flex; align-items: baseline; gap: 3px; font-family: var(--serif); }
-.wpn-card .ammo big { font-size: 2.1rem; font-weight: 700; line-height: .9; }
-.wpn-card .ammo small { font-size: .85rem; font-weight: 700; color: var(--ink-2); }
-.wpn-card .ammo.low big { color: var(--stamp); }
-.wpn-card.empty { grid-template-areas: 'key name'; grid-template-columns: auto 1fr; opacity: .6; }
+.wpn:nth-child(odd) { transform: rotate(.5deg); }
+.wpn:nth-child(even) { transform: rotate(-.5deg); }
+.wpn .icon { height: calc(var(--h) - 12px); transition: height .16s ease-out; }
+.wpn .info { display: flex; flex-direction: column; min-width: 0; line-height: 1.1; }
+.wpn .tier { font-size: .56rem; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; color: var(--rc); }
+.wpn .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .72rem; font-weight: 800; }
+.wpn .ammo { display: flex; align-items: baseline; gap: 2px; font-family: var(--serif); white-space: nowrap; }
+.wpn .ammo big { font-size: 1rem; font-weight: 700; transition: font-size .16s; }
+.wpn .ammo small { font-size: .7rem; font-weight: 700; color: var(--ink-2); }
+.wpn.empty { opacity: .45; }
+/* Die Klinge (Platz 1) liegt schmal oben drüber, die Schusswaffen darunter als größere Karten */
+.wpn { --h: 46px; --iw: 84px; }
+.wpn[data-i="0"]:not(.active) { --h: 28px; --iw: 70px; width: clamp(220px, 16vw, 260px); }
+.wpn[data-i="0"]:not(.active) .tier { display: none; }
+.wpn.empty .name { font-weight: 600; font-style: italic; }
 
-/* Granaten: zwei kleine Felder links neben der Waffe */
-.weapons .grenades { display: flex; flex-direction: column; gap: 5px; }
+.wpn.active {
+  --h: 66px; --iw: 100px; width: clamp(320px, 23vw, 380px); opacity: 1;
+  background: linear-gradient(transparent 62%, #ffd95a8c 62% 88%, transparent 88%), var(--paper-bg);
+  border-left-width: 7px; box-shadow: 3px 6px 0 #2a211855, 0 10px 20px #1a10062e; transform: translateX(-12px) rotate(-1deg);
+}
+.wpn.active .name { font-size: .9rem; }
+.wpn.active .tier { font-size: .62rem; }
+.wpn.active .ammo big { font-size: 2rem; line-height: .9; }
+.wpn.active .ammo small { font-size: .85rem; }
+.wpn.active.r3 { box-shadow: 3px 6px 0 #2a211855, 0 0 18px #ffb30088; }
+.wpn.low .ammo big { color: var(--stamp); }
+
+/* Granaten: eine Reihe unter den Waffen */
+.weapons .grenades { display: flex; gap: 6px; }
+.weapons .grenades:empty { display: none; }
 .gren {
   display: flex; align-items: center; gap: 5px; padding: 3px 7px;
   background: var(--paper-bg); border: 1.5px solid var(--ink); border-radius: 1px; box-shadow: 2px 3px 0 #2a211840;
@@ -155,17 +157,25 @@
 /* ---------- Kleine Fenster ---------- */
 @media (max-width: 1100px), (max-height: 640px) {
   .hud-bl { width: 220px; }
-  .wpn-card { width: 220px; }
-  .wpn-card .ammo big { font-size: 1.6rem; }
-  .wpn-mini .name { display: none; }
+  .wpn { width: 220px; --iw: 56px; }
+  .wpn.active { width: 250px; --h: 54px; --iw: 84px; }
+  .wpn.active .ammo big { font-size: 1.6rem; }
   .hud-stats .stat { min-width: 46px; padding: 2px 6px 3px; }
   .hud-stats .stat b { font-size: 1.05rem; }
   #hud .hud-tl #minimap { width: 120px; height: 120px; }
 }
 @media (max-height: 520px) {
   #hud .team-panel li .st { display: none; }
-  .wpn-card .icon { height: 38px; }
 }
 
 /* Höhenmesser beim Absprung: rechts in der Mitte (links stehen Karte, Zone und Team; die Waffen sind im Fall aus) */
-#hud .altimeter { left: auto; right: calc(var(--hud-pad) + 18px); top: 58%; transform: translateY(-50%) rotate(1.2deg); }
+#hud .altimeter {
+  left: auto; right: calc(var(--hud-pad) + 18px); top: 58%; transform: translateY(-50%) rotate(1.2deg);
+  width: 80px; padding: 7px 6px 8px;
+}
+#hud .altimeter .alt-label { font-size: 8px; }
+#hud .altimeter b { font-size: 20px; margin: 1px 0 5px; }
+#hud .altimeter .alt-scale { height: 92px; width: 10px; margin-bottom: 5px; background-size: auto, auto; }
+#hud .altimeter #alt-chute { left: -5px; right: -5px; }
+#hud .altimeter #alt-marker { left: -8px; border-width: 5px; border-left-width: 7px; }
+#hud .altimeter #alt-speed { font-size: 10px; }

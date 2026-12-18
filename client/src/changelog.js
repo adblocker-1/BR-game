@@ -12,7 +12,8 @@ export const CHANGELOG = [
     changes: [
       { type: 'besser', text: 'Die Minikarte steht jetzt oben links, darunter Zone und Weg zur Zone. Oben rechts zählen kleine Felder Übrige, Teams und K. o., darunter die Abschussliste.' },
       { type: 'besser', text: 'Unten links stehen dein Team und darunter deine eigene Anzeige mit Name, Schild (vier Platten zu je 25) und Lebenspunkten.' },
-      { type: 'neu', text: 'Unten rechts zeigt eine große Karteikarte die Waffe in der Hand mit Bild, Name, Stufe und Munition (Magazin groß, Reserve klein, rot wenn das Magazin fast leer ist). Die anderen Waffenplätze stehen klein darüber, die Granaten links daneben.' },
+      { type: 'neu', text: 'Unten rechts stehen alle Waffen untereinander, jede mit Bild, Name, Stufe und Munition. Die Klinge liegt schmal oben drüber. Die Waffe in der Hand ist größer, gelb unterstrichen und ragt nach links heraus; beim Wechseln gleitet die Markierung zur neuen Waffe. Magazin groß, Reserve klein, rot wenn das Magazin fast leer ist. Die Granaten stehen darunter.' },
+      { type: 'besser', text: 'Der Höhenmesser beim Absprung ist kleiner und steht jetzt rechts.' },
     ],
   },
   {

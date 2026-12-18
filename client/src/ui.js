@@ -133,45 +133,55 @@ export class Hud {
     $('hp-fill').parentElement.classList.toggle('low', hp <= 30);
   }
 
-  // Waffen unten rechts: die aktive Waffe als große Karte (Symbol, Name, Stufe, Munition), die übrigen Plätze
-  // klein darüber, Granaten links daneben.
+  // Waffen unten rechts: alle Plätze untereinander (Taste, Waffenbild, Name, Munition), die aktive Waffe größer
+  // und nach links herausgezogen, darunter die Granaten. Die Zeilen bleiben beim Wechsel dieselben Elemente, damit
+  // der Wechsel als kurze Bewegung zu sehen ist (CSS-Übergänge).
   // gren = [Sprenggranaten, Rauchgranaten], keys = Tastennamen dazu
   // predicted = [Schuss im Magazin, alle Schuss] der aktiven Waffe (Vorhersage); Anzeige „Magazin / Reserve“
   setSlots(slots, active, predicted, gren = null, keys = ['G', 'H']) {
-    const info = (s, i) => {
-      if (!s) return null;
-      const id = WEAPON_IDS[s[0]];
-      const W = weaponStats(id, s[2]);
-      const [mag, all] = i === active ? predicted : [s[3] ?? s[1], s[1]];
-      return { id, W, mag, reserve: Math.max(0, all - mag), melee: W.type === 'melee' };
-    };
-    const minis = slots.map((s, i) => {
-      if (i === active) return '';
-      const w = info(s, i);
-      if (!w) return `<div class="wpn-mini empty"><span class="key">${i + 1}</span><span class="name">leer</span></div>`;
-      const ammo = w.melee ? '∞' : w.mag;
-      return `<div class="wpn-mini" style="--rc:${RARITY_COLORS[w.W.rarity]}"><span class="key">${i + 1}</span>`
-        + `<span class="icon wi-${w.id}" aria-hidden="true"></span><span class="name">${w.W.name}</span><span class="ammo">${ammo}</span></div>`;
-    }).join('');
-    const w = info(slots[active], active);
-    let main;
-    if (!w) {
-      main = `<div class="wpn-card empty"><span class="key">${active + 1}</span><b class="name">Keine Waffe</b></div>`;
-    } else {
-      const low = !w.melee && w.mag <= Math.ceil((w.W.mag || 0) * 0.25);
-      const ammo = w.melee
-        ? '<span class="ammo"><big>∞</big></span>'
-        : `<span class="ammo${low ? ' low' : ''}"><big>${w.mag}</big><small>/ ${w.reserve}</small></span>`;
-      const tier = w.melee ? '' : `<span class="tier">${RARITY_NAMES[w.W.rarity]}</span>`;
-      main = `<div class="wpn-card r${w.W.rarity}" style="--rc:${RARITY_COLORS[w.W.rarity]}"><span class="key">${active + 1}</span>`
-        + `${tier}<span class="icon wi-${w.id}" aria-hidden="true"></span><b class="name">${w.W.name}</b>${ammo}</div>`;
+    const root = $('slots');
+    if (root.dataset.n !== String(slots.length) || !this.cache.wpnRows) {
+      root.dataset.n = String(slots.length);
+      root.innerHTML = `<div class="wpn-list">${slots.map((_, i) => `<div class="wpn" data-i="${i}"></div>`).join('')}</div><div class="grenades"></div>`;
+      this.cache.wpnRows = [];
+      this.cache.gren = '';
     }
-    let grenades = '';
-    if (gren) {
-      const chip = (n, key, cls, name) => `<div class="gren ${cls}${n ? '' : ' empty'}" title="${name}granate"><span class="gicon"></span><span class="n">${n}</span><span class="key">${escapeHtml(key)}</span></div>`;
-      grenades = `<div class="grenades">${chip(gren[0], keys[0], 'frag', 'Spreng')}${chip(gren[1], keys[1], 'smoke', 'Rauch')}</div>`;
+    const rows = root.firstChild.children;
+    slots.forEach((s, i) => {
+      const on = i === active;
+      let html;
+      let cls = 'wpn';
+      let rc = '';
+      if (!s) {
+        cls += ' empty';
+        html = `<span class="key">${i + 1}</span><span class="icon"></span><span class="info"><b class="name">leer</b></span><span class="ammo"></span>`;
+      } else {
+        const id = WEAPON_IDS[s[0]];
+        const W = weaponStats(id, s[2]);
+        const melee = W.type === 'melee';
+        const [mag, all] = on ? predicted : [s[3] ?? s[1], s[1]];
+        const low = !melee && on && mag <= Math.ceil((W.mag || 0) * 0.25);
+        const ammo = melee ? '<big>∞</big>' : `<big>${mag}</big><small>/ ${Math.max(0, all - mag)}</small>`;
+        const tier = melee ? '' : `<span class="tier">${RARITY_NAMES[W.rarity]}</span>`;
+        cls += ` r${W.rarity}${low ? ' low' : ''}`;
+        rc = RARITY_COLORS[W.rarity];
+        html = `<span class="key">${i + 1}</span><span class="icon wi-${id}" aria-hidden="true"></span>`
+          + `<span class="info">${tier}<b class="name">${W.name}</b></span><span class="ammo">${ammo}</span>`;
+      }
+      if (on) cls += ' active';
+      const row = rows[i];
+      const prev = this.cache.wpnRows[i] || {};
+      if (prev.html !== html) row.innerHTML = html;
+      if (prev.cls !== cls) row.className = cls;
+      if (prev.rc !== rc) row.style.setProperty('--rc', rc || 'var(--ink-2)');
+      this.cache.wpnRows[i] = { html, cls, rc };
+    });
+    const chip = (n, key, cls, name) => `<div class="gren ${cls}${n ? '' : ' empty'}" title="${name}granate"><span class="gicon"></span><span class="n">${n}</span><span class="key">${escapeHtml(key)}</span></div>`;
+    const g = gren ? `${chip(gren[0], keys[0], 'frag', 'Spreng')}${chip(gren[1], keys[1], 'smoke', 'Rauch')}` : '';
+    if (this.cache.gren !== g) {
+      this.cache.gren = g;
+      root.lastChild.innerHTML = g;
     }
-    this.set('slots', `<div class="wpn-minis">${minis}</div><div class="wpn-row">${grenades}${main}</div>`);
   }
 
   // Nachladen: Fortschritt 0–1 unter dem Fadenkreuz, null = aus
