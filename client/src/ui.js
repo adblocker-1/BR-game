@@ -120,11 +120,13 @@ export class Hud {
   }
 
   // gren = [Sprenggranaten, Rauchgranaten], keys = Tastennamen dazu
-  setSlots(slots, active, predictedAmmo, gren = null, keys = ['G', 'H']) {
+  // predicted = [Schuss im Magazin, alle Schuss] der aktiven Waffe (Vorhersage); Anzeige „Magazin / Reserve“
+  setSlots(slots, active, predicted, gren = null, keys = ['G', 'H']) {
     const parts = slots.map((s, i) => {
       if (!s) return `<div class="slot empty"><span class="key">${i + 1}</span><span class="name">leer</span><span class="ammo">–</span></div>`;
       const W = weaponStats(WEAPON_IDS[s[0]], s[2]);
-      const ammo = W.type === 'melee' ? '∞' : i === active ? predictedAmmo : s[1];
+      const [mag, all] = i === active ? predicted : [s[3] ?? s[1], s[1]];
+      const ammo = W.type === 'melee' ? '∞' : `${mag}<small> / ${Math.max(0, all - mag)}</small>`;
       const tier = W.type === 'melee' ? '' : `<span class="tier">${RARITY_NAMES[W.rarity]}</span>`;
       return `<div class="slot r${W.rarity} ${i === active ? 'active' : ''}" style="--rc:${RARITY_COLORS[W.rarity]};border-color:${RARITY_COLORS[W.rarity]}"><span class="key">${i + 1}</span> <span class="name">${W.name}</span>${tier}<span class="ammo">${ammo}</span></div>`;
     });
@@ -133,6 +135,17 @@ export class Hud {
       parts.push(`<div class="grenades">${chip(gren[0], keys[0], 'frag', 'Spreng')}${chip(gren[1], keys[1], 'smoke', 'Rauch')}</div>`);
     }
     this.set('slots', parts.join(''));
+  }
+
+  // Nachladen: Fortschritt 0–1 unter dem Fadenkreuz, null = aus
+  setReload(progress) {
+    const key = progress === null ? '' : String(Math.round(progress * 50));
+    if (this.cache.reload === key) return;
+    this.cache.reload = key;
+    const el = $('reload-bar');
+    if (!el) return;
+    el.classList.toggle('hidden', progress === null);
+    if (progress !== null) $('reload-fill').style.width = `${Math.round(progress * 100)}%`;
   }
 
   // Warnung vor einer Sprenggranate in der Nähe: angle = Richtung relativ zur Blickrichtung (null = aus)

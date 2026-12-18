@@ -419,6 +419,62 @@ export class Sfx {
     }
   }
 
+  // Nachladen (plan aus scene/reload.js): alle Klicks im Takt der Animation, gleich vorab eingeplant.
+  // Rückgabe: Ausgang, damit ein Abbruch die noch ausstehenden Geräusche stummschalten kann (stopReload).
+  reload(plan, spot = 1, from = 0) {
+    if (!plan) return null;
+    const v = this.voice(spot, plan.time + 0.3, 0.06);
+    if (!v) return null;
+    const { out } = v;
+    const t0 = v.t - from;
+    const at = (u) => t0 + u * plan.time;
+    const click = (t, f, gain = 0.16, dur = 0.035, q = 5) => { if (t >= v.t - 0.01) this.layerNoise(out, t, { dur, f: f * vary(1, 0.05), q, gain }); };
+    const slide = (t, f, f2, gain = 0.14, dur = 0.08) => { if (t >= v.t - 0.01) this.layerNoise(out, t, { dur, f, f2, q: 2.2, gain, attack: 0.01 }); };
+    const thud = (t, gain = 0.12) => { if (t >= v.t - 0.01) this.layerTone(out, t, { f: 180, f2: 90, dur: 0.08, gain }); };
+    if (plan.style === 'shell') {
+      // Schrotflinte: je Patrone ein Schieben mit Klick, am Ende ggf. Pumpen
+      const intro = 0.6 * plan.start;
+      for (let i = 0; i < plan.shells; i++) {
+        const t = t0 + intro + (i + 0.55) * plan.per;
+        slide(t, 1200, 1900, 0.12, 0.07);
+        click(t + 0.07, 2400, 0.14);
+      }
+      if (plan.pump) {
+        const tp = t0 + intro + plan.shells * plan.per + 0.4 * plan.start;
+        const w = Math.max(0.1, plan.time - (tp - t0));
+        slide(tp + 0.15 * w, 1500, 900, 0.2, 0.09);
+        click(tp + 0.55 * w, 1900, 0.22, 0.05, 4);
+      }
+      return out;
+    }
+    if (plan.style === 'cylinder') {
+      click(at(0.15), 2200, 0.16); // Trommel auf
+      for (let i = 0; i < 4; i++) click(at(0.3) + i * 0.035, 4200 + i * 300, 0.05, 0.03, 8); // Hülsen fallen
+      slide(at(0.62), 1700, 2300, 0.12, 0.06); // Schnelllader
+      click(at(0.66), 2600, 0.12);
+      click(at(0.79), 1800, 0.2, 0.05, 4); // Trommel zu
+      return out;
+    }
+    if (plan.style === 'rocket') {
+      slide(at(0.5), 500, 900, 0.2, 0.25); // Rakete gleitet ins Rohr
+      click(at(0.74), 1300, 0.24, 0.06, 3);
+      thud(at(0.74), 0.16);
+      return out;
+    }
+    // Magazin: entriegeln, raus, fällt zu Boden, neues rein (Klack), bei leerer Waffe Verschluss vor
+    click(at(0.14), 2800, 0.12);
+    slide(at(0.17), 1300, 800, 0.12, 0.07);
+    thud(at(0.38), 0.06);
+    slide(at(0.6), 900, 1500, 0.1, 0.06);
+    click(at(0.67), 1700, 0.24, 0.05, 3.5);
+    thud(at(0.67), 0.1);
+    if (plan.empty) {
+      slide(at(0.8), 1600, 2400, 0.14, 0.06);
+      click(at(0.85), 2100, 0.24, 0.05, 4);
+    }
+    return out;
+  }
+
   // Panzerfaust: dumpfer Ausstoß, Druckwelle nach hinten, dann das Fauchen des Treibsatzes, das sich entfernt
   rocketLaunch(spot = 1) {
     const v = this.voice(spot, 1.6, 0.22);

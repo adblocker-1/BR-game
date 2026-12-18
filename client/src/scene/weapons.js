@@ -50,28 +50,38 @@ export const HOLD = {
 // Rotpunkt und Leuchtkreis; y allein = Mitte des Zielfernrohrs). Werte passen zu scripts/weapons/weapons.json.
 const REAL = {
   pistol: { grip: [-0.052, 0.024, 0.021, 0.034, 0.18], fore: HOLD.pistol.fore,
-    bore: 0.0515, muzzle: -0.216, flank: [0.043, -0.101, 0.35], mount: { line: 0.07, front: -0.206, rear: -0.001 } },
+    bore: 0.0515, muzzle: -0.216, flank: [0.043, -0.101, 0.35], mount: { line: 0.07, front: -0.206, rear: -0.001 },
+    mag: { box: [-0.012, 0.012, -0.1, 0.045, -0.03, 0.05], dir: [0, -1, 0.2], charge: [0, 0.06, 0.05] } },
   revolver: { grip: [-0.064, 0.034, 0.024, 0.028, 0.4], fore: HOLD.revolver.fore,
-    bore: 0.065, muzzle: -0.216, flank: [0.006, -0.086, 0.3], mount: { line: 0.081, front: -0.197, rear: -0.041 } },
+    bore: 0.065, muzzle: -0.216, flank: [0.006, -0.086, 0.3], mount: { line: 0.081, front: -0.197, rear: -0.041 },
+    cyl: { box: [-0.032, 0.032, 0.008, 0.076, -0.13, -0.052], axis: [-0.018, 0.014], rear: -0.052 } },
   smg: { ...LONG, short: true, grip: [-0.042, 0.05, 0.018, 0.034, 0.1], fore: { at: [0, 0.0286, -0.1171], a: 0.03, b: 0.03, axis: 'z' },
-    bore: 0.0815, muzzle: -0.1994, flank: [0.0756, 0.0359, 0.5], mount: { y: 0.1309, mid: 0.0241 } },
+    bore: 0.0815, muzzle: -0.1994, flank: [0.0756, 0.0359, 0.5], mount: { y: 0.1309, mid: 0.0241 },
+    mag: { box: [-0.011, 0.011, -0.25, 0.02, 0.01, 0.07], dir: [0, -1, 0.2], charge: [-0.035, 0.11, -0.02], chargeDir: [0, 0, 0.05] } },
   shotgun: { ...LONG, grip: [-0.02, 0.215, 0.024, 0.03, 0.9], fore: { at: [0, 0.0084, -0.1733], a: 0.035, b: 0.03, axis: 'z' },
-    bore: 0.0482, muzzle: -0.7045, flank: [0.0236, 0.0824, 0.5], mount: { line: 0.0652, front: -0.6941, rear: 0.3 } },
+    bore: 0.0482, muzzle: -0.7045, flank: [0.0236, 0.0824, 0.5], mount: { line: 0.0652, front: -0.6941, rear: 0.3 },
+    port: [0, -0.01, 0.06] },
   autoshotgun: { ...LONG, grip: [-0.075, 0.15, 0.024, 0.03, 0.8], fore: { at: [0, -0.0366, -0.2436], a: 0.035, b: 0.035, axis: 'z' },
-    bore: -0.0136, muzzle: -0.7514, flank: [-0.0241, -0.0036, 0.55], mount: { y: 0.0085, mid: -0.1476 } },
+    bore: -0.0136, muzzle: -0.7514, flank: [-0.0241, -0.0036, 0.55], mount: { y: 0.0085, mid: -0.1476 },
+    mag: { box: [-0.01, 0.01, -0.21, -0.05, -0.17, -0.04], dir: [0, -1, -0.15], charge: [0.03, 0.005, -0.06] } },
   rifle: { ...LONG, grip: [-0.075, 0.09, 0.02, 0.026, 0.46], fore: { at: [0, -0.045, -0.315], a: 0.02, b: 0.022, axis: 'y' },
-    bore: 0.0642, muzzle: -0.6819, flank: [0.0618, -0.0324, 0.55], mount: { y: 0.102, mid: -0.1281, rear: 0.15 } },
+    bore: 0.0642, muzzle: -0.6819, flank: [0.0618, -0.0324, 0.55], mount: { y: 0.102, mid: -0.1281, rear: 0.15 },
+    mag: { box: [-0.022, 0.022, -0.18, -0.02, -0.17, -0.05], dir: [0, -1, -0.12], charge: [-0.04, 0.0, -0.035], chargeDir: [0.035, 0, 0] } },
   lmg: { ...LONG, grip: [-0.08, 0.12, 0.02, 0.025, 0.35], fore: { at: [0, 0.0162, -0.2598], a: 0.035, b: 0.035, axis: 'z' },
-    bore: 0.0354, muzzle: -0.7963, flank: [0.0065, -0.0098, 0.6], mount: { y: 0.0767, mid: -0.0771 } },
+    bore: 0.0354, muzzle: -0.7963, flank: [0.0065, -0.0098, 0.6], mount: { y: 0.0767, mid: -0.0771 },
+    mag: { box: [-0.11, 0.11, -0.21, 0.005, -0.155, -0.02], dir: [0, -1, -0.15], charge: [0.03, 0.04, -0.06] } },
   dmr: { ...LONG, grip: [-0.068, 0.1, 0.025, 0.03, 0.35], fore: { at: [0, -0.0063, -0.3083], a: 0.03, b: 0.032, axis: 'z' },
-    bore: 0.0028, muzzle: -0.875, flank: [0.0103, -0.0417, 0.55], mount: { y: 0.0737 } },
+    bore: 0.0028, muzzle: -0.875, flank: [0.0103, -0.0417, 0.55], mount: { y: 0.0737 },
+    mag: { box: [-0.016, 0.013, -0.13, -0.02, -0.15, -0.05], dir: [0, -1, -0.1], charge: [0.03, 0.02, -0.06] } },
   sniper: { ...LONG, grip: [-0.08, 0.095, 0.026, 0.03, 0.6], fore: { at: [0, -0.0547, -0.2934], a: 0.03, b: 0.035, axis: 'z' },
     bore: -0.0303, muzzle: -0.9256, flank: [-0.0593, -0.0676, 0.5], mount: { y: 0.0067 },
+    mag: { box: [-0.02, 0.004, -0.14, -0.07, -0.09, 0.0035], dir: [0, -1, 0] },
     // Kammerstängel (Repetieren): Dreiecke ganz in box [x0,x1,y0,y1,z0,z1] werden ein eigenes Teil, das sich um
     // die Verschlussachse axis [x, y] dreht (lift, rad) und zurückgleitet (pull, m); knob = Knauf
     bolt: { box: [0.01, 1, -0.08, -0.012, -0.04, 0.012], axis: [-0.005, -0.031], knob: [0.03, -0.064, -0.015], lift: 1.45, pull: 0.075 } },
   rocket: { ...LONG, grip: [-0.075, 0.0, 0.02, 0.022, -0.05], fore: { at: [0, -0.1124, -0.1721], a: 0.02, b: 0.022, axis: 'y' },
-    bore: 0.0167, muzzle: -0.8036, flank: [0.0185, -0.0318, 0.6], mount: { y: 0.0167, mid: -0.32, side: -0.17, rear: 0.2 } },
+    bore: 0.0167, muzzle: -0.8036, flank: [0.0185, -0.0318, 0.6], mount: { y: 0.0167, mid: -0.32, side: -0.17, rear: 0.2 },
+    warhead: { box: [-0.07, 0.07, -0.2, 0.2, -0.81, -0.2] } },
 };
 
 // Lackierte Flanke mit Sternmotiv: [Abstand zur Mitte, Höhe, Lage entlang des Laufs, Größe]
@@ -496,6 +506,7 @@ export function loadWeaponModels(renderer, onProgress) {
     });
     const measured = measure(scene, REAL[id]);
     if (REAL[id].bolt) splitBolt(scene, REAL[id].bolt);
+    for (const key of ['mag', 'cyl', 'warhead']) if (REAL[id][key]) splitParts(scene, REAL[id][key].box, `kumo-${key}`);
     models.set(id, { scene, ...measured });
   }).catch((err) => {
     console.warn(`Waffenmodell ${id} nicht geladen:`, err?.message || err);
@@ -556,6 +567,77 @@ function splitBolt(scene, B) {
   scene.add(pivot);
 }
 
+// Nachladen: Magazin, Revolvertrommel oder Rakete als eigenes Teil. Genommen werden ganze zusammenhängende
+// Stücke des Modells (Ecken mit gleicher Lage gelten als verbunden), die vollständig in box [x0,x1,y0,y1,z0,z1]
+// liegen. Der Drehpunkt sitzt oben mittig auf dem Teil (dort, wo ein Magazin im Schacht steckt).
+function splitParts(scene, box, name) {
+  const [x0, x1, y0, y1, z0, z1] = box;
+  const meshes = [];
+  scene.updateMatrixWorld(true);
+  scene.traverse((o) => { if (o.isMesh && o.geometry.index) meshes.push(o); });
+  const v = new THREE.Vector3(), n = new THREE.Vector3();
+  const picked = []; // [Netz, Dreiecke (Eckindizes)]
+  const all = new THREE.Box3();
+  for (const o of meshes) {
+    const geo = o.geometry, idx = geo.index, pos = geo.attributes.position;
+    const par = new Int32Array(pos.count).map((_, i) => i);
+    const root = (i) => { while (par[i] !== i) { par[i] = par[par[i]]; i = par[i]; } return i; };
+    const join = (a, b) => { a = root(a); b = root(b); if (a !== b) par[a] = b; };
+    const seen = new Map();
+    for (let i = 0; i < pos.count; i++) {
+      v.fromBufferAttribute(pos, i);
+      const k = `${v.x.toFixed(5)},${v.y.toFixed(5)},${v.z.toFixed(5)}`;
+      if (seen.has(k)) join(i, seen.get(k)); else seen.set(k, i);
+    }
+    for (let i = 0; i < idx.count; i += 3) { join(idx.getX(i), idx.getX(i + 1)); join(idx.getX(i), idx.getX(i + 2)); }
+    const bounds = new Map();
+    for (let i = 0; i < pos.count; i++) {
+      const r = root(i);
+      let b = bounds.get(r);
+      if (!b) bounds.set(r, b = new THREE.Box3());
+      b.expandByPoint(v.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld));
+    }
+    const e = 0.001;
+    const inside = new Set([...bounds].filter(([, b]) => b.min.x > x0 - e && b.max.x < x1 + e && b.min.y > y0 - e
+      && b.max.y < y1 + e && b.min.z > z0 - e && b.max.z < z1 + e).map(([r, b]) => (all.union(b), r)));
+    if (!inside.size) continue;
+    const keep = [], take = [];
+    for (let i = 0; i < idx.count; i += 3) {
+      const tri = [idx.getX(i), idx.getX(i + 1), idx.getX(i + 2)];
+      (inside.has(root(tri[0])) ? take : keep).push(...tri);
+    }
+    geo.setIndex(keep);
+    picked.push([o, take]);
+  }
+  if (!picked.length) return;
+  const pivot = new THREE.Group();
+  pivot.name = name;
+  pivot.position.set((all.min.x + all.max.x) / 2, all.max.y, (all.min.z + all.max.z) / 2);
+  for (const [o, take] of picked) {
+    const geo = o.geometry, pos = geo.attributes.position, nor = geo.attributes.normal, uv = geo.attributes.uv;
+    const nm = new THREE.Matrix3().getNormalMatrix(o.matrixWorld);
+    const P = [], N = [], U = [];
+    for (const k of take) {
+      v.fromBufferAttribute(pos, k).applyMatrix4(o.matrixWorld).sub(pivot.position);
+      P.push(v.x, v.y, v.z);
+      if (nor) {
+        n.fromBufferAttribute(nor, k).applyMatrix3(nm).normalize();
+        N.push(n.x, n.y, n.z);
+      }
+      if (uv) U.push(uv.getX(k), uv.getY(k));
+    }
+    const part = new THREE.BufferGeometry();
+    part.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+    if (N.length) part.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3));
+    else part.computeVertexNormals();
+    if (U.length) part.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2));
+    part.userData.shared = true;
+    pivot.add(new THREE.Mesh(part, o.material));
+  }
+  pivot.userData.size = all.getSize(new THREE.Vector3());
+  scene.add(pivot);
+}
+
 function createRealMesh(id, rarity) {
   const M = models.get(id), R = REAL[id];
   const tier = weaponStats(id, rarity).rarity;
@@ -569,7 +651,7 @@ function createRealMesh(id, rarity) {
   group.add(model);
   // Seltenheit: kleines lackiertes Sternmotiv auf beiden Flanken, ab Episch leuchtende Ringe am Lauf,
   // Legendär zusätzlich ein Kristall auf dem Motiv
-  const g = [[], []];
+  const g = [[], []], rings = [[], []];
   const glow = new THREE.Color(accent).multiplyScalar(tier === 3 ? 2.6 : 2.2);
   const [fy, fz] = R.flank, size = R.flank[2] * 0.7;
   const h = 0.087 * size, l = 0.24 * size;
@@ -583,9 +665,10 @@ function createRealMesh(id, rarity) {
     for (let j = 0; j < 3; j++) part(g, new THREE.BoxGeometry(0.004, 0.046 * size, 0.008 * size), glow, x + sign * 0.003, fy - 0.01 * size, sz - (0.06 + 0.022 * j) * size, -0.36, true);
   }
   if (tier >= 2) {
+    // Panzerfaust: die Ringe sitzen auf der Rakete und gehen mit ihr (Nachladen)
     for (let j = 0; j < tier; j++) {
       const [z, r] = M.rings[j];
-      part(g, tube([[r, z + 0.005], [r, z - 0.005]], 14), glow, 0, R.bore, 0, 0, true);
+      part(R.warhead ? rings : g, tube([[r, z + 0.005], [r, z - 0.005]], 14), glow, 0, R.bore, 0, 0, true);
     }
     if (tier === 3) part(g, new THREE.OctahedronGeometry(0.02 * Math.max(size, 0.7)).scale(0.6, 1, 1), glow, M.flankX + 0.01, fy - 0.004 * size, fz + 0.021 * size, 0, true);
   }
@@ -597,9 +680,23 @@ function createRealMesh(id, rarity) {
     if (!i) addOutline(mesh, 0.0012);
     group.add(mesh);
   });
+  const head = rings[1].length && model.getObjectByName('kumo-warhead');
+  if (rings[1].length) {
+    const geometry = mergeGeometries(rings[1]);
+    rings[1].forEach((geo) => geo.dispose());
+    const mesh = new THREE.Mesh(geometry, luminous);
+    if (head) mesh.position.copy(head.position).negate();
+    (head || group).add(mesh);
+  }
   group.userData.muzzle = new THREE.Vector3(0, R.bore, R.muzzle);
   const pivot = R.bolt && model.getObjectByName('kumo-bolt');
   if (pivot) group.userData.bolt = { pivot, ...R.bolt };
+  // Nachladen: abnehmbares Teil (Magazin, Trommel, Rakete) mit Ruhelage
+  for (const key of ['mag', 'cyl', 'warhead']) {
+    const p = R[key] && model.getObjectByName(`kumo-${key}`);
+    if (p) group.userData.reload = { key, pivot: p, rest: p.position.clone(), size: new THREE.Vector3().copy(p.userData.size), ...R[key] };
+  }
+  if (R.port) group.userData.reload = { key: 'port', port: new THREE.Vector3(...R.port) };
   return group;
 }
 

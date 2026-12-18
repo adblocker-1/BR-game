@@ -1,7 +1,7 @@
 // Einfache KI-Gegner. Sie erzeugen dieselben Eingaben wie menschliche Spieler
 // (Tasten, Blickrichtung, Waffenslot) und durchlaufen damit dieselbe Simulation.
 import { KEY, PICKUP_RANGE, REVIVE_RANGE, CHUTE_AUTO_HEIGHT, CHUTE_MIN_HEIGHT, FALL_SAFE_HEIGHT } from '../../shared/constants.js';
-import { BASE_WEAPONS, weaponStats } from '../../shared/weapons.js';
+import { BASE_WEAPONS, weaponStats, magOf, canReload } from '../../shared/weapons.js';
 import { ROCKET } from '../../shared/rocket.js';
 import { fireAt } from '../../shared/ruins.js';
 import { ENTER_RANGE, vehicleDistance } from '../../shared/vehicles.js';
@@ -678,6 +678,15 @@ export class BotBrain {
       if (sprint && f > 0.35 && (!combat || intent.fleeing)) keys |= KEY.SPRINT;
     }
     if (intent.fire) keys |= KEY.FIRE;
+    // Ohne Gegner in Sicht ein halb leeres Magazin nachladen (Taste nur jeden zweiten Schritt: Flanke)
+    const held = p.slots[p.active];
+    if (!this.target && held && !p.reload && !p.gliding && !intent.fire) {
+      const W = BASE_WEAPONS[held.w];
+      if (W.type === 'gun' && magOf(held) < W.mag * 0.5 && canReload(held.w, magOf(held), held.ammo)) {
+        this.reloadToggle = !this.reloadToggle;
+        if (this.reloadToggle) keys |= KEY.RELOAD;
+      }
+    }
 
     const w = this.wantSlot;
     this.wantSlot = -1;

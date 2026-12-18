@@ -2,7 +2,7 @@
 // Änderungen hier wirken auf Simulation (Server) und Vorhersage (Client) gleichermaßen.
 
 export const GAME_NAME = 'Kumo Royale';
-export const PROTOCOL_VERSION = 16; // 16: Granaten (KEY.FRAG/KEY.SMOKE, Beute frag/smoke, fx gt/gx/gs, me.gr/me.gh); 15: Klettergrenze, Fallschirm im Spiel (mv[9..10]); 14: Mitfahrer
+export const PROTOCOL_VERSION = 17; // 17: Magazine (KEY.RELOAD, sl[3] = Schuss im Magazin, fx rd/rc); 16: Granaten (KEY.FRAG/KEY.SMOKE, Beute frag/smoke, fx gt/gx/gs, me.gr/me.gh); 15: Klettergrenze, Fallschirm im Spiel (mv[9..10]); 14: Mitfahrer
 
 // Simulation
 export const TICK_RATE = 30; // Server-Simulationsschritte pro Sekunde
@@ -98,8 +98,9 @@ export const KEY = Object.freeze({
   SEAT: 2048, // Platz im Fahrzeug wechseln (Flanke)
   FRAG: 4096, // Sprenggranate bereithalten (gehalten), Loslassen wirft
   SMOKE: 8192, // Rauchgranate bereithalten (gehalten), Loslassen wirft
+  RELOAD: 16384, // Nachladen (Flanke)
 });
-export const KEY_MASK = 16383;
+export const KEY_MASK = 32767;
 
 export const MAX_PITCH = 1.3;
 

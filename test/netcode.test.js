@@ -140,8 +140,8 @@ test('Echte Verbindung: bei zwei Eingaben pro Bild kommt jede an (früher nur je
   assert.ok(oldWay < 80, `alter Weg verliert Eingaben (${oldWay} von 80 angekommen)`);
 });
 
-test('Protokoll 16: gesammelte Eingaben, Ping-Messung, Granaten', () => {
-  assert.equal(PROTOCOL_VERSION, 16);
+test('Protokoll 17: gesammelte Eingaben, Ping-Messung, Granaten, Magazine', () => {
+  assert.equal(PROTOCOL_VERSION, 17);
 });
 
 // ---------- Uhr und Puffer ----------

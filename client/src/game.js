@@ -2,7 +2,8 @@
 import * as THREE from 'three';
 import { createWorld, groundHeight, reachableLoot, aimPivot, aimDirection, raycastWorld, canOpenChute, eyeHeight } from '../../shared/world.js';
 import { TICK_DT, FLAG, WATER_LEVEL, PICKUP_RANGE, KEY, MAX_PITCH, DOWN_HP, DOWN_BLEED, REVIVE_RANGE, CHUTE_AUTO_HEIGHT } from '../../shared/constants.js';
-import { WEAPON_IDS, RARITY_COLORS, weaponStats, weaponLabel, addBloom, decayBloom, spreadFactor, aimSpreadFactor } from '../../shared/weapons.js';
+import { WEAPON_IDS, RARITY_COLORS, weaponStats, weaponLabel, addBloom, decayBloom, spreadFactor, aimSpreadFactor, canReload, reloadCount } from '../../shared/weapons.js';
+import { reloadPlan, reloadPose, reloadState, setSpent } from './scene/reload.js';
 import { dragonAt, dragonYaw } from '../../shared/dragon.js';
 import { DragonModel } from './scene/dragon.js';
 import { createViewModel, poseViewModel, viewCamera, viewFovFor, viewPointToWorld, VIEW_LAYER } from './scene/viewmodel.js';
@@ -429,7 +430,11 @@ export class Game {
     this.localCd = 0;
     this.localBloom = 0;
     this.crossGap = -1;
-    this.predictedAmmo = 0;
+    this.predictedAmmo = 0; // alle Schuss der aktiven Waffe (Magazin + Reserve)
+    this.predictedMag = 0; // davon im Magazin
+    this.localReload = null; // eigenes Nachladen: { plan, el, mag0, slot, sound }
+    this.localReloadDone = false; // fertig, der Server meldet es aber noch als laufend
+    this.vmReloadSt = reloadState();
     this.activeSlot = 0;
     this.lastHp = 100;
     this.lastLootCount = 0;
@@ -621,8 +626,10 @@ export class Game {
   reconcile(me) {
     const prevMe = this.me;
     this.me = me;
-    this.predictedAmmo = me.sl[me.ac] ? me.sl[me.ac][1] : 0;
+    const held = me.sl[me.ac];
+    this.predictedAmmo = held ? held[1] : 0;
     this.activeSlot = me.ac;
+    this.syncReload(me, held);
     if (prevMe) {
       const countAmmo = (m) => m.sl.reduce((a, s) => a + (s ? s[1] : 0), 0);
       if (me.hp > prevMe.hp || me.ar > prevMe.ar || countAmmo(me) > countAmmo(prevMe) || me.sl.filter(Boolean).length > prevMe.sl.filter(Boolean).length
@@ -724,6 +731,10 @@ export class Game {
       this.handleRocketFx(f);
       return;
     }
+    if (f.k === 'rd' || f.k === 'rc') {
+      this.handleReloadFx(f);
+      return;
+    }
     if (f.k === 'gt' || f.k === 'gx' || f.k === 'gs') {
       this.handleGrenadeFx(f);
       return;
@@ -795,6 +806,88 @@ export class Game {
     }
   }
 
+  // ---------- Nachladen ----------
+
+  // Eigenes Nachladen beginnen (Taste R oder Schuss mit leerem Magazin); gleiche Bedingungen wie auf dem Server
+  startLocalReload(el = 0) {
+    if (this.localReload || !this.me || !this.local || this.local.gliding || this.local.drive || this.local.downed) return false;
+    if (this.heldGrenade()) return false;
+    const slot = this.me.sl[this.activeSlot];
+    if (!slot) return false;
+    const id = WEAPON_IDS[slot[0]];
+    if (!canReload(id, this.predictedMag, this.predictedAmmo)) return false;
+    const empty = this.predictedMag === 0;
+    const plan = reloadPlan(id, slot[2], empty, reloadCount(id, this.predictedMag, this.predictedAmmo));
+    if (!plan) return false;
+    this.localReload = { plan, el, mag0: this.predictedMag, slot: this.activeSlot, sound: this.sfx.reload(plan, 1, el) };
+    this.localReloadDone = false;
+    this.players.get(this.myId)?.model.reload(plan, el);
+    return true;
+  }
+
+  stopLocalReload() {
+    const R = this.localReload;
+    if (!R) return;
+    this.localReload = null;
+    R.sound?.gain.setValueAtTime(0, this.sfx.ctx?.currentTime || 0);
+    this.players.get(this.myId)?.model.stopReload();
+  }
+
+  // Jedes Bild: Ablauf weiter, Schrotflinte zählt Patronen mit, am Ende ist das Magazin voll
+  updateLocalReload(dt) {
+    const R = this.localReload;
+    if (!R) return;
+    if (!this.myAlive || this.local?.drive || this.local?.downed || this.local?.gliding || this.activeSlot !== R.slot) {
+      this.stopLocalReload();
+      return;
+    }
+    R.el += dt;
+    const P = R.plan;
+    if (P.style === 'shell') {
+      const loaded = Math.max(0, Math.min(P.shells, Math.floor((R.el - 0.6 * P.start) / P.per + 0.3)));
+      this.predictedMag = Math.min(this.predictedAmmo, R.mag0 + loaded);
+    }
+    if (R.el >= P.time) {
+      this.predictedMag = Math.min(this.predictedAmmo, R.mag0 + (P.style === 'shell' ? P.shells : reloadCount(P.id, R.mag0, this.predictedAmmo)));
+      this.localReload = null;
+      this.localReloadDone = true;
+    }
+  }
+
+  // Abgleich mit dem Server (Snapshot): Magazinstand übernehmen, außer das eigene Nachladen ist schon fertig,
+  // der Server rechnet aber noch. Lädt der Server nach, ohne dass es hier läuft (z. B. Eingabe verloren), mitlaufen;
+  // lädt er nicht nach, obwohl es hier läuft, abbrechen.
+  syncReload(me, held) {
+    const rl = me.rl || 0;
+    if (!rl) this.localReloadDone = false;
+    if (this.localReload && !rl && this.localReload.el > 0.45) this.stopLocalReload();
+    if (!(rl && this.localReloadDone) && !this.localReload) this.predictedMag = held ? (held[3] ?? held[1]) : 0;
+    if (rl && !this.localReload && !this.localReloadDone && held) {
+      this.predictedMag = held[3] ?? 0;
+      this.startLocalReload(rl[0]);
+    }
+  }
+
+  // Andere Spieler: Nachladen beginnt (rd) bzw. bricht ab (rc). Eigenes: nur, falls es hier noch nicht läuft.
+  handleReloadFx(f) {
+    if (f.s === this.myId) {
+      if (f.k === 'rc') this.stopLocalReload();
+      return;
+    }
+    const p = this.players.get(f.s);
+    if (!p) return;
+    if (f.k === 'rc') {
+      p.model.stopReload();
+      return;
+    }
+    const code = p.weapon ?? 0;
+    const plan = reloadPlan(WEAPON_IDS[code & 15] || 'blade', code >> 4, !!f.e, f.n);
+    if (!plan) return;
+    p.model.setWeapon(code);
+    p.model.reload(plan);
+    if (p.inView) this.sfx.reload(plan, this.sfx.spot(p.pos.x, p.pos.z, 30));
+  }
+
   // Panzerfaust: Rakete gestartet (rl) bzw. explodiert (rx)
   handleRocketFx(f) {
     if (f.k === 'rl') {
@@ -808,6 +901,7 @@ export class Game {
         this.effects.muzzle(muzzle);
         p.model.recoil();
       }
+      if (p) setSpent(p.model.currentWeaponMesh(), true); // Rakete ist weg, bis nachgeladen ist
       if (f.s !== this.myId) this.sfx.shotAt('rocket', f.x, f.z, 0.9);
       return;
     }
@@ -1100,6 +1194,8 @@ export class Game {
     if (w >= 0 && w !== this.activeSlot) {
       this.activeSlot = w;
       this.predictedAmmo = this.me.sl[w] ? this.me.sl[w][1] : 0;
+      this.predictedMag = this.me.sl[w] ? (this.me.sl[w][3] ?? this.me.sl[w][1]) : 0;
+      this.stopLocalReload(); // Waffenwechsel bricht das Nachladen ab (wie auf dem Server)
     }
     const yaw = ((this.input.yaw % TWO_PI) + TWO_PI) % TWO_PI;
     const inp = { s: ++this.seq, k: keys, y: yaw, p: Math.max(-MAX_PITCH, Math.min(MAX_PITCH, this.input.pitch)), w };
@@ -1109,6 +1205,7 @@ export class Game {
     this.lastKeys = keys;
     if (this.local && this.myAlive && !this.ended) {
       this.prediction.predict(inp.s, keys, yaw);
+      if (keys & KEY.RELOAD) this.startLocalReload();
       this.predictFire(keys);
     }
   }
@@ -1133,12 +1230,23 @@ export class Game {
       this.sfx.shot('blade');
       return;
     }
+    if (this.localReload) {
+      // Schrotflinte: Schießen bricht das Einlegen ab, sobald eine Patrone drin ist; sonst erst fertig laden
+      if (this.localReload.plan.style !== 'shell' || this.predictedMag <= 0) return;
+      this.stopLocalReload();
+    }
     if (this.predictedAmmo <= 0) {
       this.localCd = 0.25;
       this.hud.toast('Keine Munition – Munition aufsammeln oder Waffe wechseln (1/2/3)');
       return;
     }
+    if (this.predictedMag <= 0) {
+      // Magazin leer: automatisch nachladen (der Server macht dasselbe)
+      if (!this.startLocalReload()) this.localCd = 0.25;
+      return;
+    }
     this.predictedAmmo--;
+    this.predictedMag--;
     this.localCd = W.cooldown;
     this.localBloom = addBloom(W, this.localBloom || 0);
     const seatAt = this.local.passenger ? this.players.get(this.myId)?.pos : null; // Mitfahrer: dargestellter Platz
@@ -1152,6 +1260,7 @@ export class Game {
       if (vm) this.vmKick = 1;
       if (from) this.effects.muzzle(from);
       me?.model.recoil();
+      if (me) setSpent(me.model.currentWeaponMesh(), true); // Rakete ist weg, bis nachgeladen ist
       this.sfx.shot(id);
       this.trauma = Math.min(1, this.trauma + TRAUMA.rocket);
       return;
@@ -1813,7 +1922,8 @@ export class Game {
     const held = this.myAlive && !this.ended ? this.me?.sl[this.activeSlot] : null;
     const W = held ? weaponStats(WEAPON_IDS[held[0]], held[2]) : null;
     const canScope = !!(W?.aim && this.local && !gliding && !riding && !this.local.downed);
-    const want = canScope && this.input.aiming && !this.local.sprinting && !this.local.sliding;
+    // Beim Nachladen kommt die Waffe aus dem Visier
+    const want = canScope && this.input.aiming && !this.local.sprinting && !this.local.sliding && !this.localReload;
     if (want) {
       this.scopeZoom = W.aim.zoom;
       if (this.sightShown !== W.id) {
@@ -1886,6 +1996,7 @@ export class Game {
       if (this.vmBolt >= 1) this.vmBolt = 0;
     }
     this.updateCasings(dt);
+    this.updateLocalReload(dt);
     if (!show) {
       if (this.viewModel) this.viewModel.group.visible = false;
       this.vmSway.yaw = null;
@@ -1922,7 +2033,9 @@ export class Game {
     sw.x = THREE.MathUtils.damp(THREE.MathUtils.clamp(sw.x + dy * 0.6, -0.06, 0.06), 0, 9, dt);
     sw.y = THREE.MathUtils.damp(THREE.MathUtils.clamp(sw.y - dp * 0.6, -0.05, 0.05), 0, 9, dt);
     // Beim Repetieren mit Zielfernrohr sinkt die Waffe halb in die Hüfthaltung: Hand und Verschluss gut sichtbar
-    const e = aimable ? THREE.MathUtils.smoothstep(this.scopeT, 0.25, 1) * (1 - 0.6 * this.boltK) : 0;
+    // Nachladen: Waffe kommt aus dem Visier herunter
+    this.vmReloadK = THREE.MathUtils.damp(this.vmReloadK || 0, this.localReload ? 1 : 0, 12, dt);
+    const e = aimable ? THREE.MathUtils.smoothstep(this.scopeT, 0.25, 1) * (1 - 0.6 * this.boltK) * (1 - this.vmReloadK) : 0;
     const free = 1 - e; // Hüfthaltung: wippt und schwingt nach, im Visier ruhig
     const walk = free * (grounded ? THREE.MathUtils.smoothstep(speed, 0.5, 6) : 0);
     const bobX = Math.sin(this.vmBob) * 0.012 * walk;
@@ -1943,7 +2056,10 @@ export class Game {
       return;
     }
     const bolt = this.vmBolt > 0 ? Math.min(1, this.vmBolt) : 0;
-    poseViewModel(vm, { e, bob: [bobX, bobY], sway: [sw.x, sw.y], run: this.vmSprint, kick: this.vmKick, bolt });
+    const R = this.localReload;
+    if (vm.gun.userData.reload?.key === 'warhead' && !R) setSpent(vm.gun, this.predictedMag <= 0);
+    const reload = reloadPose(vm.gun, R?.plan, R ? R.el : -1, vm.fore || this.tmpV.set(0, 0, 0), this.vmReloadSt);
+    poseViewModel(vm, { e, bob: [bobX, bobY], sway: [sw.x, sw.y], run: this.vmSprint * (1 - (this.vmReloadK || 0)), kick: this.vmKick, bolt, reload });
   }
 
   // Leere Hülse fliegt beim Zurückziehen des Verschlusses rechts aus dem Auswurffenster (nur Ich-Sicht)
@@ -2033,7 +2149,8 @@ export class Game {
     const downed = !!(this.myAlive && this.local?.downed);
     if (me) {
       hud.setHealth(me.hp, me.ar, downed ? DOWN_HP : this.myStats?.hp, downed);
-      hud.setSlots(me.sl, this.activeSlot, this.predictedAmmo, me.gr, [this.input.binds.label('frag'), this.input.binds.label('smoke')]);
+      hud.setReload(this.localReload ? Math.min(1, this.localReload.el / this.localReload.plan.time) : null);
+      hud.setSlots(me.sl, this.activeSlot, [this.predictedMag, this.predictedAmmo], me.gr, [this.input.binds.label('frag'), this.input.binds.label('smoke')]);
       if (me.hp < this.lastHp && me.out) hud.damageFlash(0.35);
       this.lastHp = me.hp;
       hud.setNavigation(this.zone, this.myAlive ? this.local : null, this.input.yaw, !!me.out);
