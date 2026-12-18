@@ -14,7 +14,7 @@ import { initSurfaces, setSurfaceResolution } from './scene/surfaces.js';
 import { CharacterModel } from './scene/characters.js';
 import { Effects, createZoneMesh, createLootMesh, disposeObject } from './scene/effects.js';
 import { createRenderPipeline, setupLights } from './scene/pipeline.js';
-import { loadSettings, saveSettings, renderQuality, frameGate, WORLD_KEYS, PRESET_KEYS } from './graphics.js';
+import { loadSettings, saveSettings, renderQuality, frameGate, WORLD_KEYS, PRESET_KEYS, DynamicResolution, hasStoredSettings, detectPreset, defaultSettings } from './graphics.js';
 import { applyPaperScene, applyMapMood } from './scene/paper.js';
 import { Predictor } from './prediction.js';
 import { NetClock, pickSnapshots, moveFactor, perfNetText } from './netclock.js';
@@ -79,6 +79,17 @@ const _axisZ = new THREE.Vector3(0, 0, 1);
 // Figuren näher als das (m) bleiben immer gezeichnet: ihr Schatten kann von außerhalb ins Bild fallen
 // (Schattenkamera reicht ±48 m um die Kamera, siehe pipeline.js)
 const CULL_NEAR = 50;
+
+// Name der Grafikkarte, soweit der Browser ihn verrät (für die Voreinstellung beim ersten Start)
+function gpuName(renderer) {
+  try {
+    const gl = renderer.getContext();
+    const ext = gl.getExtension('WEBGL_debug_renderer_info');
+    return String(gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER) || '');
+  } catch {
+    return '';
+  }
+}
 const _frustum = new THREE.Frustum();
 const _projView = new THREE.Matrix4();
 const _sphere = new THREE.Sphere();
@@ -122,7 +133,13 @@ export class Game {
     this.grenades.onBounce = (g) => this.sfx.grenadeBounce(this.sfx.spot(g.x, g.z, 45, 1, g.y));
     this.menu = null;
     this.joining = false;
-    this.graphics = loadSettings();
+    // Erster Start: Voreinstellung nach Grafikkarte (schwache eingebaute Grafik → Mittel, Software → Niedrig)
+    if (hasStoredSettings()) this.graphics = loadSettings();
+    else {
+      this.graphics = defaultSettings(detectPreset(gpuName(this.renderer), navigator.hardwareConcurrency || 0));
+      saveSettings(this.graphics);
+    }
+    this.dynRes = new DynamicResolution();
     this.lastDraw = 0;
     this.fpsFrames = 0;
     this.fpsSince = 0;
@@ -157,6 +174,7 @@ export class Game {
     this.quality = renderQuality(this.graphics);
     setSurfaceResolution(this.quality.textures);
     this.pipeline = createRenderPipeline(this.renderer, this.scene, this.camera, this.quality);
+    this.dynRes?.reset(); // neue Einstellungen: wieder bei voller Auflösung anfangen
     this.effects.amount = this.quality.particles;
     const size = this.quality.shadows || 512;
     this.sun.castShadow = this.quality.shadows > 0;
@@ -166,6 +184,20 @@ export class Game {
       this.sun.shadow.map = null;
     }
     this.pipeline.setSize(window.innerWidth, window.innerHeight);
+  }
+
+  // Dynamische Auflösung (nur in der Partie): 3D-Bild bei zu wenigen FPS in Stufen bis 70 % weicher rechnen
+  updateDynamicResolution(frameMs) {
+    if (!this.graphics.dynamicRes || !this.active) {
+      if (this.pipeline.dynamicScale !== 1) {
+        this.dynRes.reset();
+        this.pipeline.setDynamicScale(1);
+      }
+      return;
+    }
+    const limit = this.graphics.fpsLimit;
+    const k = this.dynRes.update(frameMs, limit > 0 && limit < 60 ? limit : 60);
+    if (k !== null) this.pipeline.setDynamicScale(k);
   }
 
   // Papierlook: alle Figuren zur Kamera flach drücken (nach der Kamerabewegung, direkt vor dem Zeichnen)
@@ -348,7 +380,10 @@ export class Game {
     const span = now - this.fpsSince;
     if (span >= 500) {
       const parts = [];
-      if (showFps) parts.push(`${Math.round((this.fpsFrames * 1000) / span)} FPS`);
+      if (showFps) {
+        const k = this.pipeline.dynamicScale;
+        parts.push(`${Math.round((this.fpsFrames * 1000) / span)} FPS${k < 1 ? ` · Auflösung ${Math.round(k * 100)} %` : ''}`);
+      }
       if (showNet) parts.push(perfNetText(this.active ? this.rtt : null, this.active && this.timeOffset !== null ? this.clock : null));
       this.hud.setPerf?.(parts.join(' · '));
       this.fpsFrames = 0;
@@ -1306,7 +1341,9 @@ export class Game {
     // FPS-Limit: Bilder auslassen, bis der Abstand reicht
     const draw = frameGate(now, this.lastDraw, this.graphics.fpsLimit);
     if (draw < 0) return;
+    const frameMs = now - this.lastDraw;
     this.lastDraw = draw;
+    this.updateDynamicResolution(frameMs);
     this.countFps(now);
     // Der erste Frame-Zeitstempel kann vor dem Ende der Initialisierung liegen.
     const dt = THREE.MathUtils.clamp((now - this.last) / 1000, 0, 0.25);

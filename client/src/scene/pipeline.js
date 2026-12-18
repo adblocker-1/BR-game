@@ -92,8 +92,12 @@ export function setupLights(scene) {
  * Ohne Leuchten, Kontaktschatten und Kantenglättung wird direkt gerendert (schnellster Weg).
  */
 export function createRenderPipeline(renderer, scene, camera, q) {
-  // Auflösungsskala: Anteil der Bildschirmauflösung (hochauflösende Bildschirme höchstens doppelt)
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2) * q.resolution);
+  // Auflösungsskala: Anteil der Bildschirmauflösung. Hochauflösende Bildschirme höchstens q.pixelRatio-fach
+  // (Hoch 1,5×, Ultra 2×); dynamicScale senkt sie bei Bedarf weiter (dynamische Auflösung)
+  const basePixelRatio = () => Math.min(window.devicePixelRatio || 1, q.pixelRatio || 2) * q.resolution;
+  let dynamicScale = 1;
+  let cssSize = [1, 1];
+  renderer.setPixelRatio(basePixelRatio());
   renderer.shadowMap.enabled = q.shadows > 0;
   renderer.shadowMap.type = THREE.PCFShadowMap;
   // Matrizen einmal je Bild und nur für Sichtbares (statt vor jedem der bis zu drei Szenendurchgänge)
@@ -120,12 +124,23 @@ export function createRenderPipeline(renderer, scene, camera, q) {
   return {
     quality: q,
     setSize(w, h) {
+      cssSize = [w, h];
+      renderer.setPixelRatio(basePixelRatio() * dynamicScale);
       renderer.setSize(w, h, false);
       if (composer) {
         composer.setPixelRatio(renderer.getPixelRatio());
         composer.setSize(w, h);
       }
       paper?.uniforms.uRes.value.set(w * renderer.getPixelRatio(), h * renderer.getPixelRatio());
+    },
+    // Dynamische Auflösung: Anteil der eingestellten Auflösung (0,7–1)
+    setDynamicScale(k) {
+      if (k === dynamicScale) return;
+      dynamicScale = k;
+      this.setSize(cssSize[0], cssSize[1]);
+    },
+    get dynamicScale() {
+      return dynamicScale;
     },
     render() {
       updateMatrices();

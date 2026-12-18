@@ -27,6 +27,8 @@ export function mountSettingsTabs(dialog) {
 const GROUPS = [
   { title: 'Bild', items: [
     { key: 'resolution', label: 'Auflösungsskala', type: 'range', min: 50, max: 100, step: 5, unit: ' %', hint: 'Weniger = schneller, aber unschärfer' },
+    { key: 'dynamicRes', label: 'Dynamische Auflösung', type: 'toggle', hint: 'Fällt die Bildrate unter 60, wird das 3D-Bild in Stufen bis 70 % weicher gerechnet und später wieder scharf. Menüs und Anzeigen bleiben scharf.' },
+    { key: 'pixelRatio', label: 'Pixeldichte', type: 'select', levels: LEVELS.pixelRatio, hint: 'Nur bei hochauflösenden Bildschirmen (Skalierung über 100 %): wie viele Bildpunkte je Anzeigepunkt höchstens gerechnet werden. 2× = volle Schärfe, braucht aber viel Grafikleistung' },
     { key: 'antialias', label: 'Kantenglättung', type: 'select', levels: LEVELS.antialias },
     { key: 'fov', label: 'Sichtfeld', type: 'range', min: 60, max: 100, step: 1, unit: '°', hint: 'Wie viel du von der Welt siehst (Standard 70°)' },
     { key: 'fpsLimit', label: 'FPS-Limit', type: 'select', levels: LEVELS.fpsLimit },

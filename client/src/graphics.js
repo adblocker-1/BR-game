@@ -48,6 +48,14 @@ export const LEVELS = {
     { value: 'off', label: 'Aus' },
     { value: 'smaa', label: 'SMAA' },
   ],
+  // Höchste Pixeldichte auf hochauflösenden Bildschirmen (Windows-Skalierung 125–200 %, Retina):
+  // 2× heißt bei 200 % Skalierung volle Bildschirmauflösung, kostet aber viermal so viele Pixel wie 1×
+  pixelRatio: [
+    { value: 1, label: '1×' },
+    { value: 1.25, label: '1,25×' },
+    { value: 1.5, label: '1,5×' },
+    { value: 2, label: '2× (volle Schärfe)' },
+  ],
   fpsLimit: [
     { value: 30, label: '30' },
     { value: 60, label: '60' },
@@ -58,25 +66,25 @@ export const LEVELS = {
 };
 
 // Werte, die eine Voreinstellung festlegt
-export const PRESET_KEYS = ['resolution', 'antialias', 'shadows', 'contactShadows', 'reflections', 'bloom', 'viewRange', 'grass', 'terrain', 'textures', 'figures', 'particles', 'ambience'];
+export const PRESET_KEYS = ['resolution', 'pixelRatio', 'antialias', 'shadows', 'contactShadows', 'reflections', 'bloom', 'viewRange', 'grass', 'terrain', 'textures', 'figures', 'particles', 'ambience'];
 
 export const PRESETS = {
-  low: { label: 'Niedrig', resolution: 70, antialias: 'off', shadows: 0, contactShadows: false, reflections: false, bloom: false, viewRange: 50, grass: 0, terrain: 3.5, textures: 0, figures: 'low', particles: 0.4, ambience: 0.4 },
-  medium: { label: 'Mittel', resolution: 85, antialias: 'off', shadows: 1024, contactShadows: false, reflections: false, bloom: true, viewRange: 80, grass: 45000, terrain: 2.5, textures: 0, figures: 'medium', particles: 0.7, ambience: 0.7 },
-  high: { label: 'Hoch', resolution: 100, antialias: 'smaa', shadows: 2048, contactShadows: true, reflections: true, bloom: true, viewRange: 100, grass: 110000, terrain: 1.75, textures: 0, figures: 'high', particles: 1, ambience: 1 },
-  ultra: { label: 'Ultra', resolution: 100, antialias: 'smaa', shadows: 4096, contactShadows: true, reflections: true, bloom: true, viewRange: 100, grass: 110000, terrain: 1.75, textures: 4096, figures: 'high', particles: 1, ambience: 1 },
+  low: { label: 'Niedrig', resolution: 70, pixelRatio: 1, antialias: 'off', shadows: 0, contactShadows: false, reflections: false, bloom: false, viewRange: 50, grass: 0, terrain: 3.5, textures: 0, figures: 'low', particles: 0.4, ambience: 0.4 },
+  medium: { label: 'Mittel', resolution: 85, pixelRatio: 1.25, antialias: 'off', shadows: 1024, contactShadows: false, reflections: false, bloom: true, viewRange: 80, grass: 45000, terrain: 2.5, textures: 0, figures: 'medium', particles: 0.7, ambience: 0.7 },
+  high: { label: 'Hoch', resolution: 100, pixelRatio: 1.5, antialias: 'smaa', shadows: 2048, contactShadows: true, reflections: true, bloom: true, viewRange: 100, grass: 110000, terrain: 1.75, textures: 0, figures: 'high', particles: 1, ambience: 1 },
+  ultra: { label: 'Ultra', resolution: 100, pixelRatio: 2, antialias: 'smaa', shadows: 4096, contactShadows: true, reflections: true, bloom: true, viewRange: 100, grass: 110000, terrain: 1.75, textures: 4096, figures: 'high', particles: 1, ambience: 1 },
 };
 export const PRESET_ORDER = ['low', 'medium', 'high', 'ultra'];
 
 // Persönliche Vorlieben, die keine Voreinstellung ändert
-export const PERSONAL_DEFAULTS = { fov: 70, fpsLimit: 0, showFps: false, showNet: false, shake: 100, speedlines: true };
+export const PERSONAL_DEFAULTS = { fov: 70, fpsLimit: 0, dynamicRes: true, showFps: false, showNet: false, shake: 100, speedlines: true };
 
 // Welche Werte die Welt neu aufbauen (Gras, Gelände, Spiegelung, belebte Details, Rauch)
 export const WORLD_KEYS = ['grass', 'terrain', 'textures', 'reflections', 'particles', 'ambience'];
 
 const RANGES = { resolution: [50, 100], viewRange: [40, 100], fov: [60, 100], shake: [0, 100] };
-const BOOLS = ['contactShadows', 'reflections', 'bloom', 'showFps', 'showNet', 'speedlines'];
-const CHOICES = { antialias: 'antialias', shadows: 'shadows', grass: 'grass', terrain: 'terrain', textures: 'textures', figures: 'figures', particles: 'amount', ambience: 'amount', fpsLimit: 'fpsLimit' };
+const BOOLS = ['dynamicRes', 'contactShadows', 'reflections', 'bloom', 'showFps', 'showNet', 'speedlines'];
+const CHOICES = { pixelRatio: 'pixelRatio', antialias: 'antialias', shadows: 'shadows', grass: 'grass', terrain: 'terrain', textures: 'textures', figures: 'figures', particles: 'amount', ambience: 'amount', fpsLimit: 'fpsLimit' };
 
 export function defaultSettings(preset = 'high') {
   const p = PRESETS[preset] || PRESETS.high;
@@ -111,6 +119,79 @@ export function applyPreset(s, preset) {
   const out = { ...s, preset };
   for (const k of PRESET_KEYS) out[k] = PRESETS[preset][k];
   return out;
+}
+
+// Gibt es schon gespeicherte Einstellungen (sonst: erster Start)?
+export function hasStoredSettings(storage = globalThis.localStorage) {
+  return !!(storage?.getItem(STORAGE_KEY) || storage?.getItem(OLD_QUALITY_KEY));
+}
+
+/**
+ * Voreinstellung für den ersten Start aus der Grafikkarte (WebGL-Renderer-Name) und den CPU-Kernen.
+ * Software-Grafik → Niedrig, eingebaute Grafik (Intel, AMD-APU, Handy-Chips) oder ≤ 4 Kerne → Mittel, sonst Hoch.
+ */
+export function detectPreset(gpu = '', cores = 8) {
+  const g = String(gpu).toLowerCase();
+  if (/swiftshader|llvmpipe|softpipe|basic render|software|microsoft basic/.test(g)) return 'low';
+  const integrated = /intel|\buhd\b|iris|hd graphics|radeon\(tm\) graphics|radeon graphics|vega \d|\bmali|adreno|powervr|apple gpu/.test(g);
+  if (integrated || (cores > 0 && cores <= 4)) return 'medium';
+  return 'high';
+}
+
+/**
+ * Dynamische Auflösung: hält die Bildrate, indem das 3D-Bild bei Bedarf in Stufen bis 70 % weicher
+ * gerechnet wird (Menüs und Anzeigen bleiben scharf). Hat das Gerät wieder Luft, geht es langsam zurück.
+ * update(ms) bekommt den Abstand zum letzten Bild und gibt die neue Skala zurück, wenn sie sich ändert, sonst null.
+ */
+export class DynamicResolution {
+  constructor({ min = 0.7, step = 0.1 } = {}) {
+    this.min = min;
+    this.step = step;
+    this.reset();
+  }
+
+  reset() {
+    this.scale = 1;
+    this.avg = 0;
+    this.slowT = 0; // wie lange schon zu langsam (s)
+    this.fastT = 0; // wie lange schon im Ziel (s)
+    this.raiseWait = 4; // so lange im Ziel bleiben, bevor die Auflösung wieder steigt (s)
+    this.sinceRaise = Infinity;
+  }
+
+  // target: gewünschte Bildrate (60, oder das FPS-Limit, wenn es darunter liegt)
+  update(ms, target = 60) {
+    if (!(ms > 0) || ms > 250) return null; // Tab im Hintergrund, Ladepause
+    const goal = 1000 / target;
+    this.avg = this.avg ? this.avg + (ms - this.avg) * 0.05 : ms;
+    const dt = ms / 1000;
+    this.sinceRaise += dt;
+    if (this.avg > goal * 1.15) {
+      this.slowT += dt;
+      this.fastT = 0;
+    } else {
+      this.slowT = 0;
+      if (this.avg < goal * 1.05) this.fastT += dt;
+    }
+    if (this.slowT > 1 && this.scale > this.min + 1e-6) {
+      // Kurz nach dem Hochschalten wieder zu langsam: nächstes Hochschalten erst später versuchen
+      if (this.sinceRaise < 3) this.raiseWait = Math.min(30, this.raiseWait * 2);
+      return this.set(this.scale - this.step);
+    }
+    if (this.fastT > this.raiseWait && this.scale < 1 - 1e-6) {
+      this.sinceRaise = 0;
+      return this.set(this.scale + this.step / 2);
+    }
+    return null;
+  }
+
+  set(v) {
+    this.scale = Math.round(Math.min(1, Math.max(this.min, v)) * 100) / 100;
+    this.slowT = 0;
+    this.fastT = 0;
+    this.avg = 0;
+    return this.scale;
+  }
 }
 
 export function loadSettings(storage = globalThis.localStorage) {
@@ -148,6 +229,7 @@ export function renderQuality(s) {
   const loot = 0.4 + 0.6 * view;
   return {
     resolution: s.resolution / 100,
+    pixelRatio: s.pixelRatio,
     antialias: s.antialias,
     shadows: s.shadows,
     contactShadows: s.contactShadows,
