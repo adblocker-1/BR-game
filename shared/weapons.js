@@ -111,6 +111,28 @@ export const RARITY_MOD = {
   reload: [1, 0.95, 0.9, 0.85], // Nachladezeit
 };
 
+// Magazin einer Waffe im Inventar: slot.ammo = alle Schuss (Magazin + Reserve), slot.mag = davon im Magazin.
+// Fehlt mag (ältere Felder), gilt die Waffe als voll geladen.
+export function magOf(slot) {
+  if (!slot) return 0;
+  const W = BASE_WEAPONS[slot.w];
+  if (!W || W.type !== 'gun') return 0;
+  if (!Number.isInteger(slot.mag)) slot.mag = Math.min(W.mag, slot.ammo);
+  return slot.mag = Math.max(0, Math.min(slot.mag, slot.ammo, W.mag));
+}
+
+// Kann nachgeladen werden? (Magazin nicht voll und Reserve vorhanden)
+export function canReload(id, mag, ammo) {
+  const W = BASE_WEAPONS[id];
+  return !!W && W.type === 'gun' && mag < W.mag && ammo > mag;
+}
+
+// Patronen, die ein Nachladen einlegt (Schrotflinte: so viele wie fehlen bzw. vorhanden sind)
+export function reloadCount(id, mag, ammo) {
+  const W = BASE_WEAPONS[id];
+  return Math.max(0, Math.min(W.mag, ammo) - mag);
+}
+
 // Dauer eines Nachladevorgangs (s): Magazinwaffen am Stück, Schrotflinte je Patrone (n = Anzahl Patronen)
 export function reloadTime(W, empty, n = W.mag) {
   const k = RARITY_MOD.reload[W.rarity ?? 0];

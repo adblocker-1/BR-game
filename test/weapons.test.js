@@ -205,6 +205,8 @@ test('Server: Zielen (Tastenbit) verringert die Streuung der Schüsse', () => {
     for (let i = 0; i < 40; i++) {
       p.cooldown = 0;
       p.bloom = 0;
+      p.reload = null; // Streuung messen, nicht nachladen: Magazin jedes Mal voll
+      delete p.slots[1].mag;
       room.fire(p);
     }
     room.hitscan = orig;

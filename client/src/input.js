@@ -14,6 +14,7 @@ export class Input {
     this.useLatch = false;
     this.vehicleLatch = false; // Ein-/Aussteigen: ein Tastendruck = ein Eingabepaket mit KEY.VEHICLE
     this.seatLatch = false; // Platz im Fahrzeug wechseln: ein Tastendruck = ein Eingabepaket mit KEY.SEAT
+    this.reloadLatch = false; // Nachladen: ebenso ein Eingabepaket mit KEY.RELOAD
     this.lastLookAt = 0; // Zeitpunkt der letzten Kamerabewegung (Fahrzeugkamera folgt sonst von selbst)
     this.fireLatch = false; // kurzer Klick zwischen zwei Eingabepaketen soll trotzdem schießen
     this.jumpLatch = false; // ebenso ein kurzer Sprungtipp (wichtig für den Doppelsprung)
@@ -64,6 +65,7 @@ export class Input {
     this.useLatch = false;
     this.vehicleLatch = false;
     this.seatLatch = false;
+    this.reloadLatch = false;
     this.fireLatch = false;
     this.jumpLatch = false;
     this.fragLatch = false;
@@ -140,6 +142,7 @@ export class Input {
       if (action === 'use' && !repeat) this.useLatch = true;
       if (action === 'vehicle' && !repeat) this.vehicleLatch = true;
       if (action === 'seat' && !repeat) this.seatLatch = true;
+      if (action === 'reload' && !repeat) this.reloadLatch = true;
       if (action === 'fire' && !repeat) this.fireLatch = true;
       if (action === 'jump' && !repeat) this.jumpLatch = true;
       // Granate: auch ein ganz kurzer Tastendruck kommt als „halten, dann loslassen“ beim Server an
@@ -163,6 +166,7 @@ export class Input {
       this.useLatch = false;
       this.vehicleLatch = false;
       this.seatLatch = false;
+      this.reloadLatch = false;
       this.fireLatch = false;
       this.jumpLatch = false;
       this.fragLatch = false;
@@ -194,6 +198,10 @@ export class Input {
     if (this.seatLatch) {
       bits |= KEY.SEAT;
       this.seatLatch = false;
+    }
+    if (this.reloadLatch) {
+      bits |= KEY.RELOAD;
+      this.reloadLatch = false;
     }
     if (b.held('frag', k) || this.fragLatch) bits |= KEY.FRAG;
     if (b.held('smoke', k) || this.smokeLatch) bits |= KEY.SMOKE;

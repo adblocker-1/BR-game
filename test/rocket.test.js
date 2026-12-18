@@ -97,6 +97,10 @@ function giveRocket(p, ammo = 3) {
 
 // Einen Schuss abgeben und warten, bis alle Raketen explodiert sind. Liefert die gesammelten Effekte.
 function fireAndWait(room, p, maxTicks = 150) {
+  // Magazin der Panzerfaust fasst eine Rakete: zwischen zwei Testschüssen gilt sie als nachgeladen
+  const slot = p.slots[p.active];
+  if (slot) delete slot.mag;
+  p.reload = null;
   const fx = [];
   const grab = () => fx.push(...room.fx);
   room.queueInput('sock-1', { s: seq.n++, k: KEY.FIRE, y: p.yaw, p: p.pitch, w: -1 });

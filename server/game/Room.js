@@ -8,7 +8,7 @@ import {
 import { sanitizeTeamSize, teamForIndex } from '../../shared/teams.js';
 import { sanitizeView } from '../../shared/view.js';
 import { CHARACTER_IDS, BOT_NAMES, characterStats } from '../../shared/characters.js';
-import { WEAPON_IDS, weaponIndex, weaponStats, clampRarity, BASE_WEAPONS, damageAtDistance, addBloom, decayBloom, spreadFactor, aimSpreadFactor, ammoFromBox, capAmmo } from '../../shared/weapons.js';
+import { WEAPON_IDS, weaponIndex, weaponStats, clampRarity, BASE_WEAPONS, damageAtDistance, addBloom, decayBloom, spreadFactor, aimSpreadFactor, ammoFromBox, capAmmo, magOf, canReload, reloadCount, reloadTime, RARITY_MOD } from '../../shared/weapons.js';
 import { ROCKET, createRocket, rocketStep, rocketWorldHit, rocketAdvance, impactPoint, splashFactor } from '../../shared/rocket.js';
 import {
   GRENADE_KINDS, GRENADE_MAX, GRENADE_PICKUP, THROW, FRAG, SMOKE,
@@ -166,7 +166,7 @@ export class Room {
       yaw: 0, pitch: 0, hp: stats.hp, maxHp: stats.hp, armor: 0, alive: true, stats,
       slots: emptySlots(stats), active: 0, cooldown: 0, bloom: 0,
       // Granaten [Spreng, Rauch], bereitgehaltene Art (0 = keine, 1 = Spreng, 2 = Rauch), Wurfpause
-      gren: [0, 0], grenHold: 0, throwCd: 0,
+      gren: [0, 0], grenHold: 0, throwCd: 0, reload: null,
       queue: [], tokens: 3, lastSeq: -1, lastQueuedSeq: -1, lastInputAt: 0, prevKeys: 0,
       kills: 0, damage: 0, place: 0, killedBy: null, zoneAcc: 0, fireAcc: 0, brain: null,
       hist: [], viewT: null, vehicle: null, seat: 0, leanUntil: 0,
@@ -637,6 +637,7 @@ export class Room {
     p.throwCd = Math.max(0, p.throwCd - dt);
     if (p.downed || p.vehicle) p.grenHold = 0; // bereitgehaltene Granate wird wieder eingesteckt
     if (p.downed) {
+      if (p.reload) this.stopReload(p);
       // Niedergeschlagen: nur kriechen (stepPlayer begrenzt die Tasten), kein Kampf, keine Beute, kein Fahrzeug
       stepPlayer(this.world, p, inp.k, inp.y, dt);
       if (this.vehicleList.length) pushOutOfVehicles(p, this.vehicleList);
@@ -670,7 +671,61 @@ export class Room {
     if (p.bloom) p.bloom = held ? decayBloom(weaponStats(held.w, held.r), p.bloom, dt) : 0;
     if ((edge & KEY.USE) && !p.gliding && !useTaken && !this.tryStartRevive(p)) this.tryPickupWeapon(p);
     this.handleThrow(p, inp.k);
+    this.updateReload(p, dt);
+    if ((edge & KEY.RELOAD) && !p.reviving) this.startReload(p);
     if ((inp.k & KEY.FIRE) && !p.gliding && !p.reviving && !p.grenHold && p.cooldown <= 0) this.fire(p);
+  }
+
+  // ---------- Nachladen ----------
+
+  // Nachladen beginnen (Taste R oder Schuss mit leerem Magazin). Nicht im Gleitflug, am Steuer, niedergeschlagen
+  // oder mit bereitgehaltener Granate.
+  startReload(p) {
+    const slot = p.slots[p.active];
+    if (!slot || p.reload || p.gliding || p.downed || p.grenHold || (p.vehicle && p.seat === 0)) return false;
+    const W = weaponStats(slot.w, slot.r);
+    if (W.type !== 'gun') return false;
+    const mag = magOf(slot);
+    if (!canReload(slot.w, mag, slot.ammo)) return false;
+    const n = reloadCount(slot.w, mag, slot.ammo);
+    const empty = mag === 0;
+    const k = RARITY_MOD.reload[W.rarity];
+    const shell = W.reloadStyle === 'shell';
+    p.reload = {
+      slot: p.active, t: 0, time: reloadTime(W, empty, n), n, empty, mag0: mag, shell,
+      // Schrotflinte: Patrone i liegt im Rohr bei intro + (i + 0,7) · per (wie die Animation in reload.js)
+      intro: shell ? 0.6 * W.reloadStart * k : 0, per: shell ? W.reload * k : 0,
+    };
+    p.bloom = 0;
+    this.fx.push({ k: 'rd', s: p.id, e: empty ? 1 : 0, n });
+    return true;
+  }
+
+  stopReload(p) {
+    if (!p.reload) return;
+    p.reload = null;
+    this.fx.push({ k: 'rc', s: p.id });
+  }
+
+  // Läuft jeden Schritt: bricht ab bei Waffenwechsel, Gleitflug, Niederschlag, Steuer oder Granate;
+  // am Ende ist das Magazin voll (Schrotflinte: Patrone für Patrone)
+  updateReload(p, dt) {
+    const R = p.reload;
+    if (!R) return;
+    const slot = p.slots[R.slot];
+    if (!slot || p.active !== R.slot || p.downed || p.gliding || p.grenHold || (p.vehicle && p.seat === 0)) {
+      this.stopReload(p);
+      return;
+    }
+    R.t += dt;
+    if (R.shell) {
+      const loaded = Math.max(0, Math.min(R.n, Math.floor((R.t - R.intro) / R.per + 0.3)));
+      slot.mag = Math.min(slot.ammo, R.mag0 + loaded);
+    }
+    if (R.t >= R.time - 1e-6) {
+      slot.mag = Math.min(slot.ammo, R.mag0 + R.n);
+      p.reload = null;
+    }
   }
 
   // ---------- Granaten ----------
@@ -852,6 +907,7 @@ export class Room {
     p.cooldown = Math.max(0, p.cooldown - dt);
     p.bloom = 0;
     p.aiming = false;
+    if (p.reload) this.stopReload(p);
     if (edge & KEY.VEHICLE) {
       this.exitVehicle(p);
       return;
@@ -879,6 +935,8 @@ export class Room {
     if (!gun) p.aiming = false;
     const firing = (keys & KEY.FIRE) !== 0 && gun;
     if (hasCabin(v.type) && (p.aiming || firing)) p.leanUntil = this.time + LEAN_OUT_SECONDS;
+    this.updateReload(p, dt);
+    if (edge & KEY.RELOAD) this.startReload(p);
     if (firing && p.cooldown <= 0) this.fire(p);
   }
 
@@ -1235,7 +1293,19 @@ export class Room {
       p.cooldown = 0.25;
       return;
     }
+    const mag = magOf(slot);
+    if (p.reload) {
+      // Schrotflinte: Schießen bricht das Einlegen ab, sobald eine Patrone drin ist; sonst wird erst fertig geladen
+      if (!p.reload.shell || mag <= 0) return;
+      this.stopReload(p);
+    }
+    if (mag <= 0) {
+      // Magazin leer: automatisch nachladen
+      if (!this.startReload(p)) p.cooldown = 0.25;
+      return;
+    }
     slot.ammo -= 1;
+    slot.mag = mag - 1;
     p.cooldown = W.cooldown;
     const piv = aimPivot(p, p.yaw);
     const base = aimDirection(p.yaw, p.pitch);
@@ -1931,7 +2001,10 @@ export class Room {
         dv: viewer.vehicle && viewer.seat === 0 ? serializeDrive(viewer.vehicle) : null,
         // Als Mitfahrer: [Fahrzeug-ID, Platz]
         vs: viewer.vehicle && viewer.seat > 0 ? [viewer.vehicle.id, viewer.seat] : 0,
-        sl: viewer.slots.map((sl) => (sl ? [WEAPON_IDS.indexOf(sl.w), sl.ammo, sl.r] : null)),
+        // Waffen: [Index, alle Schuss, Seltenheit, davon im Magazin]
+        sl: viewer.slots.map((sl) => (sl ? [WEAPON_IDS.indexOf(sl.w), sl.ammo, sl.r, magOf(sl)] : null)),
+        // Nachladen: [vergangene Zeit, Dauer] oder 0
+        rl: viewer.reload ? [r2(viewer.reload.t), r2(viewer.reload.time)] : 0,
         ac: viewer.active,
         gr: [viewer.gren[0], viewer.gren[1]], // Granaten [Spreng, Rauch]
         gh: viewer.grenHold,
