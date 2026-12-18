@@ -87,7 +87,7 @@ export class Room {
    * @param {string} [opts.map] Karten-ID aus shared/maps.js (Standard: Bergtal)
    * @param {boolean} [opts.fillBots]
    * @param {number} [opts.teamSize] 1 = Solo, 2 = Duo, 4 = Squad
-   * @param {string} [opts.view] 'third' = Schulterkamera, 'first' = nur Ich-Perspektive (für alle in der Partie)
+   * @param {string} [opts.view] immer 'first' (nur Ich-Perspektive, seit 1.35.0)
    */
   constructor(opts) {
     this.id = opts.id;

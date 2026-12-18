@@ -1,12 +1,12 @@
-// Perspektive einer Partie (gemeinsam für Server und Client): eigener Spielmodus, gilt für alle Teilnehmer.
-// 'third' = Schulterkamera (3. Person), 'first' = nur Ich-Perspektive (1. Person).
-export const VIEWS = ['third', 'first'];
+// Perspektive einer Partie (gemeinsam für Server und Client). Seit 1.35.0 gibt es nur noch die
+// Ich-Perspektive ('first'), auch beim Absprung, am Steuer und beim Zuschauen. Ältere Clients, die
+// 'third' schicken, landen ebenfalls in einer 1.-Person-Partie.
+export const VIEWS = ['first'];
 
-// Ungültige Werte ergeben die Schulterkamera
-export function sanitizeView(raw) {
-  return raw === 'first' ? 'first' : 'third';
+export function sanitizeView() {
+  return 'first';
 }
 
-export function viewName(view) {
-  return sanitizeView(view) === 'first' ? '1. Person' : '3. Person';
+export function viewName() {
+  return '1. Person';
 }

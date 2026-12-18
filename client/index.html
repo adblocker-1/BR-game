@@ -66,8 +66,6 @@
             <div id="map-list" class="map-list" role="radiogroup" aria-label="Karte"></div>
             <span class="pick-label" aria-hidden="true">Modus</span>
             <div id="team-list" class="map-list team-list" role="radiogroup" aria-label="Modus: Solo, Duo oder Squad"></div>
-            <span class="pick-label" aria-hidden="true">Sicht</span>
-            <div id="view-list" class="map-list view-list" role="radiogroup" aria-label="Perspektive: 3. oder 1. Person"></div>
             <div id="account-box" class="account-box" aria-live="polite">
               <span id="account-label">Gast:</span> <b id="account-name">…</b>
               <span id="account-badge" class="account-badge" hidden>Konto</span>
@@ -237,6 +235,13 @@
         <canvas id="minimap" width="180" height="180"></canvas>
         <div id="alive-info" class="pill"></div>
         <ul id="killfeed" class="killfeed"></ul>
+      </div>
+      <!-- Höhenmesser nach dem Absprung vom Drachen: Höhe über dem Boden, Fallgeschwindigkeit, Schirmhöhe -->
+      <div id="altimeter" class="altimeter hidden" aria-live="off">
+        <span class="alt-label">Höhe</span>
+        <b id="alt-value">0 m</b>
+        <div class="alt-scale"><i id="alt-chute" title="Schirm öffnet automatisch"></i><span id="alt-marker"></span></div>
+        <span id="alt-speed">↓ 0 km/h</span>
       </div>
       <div id="glide-tip" class="pill"><kbd>WASD</kbd> Gleiten · <kbd>Shift</kbd> Schneller sinken</div>
       <div id="crosshair"><i></i><i></i><i></i><i></i></div>

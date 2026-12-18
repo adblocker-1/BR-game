@@ -4,7 +4,7 @@ import { TICK_DT } from '../../shared/constants.js';
 import { Room } from './Room.js';
 import { sanitizeCharacter, sanitizeMode, sanitizeRoomCode, sanitizeMap, sanitizeTeam, defaultName } from './validation.js';
 import { teamPlayerCount, teamModeName } from '../../shared/teams.js';
-import { sanitizeView, viewName } from '../../shared/view.js';
+import { sanitizeView } from '../../shared/view.js';
 import { getMap } from '../../shared/maps.js';
 
 export class RoomManager {
@@ -113,7 +113,7 @@ export class RoomManager {
     });
     room.creatorIp = ip;
     this.rooms.set(id, room);
-    this.log.info(`[Raum ${id}] erstellt (${mode}, ${map.name}, ${teamModeName(team)}, ${viewName(view)}${code ? `, Code ${code}` : ''})`);
+    this.log.info(`[Raum ${id}] erstellt (${mode}, ${map.name}, ${teamModeName(team)}${code ? `, Code ${code}` : ''})`);
     return room;
   }
 
@@ -158,12 +158,12 @@ export class RoomManager {
       if (!room) {
         const refused = this.canCreateRoom(ip);
         if (refused) return { ok: false, error: refused };
-        // Private Räume: Karte, Teamgröße und Perspektive bestimmt, wer den Raum anlegt
+        // Private Räume: Karte und Teamgröße bestimmt, wer den Raum anlegt
         room = this.createRoom('multi', code, ip, mapId, teamSize, view);
       }
     } else {
-      // Öffentliches Matchmaking getrennt nach Karte, Teamgröße und Perspektive (1.-Person-Spieler nur unter sich)
-      room = [...this.rooms.values()].find((r) => r.mode === 'multi' && !r.code && r.map.id === mapId && r.teamSize === teamSize && r.view === view && r.canJoin());
+      // Öffentliches Matchmaking getrennt nach Karte und Teamgröße (alle Partien in der 1. Person)
+      room = [...this.rooms.values()].find((r) => r.mode === 'multi' && !r.code && r.map.id === mapId && r.teamSize === teamSize && r.canJoin());
       if (!room) {
         const refused = this.canCreateRoom(ip);
         if (refused) return { ok: false, error: refused };

@@ -126,7 +126,7 @@ async function play(mode, values) {
   menu.setBusy(true);
   // Während des Beitritts den Hauptthread für die Serverantwort freihalten.
   game.joining = true;
-  const res = await net.join({ mode, character: values.character, code: values.code, map: values.map, team: values.team, view: values.view });
+  const res = await net.join({ mode, character: values.character, code: values.code, map: values.map, team: values.team, view: 'first' });
   game.joining = false;
   menu.setBusy(false);
   if (phase !== 'joining') return;
@@ -211,7 +211,7 @@ net.on('matchStart', (data) => {
   } else if (data.mode === 'single') notice = `Solo · ${bots} KI-Gegner`;
   else if (data.humans <= 1) notice = `Nur KI-Gegner · ${bots} Bots`;
   else notice = `${data.humans} Menschen · ${bots} KI-Gegner`;
-  hud.setAiNotice(data.view === 'first' ? `${notice} · 1. Person` : notice);
+  hud.setAiNotice(notice);
   updateLockOverlay();
 });
 

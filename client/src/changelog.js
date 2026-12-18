@@ -6,6 +6,20 @@
 
 export const CHANGELOG = [
   {
+    version: '1.35.0',
+    date: '2026-12-18',
+    title: 'Nur noch Ich-Perspektive',
+    changes: [
+      { type: 'besser', text: 'Kumo Royale spielt sich jetzt immer in der 1. Person. Die Auswahl „Sicht“ im Menü ist weg, alle Partien (Einzel- und Mehrspieler, Solo, Duo und Squad) laufen in der Ich-Perspektive, und alle Spieler landen wieder in denselben Lobbys.' },
+      { type: 'neu', text: 'Auf dem Drachen siehst du deine Figur noch von hinten und hast die ganze Karte im Blick. Sobald du abspringst, fährt die Kamera in gut einer Sekunde in die Augen deiner Figur: Im freien Fall und am Schirm bist du in der Ich-Sicht, beim Blick nach oben siehst du den offenen Schirm.' },
+      { type: 'neu', text: 'Höhenmesser beim Absprung: Links zeigt ein Zettel deine Höhe über dem Boden, eine Skala bis zur Flughöhe mit roter Marke bei 20 m (dort öffnet der Schirm automatisch) und deine Fallgeschwindigkeit in km/h. Er erscheint nur nach dem Absprung vom Drachen und verschwindet bei der Landung.' },
+      { type: 'besser', text: 'Der Drache fliegt höher (160 statt 92 m). Der freie Fall dauert dadurch etwa doppelt so lange.' },
+      { type: 'neu', text: 'Am Steuer sitzt du im Fahrzeug: im Jeep mit Lenkrad, Motorhaube und Scheibenrahmen vor dir, auf dem Motorrad mit dem Lenker im Blick.' },
+      { type: 'neu', text: 'Nach dem Ausscheiden schaust du anderen Spielern direkt über die Augen zu und siehst, wohin sie blicken.' },
+      { type: 'fix', text: 'Das Bild zeigte die Kamera ein Bild zu spät (fiel bei schnellen Drehungen als leichtes Nachziehen auf). Das eigene Fahrzeug blieb nach weiten Sprüngen manchmal unsichtbar.' },
+    ],
+  },
+  {
     version: '1.34.0',
     date: '2026-12-18',
     title: 'Mehr Bilder pro Sekunde',
