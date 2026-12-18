@@ -119,7 +119,8 @@ export class BotBrain {
     return this.applyThrow(this.toInput(dt, intent), dt);
   }
 
-  // Granate werfen: Taste kurz halten (Blick auf die Wurfrichtung), dann loslassen
+  // Granate werfen: Taste halten (Blick auf die Wurfrichtung), loslassen und den Blick halten, bis die Granate
+  // die Hand verlassen hat (THROW.release nach dem Loslassen)
   applyThrow(out, dt) {
     const plan = this.throwPlan;
     if (!plan) return out;
@@ -128,7 +129,7 @@ export class BotBrain {
     out.p = plan.pitch;
     out.k &= ~KEY.FIRE;
     if (plan.hold > 0) out.k |= plan.key;
-    else this.throwPlan = null;
+    else if (plan.hold < -(THROW.release + 0.1)) this.throwPlan = null;
     this.aimYaw = plan.yaw;
     return out;
   }
@@ -158,7 +159,7 @@ export class BotBrain {
     }
     let yaw = yawTo(dx, dz) + (this.rand() - 0.5) * 0.08 * this.aimSkill;
     yaw = ((yaw % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
-    this.throwPlan = { key: kind === 'frag' ? KEY.FRAG : KEY.SMOKE, yaw, pitch: best, hold: 0.3 + this.rand() * 0.2 };
+    this.throwPlan = { key: kind === 'frag' ? KEY.FRAG : KEY.SMOKE, yaw, pitch: best, hold: THROW.cock + this.rand() * 0.2 };
     this.nextThrow = this.room.time + THROW_PAUSE + this.rand() * 4;
   }
 

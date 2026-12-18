@@ -981,6 +981,17 @@ export class Sfx {
     this.layerNoise(out, t + 0.16, { dur: 0.22, f: 600 * p, f2: 2400, q: 1.2, gain: 0.32, attack: 0.08 });
   }
 
+  // Sicherungsstift wird gezogen: helles Klicken mit kurzem Metallschaben
+  grenadePin(spot = 1) {
+    const v = this.voice(spot, 0.2, 0.08);
+    if (!v) return;
+    const { out, t } = v;
+    const p = vary(1, 0.05);
+    this.layerNoise(out, t, { dur: 0.05, f: 5200 * p, f2: 3600, q: 3, gain: 0.12 });
+    this.layerTone(out, t + 0.045, { f: 3400 * p, f2: 3100, dur: 0.05, gain: 0.04, type: 'triangle' });
+    this.layerNoise(out, t + 0.045, { dur: 0.02, f: 6000 * p, q: 6, gain: 0.22 });
+  }
+
   // Granate schlägt auf: kurzes metallisches Klacken
   grenadeBounce(spot = 1) {
     const v = this.voice(spot, 0.25, 0.1);

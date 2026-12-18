@@ -6,6 +6,16 @@
 
 export const CHANGELOG = [
   {
+    version: '1.38.0',
+    date: '2026-12-18',
+    title: 'Pull the pin, wind up, throw',
+    changes: [
+      { type: 'neu', text: 'Grenades now have a throw animation: your weapon drops, your right hand brings up the grenade, your left hand pulls the pin (with a click), then you wind up over your shoulder and hold the grenade cocked while the key is held.' },
+      { type: 'neu', text: 'Releasing the key swings your arm forward and the grenade leaves your hand; on frag grenades the spoon flies off. Then your weapon comes back up.' },
+      { type: 'besser', text: 'If you only tap the grenade key, the throw happens right after the wind-up (about 0.6 s) instead of instantly. You cannot aim down sights while holding a grenade.' },
+    ],
+  },
+  {
     version: '1.37.0',
     date: '2026-12-18',
     title: 'Kumo Royale is now in English',

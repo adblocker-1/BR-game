@@ -166,7 +166,7 @@ export class Room {
       yaw: 0, pitch: 0, hp: stats.hp, maxHp: stats.hp, armor: 0, alive: true, stats,
       slots: emptySlots(stats), active: 0, cooldown: 0, bloom: 0,
       // Granaten [Spreng, Rauch], bereitgehaltene Art (0 = keine, 1 = Spreng, 2 = Rauch), Wurfpause
-      gren: [0, 0], grenHold: 0, throwCd: 0, reload: null,
+      gren: [0, 0], grenHold: 0, grenHoldT: 0, grenLet: 0, throwCd: 0, reload: null,
       queue: [], tokens: 3, lastSeq: -1, lastQueuedSeq: -1, lastInputAt: 0, prevKeys: 0,
       kills: 0, damage: 0, place: 0, killedBy: null, zoneAcc: 0, fireAcc: 0, brain: null,
       hist: [], viewT: null, vehicle: null, seat: 0, leanUntil: 0,
@@ -635,7 +635,7 @@ export class Room {
     p.prevKeys = inp.k;
     p.aiming = (inp.k & KEY.AIM) !== 0 && !p.downed;
     p.throwCd = Math.max(0, p.throwCd - dt);
-    if (p.downed || p.vehicle) p.grenHold = 0; // bereitgehaltene Granate wird wieder eingesteckt
+    if (p.downed || p.vehicle) p.grenHold = p.grenLet = 0; // bereitgehaltene Granate wird wieder eingesteckt
     if (p.downed) {
       if (p.reload) this.stopReload(p);
       // Niedergeschlagen: nur kriechen (stepPlayer begrenzt die Tasten), kein Kampf, keine Beute, kein Fahrzeug
@@ -670,7 +670,7 @@ export class Room {
     const held = p.slots[p.active];
     if (p.bloom) p.bloom = held ? decayBloom(weaponStats(held.w, held.r), p.bloom, dt) : 0;
     if ((edge & KEY.USE) && !p.gliding && !useTaken && !this.tryStartRevive(p)) this.tryPickupWeapon(p);
-    this.handleThrow(p, inp.k);
+    this.handleThrow(p, inp.k, dt);
     this.updateReload(p, dt);
     if ((edge & KEY.RELOAD) && !p.reviving) this.startReload(p);
     if ((inp.k & KEY.FIRE) && !p.gliding && !p.reviving && !p.grenHold && p.cooldown <= 0) this.fire(p);
@@ -731,12 +731,20 @@ export class Room {
   // ---------- Granaten ----------
 
   // Granatentaste gedrückt halten = Granate bereithalten (der Client zeigt die Flugbahn), loslassen = werfen.
+  // Erst wird der Stift gezogen und ausgeholt (THROW.cock): Wer früher loslässt, wirft danach. Die Granate
+  // verlässt die Hand THROW.release nach Beginn des Wurfschwungs (passend zur Animation in der Ich-Sicht).
   // Solange eine Granate bereitgehalten wird, schießt man nicht.
-  handleThrow(p, keys) {
+  handleThrow(p, keys, dt) {
     if (p.grenHold) {
       const k = p.grenHold - 1;
-      if (keys & GRENADE_KEYS[k]) return;
+      p.grenHoldT += dt;
+      if (!p.grenLet) {
+        if (keys & GRENADE_KEYS[k]) return;
+        p.grenLet = Math.max(THROW.cock, p.grenHoldT) + THROW.release; // losgelassen: Wurfzeitpunkt
+      }
+      if (p.grenHoldT + 1e-6 < p.grenLet) return;
       p.grenHold = 0;
+      p.grenLet = 0;
       if (!p.gliding && !p.reviving && p.gren[k] > 0) this.throwGrenade(p, k);
       return;
     }
@@ -744,6 +752,8 @@ export class Room {
     for (let k = 0; k < GRENADE_KEYS.length; k++) {
       if ((keys & GRENADE_KEYS[k]) && p.gren[k] > 0) {
         p.grenHold = k + 1;
+        p.grenHoldT = 0;
+        p.grenLet = 0;
         return;
       }
     }
