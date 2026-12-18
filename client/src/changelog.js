@@ -6,6 +6,17 @@
 
 export const CHANGELOG = [
   {
+    version: '1.33.0',
+    date: '2026-12-18',
+    title: 'Magazine und Nachladen',
+    changes: [
+      { type: 'neu', text: 'Jede Waffe hat ein Magazin: Pistole 12, Revolver 6, MP 30, Schrotflinte 6, Sturmflinte 8, Gewehr 30, MG 45, Falkenauge 10, Präzisionsgewehr 5, Panzerfaust 1 Rakete. Die Anzeige unten zeigt Schuss im Magazin / Reserve.' },
+      { type: 'neu', text: 'Nachladen mit R (in der Tastenbelegung änderbar) oder automatisch, wenn das Magazin leer ist. Ein leeres Magazin dauert länger, weil zusätzlich durchgeladen wird. Höhere Seltenheit lädt schneller (bis −15 %). Ein Balken über der Mitte zeigt den Fortschritt.' },
+      { type: 'neu', text: 'Nachladeanimationen in der Ich- und Schulterperspektive: Magazin raus, neues rein, Ladehebel ziehen; beim Revolver Trommel ausschwenken und Schnelllader; bei der Schrotflinte Patrone für Patrone, dazwischen schießen bricht ab; bei der Panzerfaust neuer Gefechtskopf. Andere Spieler sehen und hören dein Nachladen.' },
+      { type: 'besser', text: 'Waffenwechsel, Einsteigen als Fahrer oder Niedergeschlagenwerden bricht das Nachladen ab. Die KI lädt in ruhigen Momenten nach.' },
+    ],
+  },
+  {
     version: '1.32.0',
     date: '2026-12-17',
     title: 'Ich-Sicht überarbeitet, echter Zoom und Repetieren',
