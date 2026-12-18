@@ -1,0 +1,168 @@
+/* HUD-Aufteilung (1.36.0): Karte oben links, Zähler oben rechts, Team und eigene Lebenspunkte unten links,
+   Waffen unten rechts. Look wie bisher: Papier, Tusche, Klebeband, Stempel. */
+
+#hud { --hud-pad: clamp(10px, 1.2vw, 18px); }
+
+/* ---------- Oben links: Minikarte mit Klebeband, darunter Zone und Weg ---------- */
+.hud-tl {
+  position: absolute; top: var(--hud-pad); left: var(--hud-pad);
+  display: flex; flex-direction: column; gap: 7px; align-items: flex-start; max-width: min(360px, 40vw);
+}
+.hud-tl::before {
+  content: ''; position: absolute; top: -7px; left: clamp(48px, 5vw, 78px); width: 64px; height: 20px; z-index: 2;
+  transform: rotate(-4deg); background: var(--tape-2, #f1b2c3cc);
+  clip-path: polygon(4% 0, 96% 6%, 100% 50%, 96% 100%, 3% 94%, 0 50%);
+}
+#hud .hud-tl #minimap {
+  width: clamp(150px, 12.5vw, 220px); height: clamp(150px, 12.5vw, 220px);
+  transform: rotate(-1.4deg); margin-bottom: 4px;
+}
+.hud-tl > #ai-notice { max-width: 100%; }
+
+/* ---------- Oben rechts: Zählerfelder und Abschussliste ---------- */
+.hud-tr {
+  position: absolute; top: var(--hud-pad); right: var(--hud-pad);
+  display: flex; flex-direction: column; gap: 8px; align-items: flex-end;
+}
+.hud-stats { display: flex; gap: 6px; }
+.hud-stats .stat {
+  display: flex; flex-direction: column; align-items: center; min-width: 58px; padding: 3px 9px 4px;
+  color: var(--ink); background: var(--paper-bg); border: 1.5px solid var(--ink); border-radius: 1px;
+  box-shadow: 2px 3px 0 #2a211840; font-family: var(--type); line-height: 1.05;
+}
+.hud-stats .stat:nth-child(odd) { transform: rotate(-1.2deg); }
+.hud-stats .stat:nth-child(even) { transform: rotate(.9deg); }
+.hud-stats .stat small { font-size: .62rem; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; color: var(--ink-2); }
+.hud-stats .stat b { font: 700 1.35rem/1.05 var(--serif); }
+.hud-stats .stat b i { font-size: .7rem; font-style: normal; font-family: var(--type); color: var(--ink-2); margin-left: 1px; }
+.hud-stats .stat.kills b { color: var(--stamp); }
+
+/* ---------- Unten links: Team, darunter die eigene Figur ---------- */
+.hud-bl {
+  position: absolute; left: var(--hud-pad); bottom: var(--hud-pad);
+  width: clamp(250px, 20vw, 330px); display: flex; flex-direction: column; gap: 6px;
+}
+#hud .team-panel { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 5px; width: 88%; }
+#hud .team-panel li {
+  display: grid; grid-template-columns: 10px 1fr auto; column-gap: 6px; row-gap: 2px; align-items: center;
+  padding: 4px 8px 5px; color: var(--ink); background: var(--paper-bg); border: 1.5px solid var(--ink);
+  border-left: 5px solid var(--mc); border-radius: 1px; box-shadow: 2px 3px 0 #2a211840;
+  font-family: var(--type); font-size: .76rem; animation: none;
+}
+#hud .team-panel li:nth-child(odd) { transform: rotate(-.6deg); }
+#hud .team-panel li:nth-child(even) { transform: rotate(.5deg); }
+#hud .team-panel li i { width: 10px; height: 10px; border-radius: 50%; background: var(--mc); border: 1.5px solid var(--ink); }
+#hud .team-panel li b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 800; }
+#hud .team-panel li .st { font-size: .62rem; text-transform: uppercase; letter-spacing: .04em; }
+#hud .team-panel li .tb { grid-column: 1 / -1; position: relative; overflow: hidden; background: #2a21181a; border: 1px solid #2a211866; }
+#hud .team-panel li .tb span { position: absolute; left: 0; top: 0; bottom: 0; }
+#hud .team-panel li .ta { height: 4px; }
+#hud .team-panel li .ta span { background: repeating-linear-gradient(-45deg, var(--indigo) 0 3px, #5b7bb5 3px 5px); }
+#hud .team-panel li .th { height: 7px; }
+#hud .team-panel li .th span { background: repeating-linear-gradient(-45deg, #2f8a64 0 4px, #4cae86 4px 6px); }
+#hud .team-panel li.down, #hud .team-panel li.revive { background: #ffe3dd; }
+#hud .team-panel li.down .st, #hud .team-panel li.revive .st { color: var(--stamp); font-weight: 800; }
+#hud .team-panel li.down .th span { background: repeating-linear-gradient(-45deg, #c4392f 0 4px, #e0685c 4px 6px); animation: pulse .8s infinite; }
+#hud .team-panel li.revive .th span { background: repeating-linear-gradient(-45deg, #d08a1a 0 4px, #f2b134 4px 6px); }
+#hud .team-panel li.out { opacity: .55; }
+#hud .team-panel li.out b { text-decoration: line-through; }
+
+/* Eigene Anzeige: Name, Schild in vier Platten, Lebenspunkte */
+.me-card {
+  position: relative; display: flex; flex-direction: column; gap: 5px; padding: 7px 10px 9px;
+  color: var(--ink); background: var(--paper-bg); border: 1.5px solid var(--ink); border-radius: 1px;
+  box-shadow: 3px 5px 0 #2a211855, 0 8px 18px #1a10062e; font-family: var(--type); transform: rotate(-.6deg);
+}
+.me-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.me-head i { flex: none; width: 11px; height: 11px; border-radius: 50%; border: 1.5px solid var(--ink); }
+.me-head i[hidden] { display: none; }
+.me-head b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .86rem; font-weight: 800; color: var(--stamp); }
+.me-head #armor-text { flex: none; font-size: .66rem; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--indigo); }
+.me-head #armor-text.none { color: var(--ink-2); opacity: .7; }
+#hud .me-card .bar { box-shadow: none; }
+#hud .me-card .bar.armor { height: 12px; }
+#hud .me-card .bar.hp { height: 24px; }
+/* Trennstriche: jede Platte = 25 Schild */
+#hud .me-card .bar.armor::after {
+  content: ''; position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(90deg, transparent calc(25% - 1px), var(--ink) calc(25% - 1px) calc(25% + 1px), transparent calc(25% + 1px) calc(50% - 1px),
+    var(--ink) calc(50% - 1px) calc(50% + 1px), transparent calc(50% + 1px) calc(75% - 1px), var(--ink) calc(75% - 1px) calc(75% + 1px), transparent calc(75% + 1px));
+}
+#hud .me-card .bar span { font-size: .9rem; font-weight: 800; }
+
+/* ---------- Unten rechts: Waffen ---------- */
+.hud-br { position: absolute; right: var(--hud-pad); bottom: var(--hud-pad); }
+.weapons { display: flex; flex-direction: column; align-items: flex-end; gap: 7px; font-family: var(--type); color: var(--ink); }
+.weapons .icon { display: block; background-position: center; background-size: contain; background-repeat: no-repeat; }
+
+/* Übrige Plätze: kleine Karteikarten */
+.wpn-minis { display: flex; gap: 6px; }
+.wpn-mini {
+  display: flex; align-items: center; gap: 6px; padding: 3px 8px; height: 30px;
+  background: var(--paper-bg); border: 1.5px solid var(--ink); border-top: 3px solid var(--rc, var(--ink)); border-radius: 1px;
+  box-shadow: 2px 3px 0 #2a211840; font-size: .7rem; font-weight: 700; opacity: .9;
+}
+.wpn-mini:nth-child(odd) { transform: rotate(.8deg); }
+.wpn-mini:nth-child(even) { transform: rotate(-.7deg); }
+.wpn-mini .icon { width: 58px; height: 20px; }
+.wpn-mini .name { max-width: 96px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wpn-mini .ammo { font: 700 .85rem var(--serif); }
+.wpn-mini.empty { opacity: .5; border-top-color: var(--ink-2); }
+.weapons .key {
+  display: inline-grid; place-items: center; min-width: 16px; height: 16px; padding: 0 3px; flex: none;
+  font-size: .64rem; font-weight: 800; color: var(--ink); border: 1.5px solid var(--ink); border-radius: 2px; background: #fff8;
+}
+
+.wpn-row { display: flex; align-items: flex-end; gap: 8px; }
+
+/* Aktive Waffe: große Karteikarte mit Symbol, Name, Stufe und Munition */
+.wpn-card {
+  position: relative; width: clamp(250px, 19vw, 320px);
+  display: grid; grid-template-columns: auto 1fr auto; grid-template-areas: 'key tier tier' 'icon icon icon' 'name name ammo';
+  align-items: center; column-gap: 7px; padding: 6px 12px 8px;
+  background: linear-gradient(180deg, transparent 26px, #8fa9cf44 26px 27px, transparent 27px), var(--paper-bg);
+  border: 1.5px solid var(--ink); border-top: 5px solid var(--rc, var(--ink)); border-radius: 1px;
+  box-shadow: 3px 6px 0 #2a211855, 0 10px 20px #1a10062e; transform: rotate(-1deg);
+}
+.wpn-card.r3 { box-shadow: 3px 6px 0 #2a211855, 0 0 18px #ffb30088; }
+.wpn-card .key { grid-area: key; }
+.wpn-card .tier { grid-area: tier; justify-self: end; font-size: .62rem; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; color: var(--rc); }
+.wpn-card .icon { grid-area: icon; height: clamp(52px, 4.4vw, 74px); margin: 2px 0; }
+.wpn-card .name {
+  grid-area: name; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .9rem; font-weight: 800;
+  background: linear-gradient(transparent 55%, #ffd95ab3 55% 92%, transparent 92%); justify-self: start;
+}
+.wpn-card .ammo { grid-area: ammo; display: flex; align-items: baseline; gap: 3px; font-family: var(--serif); }
+.wpn-card .ammo big { font-size: 2.1rem; font-weight: 700; line-height: .9; }
+.wpn-card .ammo small { font-size: .85rem; font-weight: 700; color: var(--ink-2); }
+.wpn-card .ammo.low big { color: var(--stamp); }
+.wpn-card.empty { grid-template-areas: 'key name'; grid-template-columns: auto 1fr; opacity: .6; }
+
+/* Granaten: zwei kleine Felder links neben der Waffe */
+.weapons .grenades { display: flex; flex-direction: column; gap: 5px; }
+.gren {
+  display: flex; align-items: center; gap: 5px; padding: 3px 7px;
+  background: var(--paper-bg); border: 1.5px solid var(--ink); border-radius: 1px; box-shadow: 2px 3px 0 #2a211840;
+}
+.gren:nth-child(1) { transform: rotate(1.4deg); }
+.gren:nth-child(2) { transform: rotate(-1deg); }
+.gren .gicon { width: 12px; height: 15px; flex: none; border: 2px solid var(--ink); }
+.gren.frag .gicon { border-radius: 50% 50% 45% 45%; background: radial-gradient(circle at 35% 35%, #9fb37a, #4f5d3a 70%); }
+.gren.smoke .gicon { border-radius: 3px; background: linear-gradient(#8f969e 0 30%, #e9eef4 30% 55%, #8f969e 55%); }
+.gren .n { font: 700 1.05rem var(--serif); min-width: 12px; text-align: center; }
+.gren.empty { opacity: .45; }
+
+/* ---------- Kleine Fenster ---------- */
+@media (max-width: 1100px), (max-height: 640px) {
+  .hud-bl { width: 220px; }
+  .wpn-card { width: 220px; }
+  .wpn-card .ammo big { font-size: 1.6rem; }
+  .wpn-mini .name { display: none; }
+  .hud-stats .stat { min-width: 46px; padding: 2px 6px 3px; }
+  .hud-stats .stat b { font-size: 1.05rem; }
+  #hud .hud-tl #minimap { width: 120px; height: 120px; }
+}
+@media (max-height: 520px) {
+  #hud .team-panel li .st { display: none; }
+  .wpn-card .icon { height: 38px; }
+}

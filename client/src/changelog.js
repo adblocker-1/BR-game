@@ -6,6 +6,16 @@
 
 export const CHANGELOG = [
   {
+    version: '1.36.0',
+    date: '2026-12-18',
+    title: 'Neue Anordnung der Anzeigen',
+    changes: [
+      { type: 'besser', text: 'Die Minikarte steht jetzt oben links, darunter Zone und Weg zur Zone. Oben rechts zählen kleine Felder Übrige, Teams und K. o., darunter die Abschussliste.' },
+      { type: 'besser', text: 'Unten links stehen dein Team und darunter deine eigene Anzeige mit Name, Schild (vier Platten zu je 25) und Lebenspunkten.' },
+      { type: 'neu', text: 'Unten rechts zeigt eine große Karteikarte die Waffe in der Hand mit Bild, Name, Stufe und Munition (Magazin groß, Reserve klein, rot wenn das Magazin fast leer ist). Die anderen Waffenplätze stehen klein darüber, die Granaten links daneben.' },
+    ],
+  },
+  {
     version: '1.34.0',
     date: '2026-12-18',
     title: 'Mehr Bilder pro Sekunde',

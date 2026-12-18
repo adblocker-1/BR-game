@@ -85,18 +85,11 @@ body.paper #hud #match-info.danger { color: #fff; background: var(--stamp); bord
 body.paper #hud #zone-arrow { background: var(--ink); color: var(--pp); }
 body.paper #hud #ai-notice { background: var(--pp-2); font-size: .7rem; }
 /* Minikarte als eingeklebte Karte */
-body.paper .hud-tr { position: absolute; }
-body.paper .hud-tr::before {
-  content: ''; position: absolute; top: -7px; right: 30%; width: 64px; height: 20px; z-index: 2;
-  transform: rotate(4deg); background: var(--tape-2);
-  clip-path: polygon(4% 0, 96% 6%, 100% 50%, 96% 100%, 3% 94%, 0 50%);
-}
 body.paper #hud #minimap {
   border: 6px solid var(--pp); border-bottom-width: 14px; border-radius: 1px;
   box-shadow: 2px 4px 0 #2a211840, 0 8px 18px #1a10063d; transform: rotate(1.6deg);
   filter: sepia(.45) saturate(.85) contrast(1.05);
 }
-body.paper #hud #alive-info { transform: rotate(-1deg); }
 body.paper #hud .killfeed li { clip-path: var(--torn); padding-bottom: 7px; border-bottom: 0; }
 body.paper .killfeed li b.me { color: var(--stamp); }
 body.paper .killfeed li i { color: var(--indigo); }
@@ -106,16 +99,6 @@ body.paper #hud .bar.hp:not(.low) div { background: repeating-linear-gradient(-4
 body.paper #hud .bar.hp.low div { background: repeating-linear-gradient(-45deg, var(--stamp) 0 5px, #e0685c 5px 8px); }
 body.paper #hud .bar.armor div { background: repeating-linear-gradient(-45deg, var(--indigo) 0 5px, #5b7bb5 5px 8px); }
 body.paper #hud .bar span { color: var(--ink); font-family: var(--type); text-shadow: 0 0 3px var(--pp), 0 0 3px var(--pp), 0 0 3px var(--pp); }
-body.paper .hud-bl, body.paper .slots { transform: none; }
-/* Waffen als Karteikarten */
-body.paper #hud .slot {
-  color: var(--ink); background: linear-gradient(180deg, transparent 22px, #8fa9cf44 22px 23px, transparent 23px), var(--paper-bg);
-  border-width: 4px 1.5px 1.5px; border-radius: 1px; font-family: var(--type); box-shadow: 2px 3px 0 #2a211840;
-}
-body.paper #hud .slot:nth-child(2) { transform: rotate(1.2deg); }
-body.paper #hud .slot:nth-child(3) { transform: rotate(-1deg); }
-body.paper #hud .slot.active { background: linear-gradient(transparent 55%, #ffd95ab3 55% 90%, transparent 90%), var(--paper-bg); transform: translateY(-7px) rotate(-2deg); box-shadow: 3px 6px 0 #2a211855; }
-body.paper .slot .ammo { font-family: var(--serif); }
 /* Fadenkreuz und Treffer in Tusche */
 body.paper #crosshair i { background: var(--ink); box-shadow: 0 0 0 1.5px var(--pp); }
 body.paper #hitmarker { filter: grayscale(1) brightness(.25); }

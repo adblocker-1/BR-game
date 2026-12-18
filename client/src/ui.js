@@ -73,21 +73,34 @@ export class Hud {
     this.root.classList.remove('downed');
   }
 
-  // Team-Übersicht links: rows = [{ id, name, hp, armor, maxHp, state: 'ok'|'down'|'revive'|'out', color, me }]
+  // Team-Übersicht unten links (über der eigenen Anzeige): rows = [{ id, name, hp, armor, maxHp,
+  // state: 'ok'|'down'|'revive'|'out', color, me }]. Die eigene Zeile steht nicht in der Liste, sondern ist die
+  // große Anzeige darunter.
   setTeam(rows) {
     const key = rows ? JSON.stringify(rows) : '';
     if (this.cache.team === key) return;
     this.cache.team = key;
-    $('team-panel').classList.toggle('hidden', !rows);
-    if (!rows) return;
+    const mates = rows ? rows.filter((r) => !r.me) : [];
+    $('team-panel').classList.toggle('hidden', !mates.length);
     const label = { ok: '', down: 'am Boden', revive: 'wird belebt', out: 'raus' };
-    $('team-panel').innerHTML = rows.map((r) => {
+    $('team-panel').innerHTML = mates.map((r) => {
       const max = r.state === 'down' || r.state === 'revive' ? DOWN_HP : r.maxHp || MAX_HP;
       const hp = r.state === 'out' ? 0 : Math.max(0, Math.min(1, r.hp / max)) * 100;
       const ar = r.state === 'ok' ? Math.max(0, Math.min(1, r.armor / MAX_ARMOR)) * 100 : 0;
-      return `<li class="${r.state}${r.me ? ' me' : ''}" style="--mc:${r.color}"><i aria-hidden="true"></i><b>${escapeHtml(r.name)}</b>`
-        + `<span class="st">${label[r.state]}</span><span class="tb"><span class="ta" style="width:${ar}%"></span><span class="th" style="width:${hp}%"></span></span></li>`;
+      return `<li class="${r.state}" style="--mc:${r.color}"><i aria-hidden="true"></i><b>${escapeHtml(r.name)}</b>`
+        + `<span class="st">${label[r.state]}</span><span class="tb ta"><span style="width:${ar}%"></span></span>`
+        + `<span class="tb th"><span style="width:${hp}%"></span></span></li>`;
     }).join('');
+  }
+
+  // Eigener Name und Teamfarbe (null = Solo) über Schild und Lebenspunkten
+  setMe(name, color) {
+    const key = `${name}|${color}`;
+    if (this.cache.me === key) return;
+    this.cache.me = key;
+    $('me-name').textContent = name;
+    $('me-dot').style.background = color || '';
+    $('me-dot').hidden = !color;
   }
 
   // Niedergeschlagen bzw. Wiederbeleben: { text, progress (0–1) } oder null; downed färbt das HUD
@@ -116,25 +129,49 @@ export class Hud {
     $('hp-text').textContent = downed ? `Am Boden · ${hp} LP` : `${hp} LP`;
     $('hp-fill').parentElement.classList.toggle('downed', downed);
     $('armor-text').textContent = armor > 0 ? `Schild ${armor}` : 'kein Schild';
+    $('armor-text').classList.toggle('none', armor <= 0);
     $('hp-fill').parentElement.classList.toggle('low', hp <= 30);
   }
 
+  // Waffen unten rechts: die aktive Waffe als große Karte (Symbol, Name, Stufe, Munition), die übrigen Plätze
+  // klein darüber, Granaten links daneben.
   // gren = [Sprenggranaten, Rauchgranaten], keys = Tastennamen dazu
   // predicted = [Schuss im Magazin, alle Schuss] der aktiven Waffe (Vorhersage); Anzeige „Magazin / Reserve“
   setSlots(slots, active, predicted, gren = null, keys = ['G', 'H']) {
-    const parts = slots.map((s, i) => {
-      if (!s) return `<div class="slot empty"><span class="key">${i + 1}</span><span class="name">leer</span><span class="ammo">–</span></div>`;
-      const W = weaponStats(WEAPON_IDS[s[0]], s[2]);
+    const info = (s, i) => {
+      if (!s) return null;
+      const id = WEAPON_IDS[s[0]];
+      const W = weaponStats(id, s[2]);
       const [mag, all] = i === active ? predicted : [s[3] ?? s[1], s[1]];
-      const ammo = W.type === 'melee' ? '∞' : `${mag}<small> / ${Math.max(0, all - mag)}</small>`;
-      const tier = W.type === 'melee' ? '' : `<span class="tier">${RARITY_NAMES[W.rarity]}</span>`;
-      return `<div class="slot r${W.rarity} ${i === active ? 'active' : ''}" style="--rc:${RARITY_COLORS[W.rarity]};border-color:${RARITY_COLORS[W.rarity]}"><span class="key">${i + 1}</span> <span class="name">${W.name}</span>${tier}<span class="ammo">${ammo}</span></div>`;
-    });
-    if (gren) {
-      const chip = (n, key, cls, name) => `<div class="slot grenade ${cls} ${n ? '' : 'empty'}" title="${name}"><span class="key">${escapeHtml(key)}</span><span class="gicon"></span><span class="name">${name}</span><span class="ammo">${n}</span></div>`;
-      parts.push(`<div class="grenades">${chip(gren[0], keys[0], 'frag', 'Spreng')}${chip(gren[1], keys[1], 'smoke', 'Rauch')}</div>`);
+      return { id, W, mag, reserve: Math.max(0, all - mag), melee: W.type === 'melee' };
+    };
+    const minis = slots.map((s, i) => {
+      if (i === active) return '';
+      const w = info(s, i);
+      if (!w) return `<div class="wpn-mini empty"><span class="key">${i + 1}</span><span class="name">leer</span></div>`;
+      const ammo = w.melee ? '∞' : w.mag;
+      return `<div class="wpn-mini" style="--rc:${RARITY_COLORS[w.W.rarity]}"><span class="key">${i + 1}</span>`
+        + `<span class="icon wi-${w.id}" aria-hidden="true"></span><span class="name">${w.W.name}</span><span class="ammo">${ammo}</span></div>`;
+    }).join('');
+    const w = info(slots[active], active);
+    let main;
+    if (!w) {
+      main = `<div class="wpn-card empty"><span class="key">${active + 1}</span><b class="name">Keine Waffe</b></div>`;
+    } else {
+      const low = !w.melee && w.mag <= Math.ceil((w.W.mag || 0) * 0.25);
+      const ammo = w.melee
+        ? '<span class="ammo"><big>∞</big></span>'
+        : `<span class="ammo${low ? ' low' : ''}"><big>${w.mag}</big><small>/ ${w.reserve}</small></span>`;
+      const tier = w.melee ? '' : `<span class="tier">${RARITY_NAMES[w.W.rarity]}</span>`;
+      main = `<div class="wpn-card r${w.W.rarity}" style="--rc:${RARITY_COLORS[w.W.rarity]}"><span class="key">${active + 1}</span>`
+        + `${tier}<span class="icon wi-${w.id}" aria-hidden="true"></span><b class="name">${w.W.name}</b>${ammo}</div>`;
     }
-    this.set('slots', parts.join(''));
+    let grenades = '';
+    if (gren) {
+      const chip = (n, key, cls, name) => `<div class="gren ${cls}${n ? '' : ' empty'}" title="${name}granate"><span class="gicon"></span><span class="n">${n}</span><span class="key">${escapeHtml(key)}</span></div>`;
+      grenades = `<div class="grenades">${chip(gren[0], keys[0], 'frag', 'Spreng')}${chip(gren[1], keys[1], 'smoke', 'Rauch')}</div>`;
+    }
+    this.set('slots', `<div class="wpn-minis">${minis}</div><div class="wpn-row">${grenades}${main}</div>`);
   }
 
   // Nachladen: Fortschritt 0–1 unter dem Fadenkreuz, null = aus
@@ -191,11 +228,11 @@ export class Hud {
     this.set('zone-distance', text);
   }
 
-  // teams: lebende Teams (nur Duo/Squad, sonst null)
+  // Oben rechts als kleine Zählerfelder; teams: lebende Teams (nur Duo/Squad, sonst null)
   setAlive(alive, total, kills, teams = null) {
-    this.set('alive-info', teams === null
-      ? `${alive} von ${total} übrig · ${kills} K. o.`
-      : `${teams} ${teams === 1 ? 'Team' : 'Teams'} · ${alive} von ${total} übrig · ${kills} K. o.`);
+    const stat = (cls, label, value) => `<span class="stat ${cls}" title="${label}"><small>${label}</small><b>${value}</b></span>`;
+    this.set('alive-info', (teams === null ? '' : stat('teams', 'Teams', teams))
+      + stat('alive', 'Übrig', `${alive}<i>/${total}</i>`) + stat('kills', 'K. o.', kills));
   }
 
   // Leistungsanzeige oben (FPS, Ping, Schwankung); null = aus

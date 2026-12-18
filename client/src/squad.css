@@ -7,29 +7,7 @@
   background: #2a211818; border: 1px solid #2a211855; vertical-align: 1px; font-style: normal; letter-spacing: .02em;
 }
 
-/* Team-Übersicht oben links (unter den Zonenhinweisen) */
-#hud .team-panel {
-  list-style: none; margin: 2px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; width: 210px;
-}
-#hud .team-panel li {
-  display: grid; grid-template-columns: 10px 1fr auto; grid-template-rows: auto 7px; column-gap: 6px; row-gap: 2px; align-items: center;
-  padding: 4px 7px 5px; color: var(--ink); background: var(--paper-bg, #f4ecd9); border: 1.5px solid var(--ink);
-  border-left: 5px solid var(--mc); box-shadow: 2px 3px 0 #2a211840; font-family: var(--type, inherit); font-size: .78rem;
-}
-#hud .team-panel li i { width: 10px; height: 10px; border-radius: 50%; background: var(--mc); border: 1.5px solid var(--ink); }
-#hud .team-panel li b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 800; }
-#hud .team-panel li .st { font-size: .66rem; text-transform: uppercase; letter-spacing: .04em; }
-#hud .team-panel li .tb { grid-column: 1 / -1; position: relative; height: 7px; background: #2a21181f; border: 1px solid #2a211866; overflow: hidden; }
-#hud .team-panel li .tb span { position: absolute; left: 0; top: 0; bottom: 0; }
-#hud .team-panel li .ta { background: #5b7bb5; opacity: .55; }
-#hud .team-panel li .th { background: repeating-linear-gradient(-45deg, #2f8a64 0 4px, #4cae86 4px 6px); top: 2px; }
-#hud .team-panel li.me b { color: var(--stamp, #c4392f); }
-#hud .team-panel li.down, #hud .team-panel li.revive { background: #ffe3dd; }
-#hud .team-panel li.down .st, #hud .team-panel li.revive .st { color: var(--stamp, #c4392f); font-weight: 800; }
-#hud .team-panel li.down .th { background: repeating-linear-gradient(-45deg, #c4392f 0 4px, #e0685c 4px 6px); animation: pulse .8s infinite; }
-#hud .team-panel li.revive .th { background: repeating-linear-gradient(-45deg, #d08a1a 0 4px, #f2b134 4px 6px); }
-#hud .team-panel li.out { opacity: .55; }
-#hud .team-panel li.out b { text-decoration: line-through; }
+/* Team-Übersicht: siehe hud.css (unten links über der eigenen Anzeige) */
 
 /* Niedergeschlagen / Wiederbeleben: Hinweis mit Fortschrittsbalken über dem Hinweisfeld */
 #revive-panel {
