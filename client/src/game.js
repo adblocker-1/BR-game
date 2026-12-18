@@ -40,6 +40,8 @@ const CAM_DIST = 3.7;
 // Haare nicht ins Bild ragen
 const HEAD_EYE = new THREE.Vector3(0, 0.03, 0);
 const EYE_AHEAD = 0.12;
+// Sekunden, in denen die Kamera nach dem Absprung vom Drachen in den Kopf der Figur fährt
+const HEAD_BLEND_JUMP = 1.8;
 const _eye = new THREE.Vector3();
 const _eyeDir = new THREE.Vector3();
 const _eyeQ = new THREE.Quaternion();
@@ -130,7 +132,7 @@ export class Game {
     this.viewModel = null;
     this.heldMap = new HeldMap(this.camera); // große Karte in der Hand (Taste M)
     this.mapOpen = false;
-    this.firstPerson = true; // Nur noch Ich-Perspektive (seit 1.35.0), auch beim Absprung, am Steuer und beim Zuschauen (headCam)
+    this.firstPerson = true; // Nur noch Ich-Perspektive (seit 1.35.0), auch im Fall, am Schirm, am Steuer und beim Zuschauen (headCam); auf dem Drachen Schulterkamera
     const lights = setupLights(this.scene);
     this.sun = lights.sun;
     this.hemi = lights.hemi;
@@ -1928,13 +1930,15 @@ export class Game {
     dist = Math.min(dist, THREE.MathUtils.damp(this.camDist,dist,9,dt));
     this.camDist = dist;
     // Ich-Perspektive und Zielen: Kamera im Drehpunkt der Schusslinie, die Bildmitte ist genau dort,
-    // wo der Schuss hingeht. Auf dem Drachen, im Gleitflug, am Steuer und beim Zuschauen: Augen der Figur (updateHeadCam).
-    // Die Schulterkamera bleibt als Ausgangslage für die Überblendung und nach dem Partieende (Siegesbild).
+    // wo der Schuss hingeht. Im freien Fall, am Schirm, am Steuer und beim Zuschauen: Augen der Figur (updateHeadCam).
+    // Die Schulterkamera bleibt auf dem Drachen, als Ausgangslage für die Überblendung und im Siegesbild.
     const fpWanted = this.firstPerson && this.myAlive && !this.ended && !!this.local && !gliding && !riding && !drive;
-    // Absprung (Drache, freier Fall, Schirm), Fahrersitz und Zuschauen: Kamera in den Augen der Figur (headCam)
+    // Freier Fall, Schirm, Fahrersitz und Zuschauen: Kamera in den Augen der Figur (headCam). Auf dem Drachen bleibt
+    // die Schulterkamera (Überblick über die Karte); nach dem Absprung fährt sie langsam in den Kopf (HEAD_BLEND_JUMP).
     this.headCamWanted = this.firstPerson && !this.ended && !fpWanted
-      ? (this.myAlive ? (this.local && (gliding || riding || drive) ? this.myId : null) : (this.players.get(this.spectateId)?.alive ? this.spectateId : null))
+      ? (this.myAlive ? (this.local && !riding && (gliding || drive) ? this.myId : null) : (this.players.get(this.spectateId)?.alive ? this.spectateId : null))
       : null;
+    this.headJump = this.myAlive && gliding && !riding;
     this.fpT = THREE.MathUtils.clamp(this.fpT + (fpWanted ? dt * 4 : -dt * 3), 0, 1);
     const close = Math.max(THREE.MathUtils.smoothstep(this.fpT, 0, 1), this.scopeT > 0 ? THREE.MathUtils.smoothstep(this.scopeT, 0, 0.75) : 0);
     if (close > 0) dist = THREE.MathUtils.lerp(dist, 0, close);
@@ -2011,7 +2015,9 @@ export class Game {
         this.headPitch = p.pitch || 0;
       }
     }
-    this.headT = THREE.MathUtils.clamp(this.headT + (p ? dt * 4 : -dt * 4), 0, 1);
+    // Nach dem Absprung langsam vom Drachen-Überblick in die Augen, sonst kurz überblenden
+    const rate = p && this.headJump ? 1 / HEAD_BLEND_JUMP : 4;
+    this.headT = THREE.MathUtils.clamp(this.headT + (p ? dt * rate : -dt * 4), 0, 1);
     if (!p || !p.model?.head) return;
     const k = THREE.MathUtils.smoothstep(this.headT, 0, 1);
     if (id !== this.myId) {
@@ -2032,6 +2038,8 @@ export class Game {
     _eyeDir.set(0, 0, -1).applyQuaternion(this.camera.quaternion);
     eye.addScaledVector(_eyeDir, EYE_AHEAD);
     this.camera.position.lerp(eye, k);
+    // Auf dem Weg in den Kopf nicht mitten durch den eigenen Körper fahren: kurz vor dem Ziel ausblenden
+    if (k < 1 && this.camera.position.distanceToSquared(eye) < 1.6 ** 2) p.model.root.visible = false;
     if (k > 0.5) this.viewDist = 0.5;
   }
 

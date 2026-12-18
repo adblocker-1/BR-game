@@ -11,7 +11,7 @@ export const CHANGELOG = [
     title: 'Nur noch Ich-Perspektive',
     changes: [
       { type: 'besser', text: 'Kumo Royale spielt sich jetzt immer in der 1. Person. Die Auswahl „Sicht“ im Menü ist weg, alle Partien (Einzel- und Mehrspieler, Solo, Duo und Squad) laufen in der Ich-Perspektive, und alle Spieler landen wieder in denselben Lobbys.' },
-      { type: 'neu', text: 'Auch auf dem Drachen, im freien Fall und am Schirm siehst du aus den Augen deiner Figur: Sattel und Drachenhals vor dir, beim Blick nach oben der offene Schirm.' },
+      { type: 'neu', text: 'Auf dem Drachen siehst du deine Figur noch von hinten und hast die ganze Karte im Blick. Sobald du abspringst, fährt die Kamera in knapp zwei Sekunden in die Augen deiner Figur: Im freien Fall und am Schirm bist du in der Ich-Sicht, beim Blick nach oben siehst du den offenen Schirm.' },
       { type: 'neu', text: 'Am Steuer sitzt du im Fahrzeug: im Jeep mit Lenkrad, Motorhaube und Scheibenrahmen vor dir, auf dem Motorrad mit dem Lenker im Blick.' },
       { type: 'neu', text: 'Nach dem Ausscheiden schaust du anderen Spielern direkt über die Augen zu und siehst, wohin sie blicken.' },
       { type: 'fix', text: 'Das Bild zeigte die Kamera ein Bild zu spät (fiel bei schnellen Drehungen als leichtes Nachziehen auf). Das eigene Fahrzeug blieb nach weiten Sprüngen manchmal unsichtbar.' },
