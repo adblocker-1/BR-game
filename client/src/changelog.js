@@ -6,6 +6,15 @@
 
 export const CHANGELOG = [
   {
+    version: '1.39.0',
+    date: '2026-12-18',
+    title: 'New trees',
+    changes: [
+      { type: 'neu', text: 'All three maps have new hand-painted trees: pines, leafy trees in green and autumn colours, and pink cherry trees with twisted trunks. Their leaves sway in the wind.' },
+      { type: 'besser', text: 'Distant trees use simpler trunks, so the new trees need far fewer draw calls than the old ones and run well on weak graphics chips.' },
+    ],
+  },
+  {
     version: '1.38.3',
     date: '2026-12-18',
     title: 'Spectating in first person',
