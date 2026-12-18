@@ -8,6 +8,7 @@ import { dragonAt, dragonYaw } from '../../shared/dragon.js';
 import { DragonModel } from './scene/dragon.js';
 import { createViewModel, poseViewModel, viewCamera, viewFovFor, viewPointToWorld, VIEW_LAYER } from './scene/viewmodel.js';
 import { HeldMap } from './scene/heldMap.js';
+import { HeldGrenade } from './scene/heldGrenade.js';
 import { BOLT_TIME, weaponModelEpoch } from './scene/weapons.js';
 import { buildWorldMesh } from './scene/worldMesh.js';
 import { initSurfaces, setSurfaceResolution } from './scene/surfaces.js';
@@ -24,7 +25,7 @@ import { VehicleModel } from './scene/vehicles.js';
 import { MateMarker } from './scene/mateMarker.js';
 import { RocketView } from './scene/rockets.js';
 import { GrenadeView } from './scene/grenades.js';
-import { throwOrigin, throwVelocity, smokeBlocks, GRENADE_KINDS } from '../../shared/grenades.js';
+import { throwOrigin, throwVelocity, smokeBlocks, GRENADE_KINDS, THROW } from '../../shared/grenades.js';
 import { dropAngle } from '../../shared/rocket.js';
 import { MATE_COLORS, zoneGuide } from './ui.js';
 import { riverZ, CROSSING } from '../../shared/city.js';
@@ -131,6 +132,9 @@ export class Game {
     this.scene.add(this.camera); // Kinder der Kamera (Waffe in der Ich-Sicht) werden mitgezeichnet
     this.viewModel = null;
     this.heldMap = new HeldMap(this.camera); // große Karte in der Hand (Taste M)
+    this.heldGren = new HeldGrenade(this.camera); // Granate in der Hand: Stift ziehen, ausholen, werfen
+    this.heldGren.onPin = () => this.sfx.grenadePin();
+    this.heldGren.onRelease = () => { this.localThrowCd = THROW.cooldown; }; // Wurfpause wie auf dem Server
     this.mapOpen = false;
     this.firstPerson = true; // Nur noch Ich-Perspektive (seit 1.35.0), auch im Fall, am Schirm, am Steuer und beim Zuschauen (headCam); auf dem Drachen Schulterkamera
     const lights = setupLights(this.scene);
@@ -567,6 +571,7 @@ export class Game {
     this.effects.clear();
     this.rockets.clear();
     this.grenades.clear();
+    this.heldGren.cancel();
     this.players = null;
     this.loot = null;
     this.worldGroup = null;
@@ -864,7 +869,7 @@ export class Game {
   // Eigenes Nachladen beginnen (Taste R oder Schuss mit leerem Magazin); gleiche Bedingungen wie auf dem Server
   startLocalReload(el = 0) {
     if (this.localReload || !this.me || !this.local || this.local.gliding || this.local.drive || this.local.downed) return false;
-    if (this.heldGrenade()) return false;
+    if (this.heldGrenade() || this.heldGren.blocksFire) return false;
     const slot = this.me.sl[this.activeSlot];
     if (!slot) return false;
     const id = WEAPON_IDS[slot[0]];
@@ -973,7 +978,7 @@ export class Game {
       this.grenades.launch(f.i, f.s, kind, { x: f.x, y: f.y, z: f.z }, { vx: f.d[0], vy: f.d[1], vz: f.d[2] });
       const p = this.players.get(f.s);
       if (f.s === this.myId) {
-        this.vmSwing = 1;
+        this.heldGren.handOff(); // ab hier fliegt die echte Granate
         this.localCd = Math.max(this.localCd || 0, 0.35);
         p?.model.swing();
         this.sfx.grenadeThrow(1);
@@ -1007,19 +1012,37 @@ export class Game {
   // Bereitgehaltene Granate ('frag'/'smoke') der eigenen Figur oder null (wie auf dem Server: Taste gehalten,
   // Granate vorhanden, zu Fuß und nicht am Boden, nicht im Gleitflug)
   heldGrenade() {
-    const L = this.local;
-    const gr = this.me?.gr;
-    if (!this.myAlive || this.ended || !this.input.locked || !L || !gr || this.riding) return null;
-    if (L.gliding || L.drive || L.passenger || L.downed || this.me?.rv?.[2] === 1) return null;
+    if (!this.canHoldGrenade()) return null;
+    const gr = this.me.gr;
     const b = this.input.binds;
     if (gr[0] > 0 && b.held('frag', this.input.keys)) return 'frag';
     if (gr[1] > 0 && b.held('smoke', this.input.keys)) return 'smoke';
     return null;
   }
 
+  // Darf die eigene Figur gerade eine Granate halten (ohne Blick auf die Tasten)?
+  canHoldGrenade() {
+    const L = this.local;
+    if (!this.myAlive || this.ended || !this.input.locked || !L || !this.me?.gr || this.riding) return false;
+    return !(L.gliding || L.drive || L.passenger || L.downed || this.me?.rv?.[2] === 1);
+  }
+
+  // Granate in der Ich-Sicht: Taste gedrückt = ziehen, Stift raus, ausholen; losgelassen = Wurf (früh
+  // losgelassen erst nach dem Ausholen, wie auf dem Server). Eingesteckt, wenn man sie nicht mehr halten darf.
+  updateHeldGrenade(dt) {
+    const H = this.heldGren;
+    const kind = this.heldGrenade();
+    if (H.state === 'hold' && !this.canHoldGrenade()) H.cancel();
+    else if (H.state === 'hold' && kind !== H.kind) H.throw();
+    else if (H.state !== 'hold' && kind && !(this.localThrowCd > 0)) H.start(kind, this.players.get(this.myId)?.model.def || null);
+    this.localThrowCd = Math.max(0, (this.localThrowCd || 0) - dt);
+    const L = this.local;
+    H.update(dt, !!L && Math.hypot(L.vx, L.vz) > 1);
+  }
+
   // Flugbahn-Vorschau, Warnung vor Sprenggranaten in der Nähe, Schleier im Rauch
   updateGrenadeView() {
-    const kind = this.heldGrenade();
+    const kind = this.heldGren.state === 'hold' ? this.heldGren.kind : null;
     if (kind) {
       const L = this.local;
       const yaw = this.input.yaw;
@@ -1269,7 +1292,7 @@ export class Game {
     const held = this.me?.sl[this.activeSlot];
     if (this.localBloom) this.localBloom = held ? decayBloom(weaponStats(WEAPON_IDS[held[0]], held[2]), this.localBloom, step) : 0;
     if (!(keys & KEY.FIRE) || this.local.gliding || this.local.drive || this.local.downed || this.me?.rv?.[2] === 1 || this.localCd > 0 || !this.me) return;
-    if (this.heldGrenade()) return; // Granate in der Hand: kein Schuss (wie auf dem Server)
+    if (this.heldGrenade() || this.heldGren.blocksFire) return; // Granate in der Hand: kein Schuss (wie auf dem Server)
     const slot = this.me.sl[this.activeSlot];
     if (!slot) return;
     const id = WEAPON_IDS[slot[0]];
@@ -1979,6 +2002,7 @@ export class Game {
       this.camera.fov = fov;
       this.camera.updateProjectionMatrix();
     }
+    this.updateHeldGrenade(dt);
     this.updateViewModel(dt, fov);
     // Umsehen im Zielfernrohr so verlangsamen, dass es sich gleich schnell anfühlt wie ohne
     this.input.lookScale = Math.min(1, Math.tan(THREE.MathUtils.degToRad(fov / 2)) / Math.tan(THREE.MathUtils.degToRad(this.baseFov / 2)));
@@ -2065,7 +2089,8 @@ export class Game {
     }
     // Schnell rein, etwas schneller raus; Zielfernrohre brauchen etwas länger als offene Visiere
     const inRate = W?.aim?.sight === 'scope' ? 7 : 10;
-    this.scopeT = THREE.MathUtils.clamp(this.scopeT + (want ? dt * inRate : -dt * 11), 0, 1);
+    const aimNow = want && !this.heldGren.busy; // mit der Granate in der Hand wird nicht gezielt
+    this.scopeT = THREE.MathUtils.clamp(this.scopeT + (aimNow ? dt * inRate : -dt * 11), 0, 1);
     // Repetieren (nur mit Zielfernrohr): Auge kurz vom Okular, damit man Hand und Verschluss sieht
     const cycling = this.vmBolt > 0 && this.vmBolt < 0.82 && W?.aim?.sight === 'scope';
     this.boltK = THREE.MathUtils.damp(this.boltK, cycling ? 1 : 0, cycling ? 14 : 9, dt);
@@ -2113,7 +2138,9 @@ export class Game {
     const id = held ? WEAPON_IDS[held[0]] : null;
     const aimable = !!(id && weaponStats(id, held[2]).aim);
     // Bei offener Karte hält die Figur den Bogen statt der Waffe
-    const show = !!(id && this.viewDist < 1.0 && !this.mapOpen && this.heldMap.t <= 0 && ((this.scopeT > 0 && aimable) || this.fpT > 0.5));
+    // Granate in der Hand: Waffe senkt sich aus dem Bild (heldGrenade.js)
+    const down = THREE.MathUtils.smootherstep(this.heldGren.weaponDown, 0, 1);
+    const show = !!(id && this.viewDist < 1.0 && !this.mapOpen && this.heldMap.t <= 0 && down < 0.98 && ((this.scopeT > 0 && aimable) || this.fpT > 0.5));
     this.vmKick = Math.max(0, this.vmKick - dt * 9);
     this.vmSwing = Math.max(0, this.vmSwing - dt / 0.34);
     if (this.vmBolt !== 0) {
@@ -2180,6 +2207,7 @@ export class Game {
       vm.group.position.set(0.24 + bobX - sw.x * 0.5 - sv * 0.34, -0.3 + bobY - sw.y * 0.5 - run * 0.04 + sv * 0.06, -0.5 - sv * 0.05);
       vm.group.scale.setScalar(1);
       vm.group.rotation.set(0.25 - run * 0.4 - sv * 0.3, 0.35 + sv * 0.9, -0.25 + sv * 0.9);
+      this.lowerViewModel(vm, down);
       return;
     }
     const bolt = this.vmBolt > 0 ? Math.min(1, this.vmBolt) : 0;
@@ -2187,6 +2215,14 @@ export class Game {
     if (vm.gun.userData.reload?.key === 'warhead' && !R) setSpent(vm.gun, this.predictedMag <= 0);
     const reload = reloadPose(vm.gun, R?.plan, R ? R.el : -1, vm.fore || this.tmpV.set(0, 0, 0), this.vmReloadSt);
     poseViewModel(vm, { e, bob: [bobX, bobY], sway: [sw.x, sw.y], run: this.vmSprint * (1 - (this.vmReloadK || 0)), kick: this.vmKick, bolt, reload });
+    this.lowerViewModel(vm, down);
+  }
+
+  // Waffe nach unten aus dem Bild kippen (down 0…1), während die Hände die Granate halten
+  lowerViewModel(vm, down) {
+    if (down <= 0) return;
+    vm.group.position.y -= down * 0.45;
+    vm.group.rotateX(-down * 0.7);
   }
 
   // Leere Hülse fliegt beim Zurückziehen des Verschlusses rechts aus dem Auswurffenster (nur Ich-Sicht)

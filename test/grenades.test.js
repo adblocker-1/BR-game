@@ -91,10 +91,15 @@ function send(room, p, k, ticks = 1) {
   }
 }
 
-// Granatentaste kurz halten und loslassen (Blick wie gesetzt)
+// Ticks vom Loslassen (nach dem Ausholen) bis die Granate die Hand verlässt
+const RELEASE_TICKS = Math.ceil(THROW.release * 30) + 1;
+// Ticks vom Drücken, bis bei sofortigem Loslassen geworfen wird
+const COCK_TICKS = Math.ceil((THROW.cock + THROW.release) * 30) + 1;
+
+// Granatentaste kurz antippen (Blick wie gesetzt): geworfen wird nach dem Ausholen
 function throwKey(room, p, key) {
   send(room, p, key, 3);
-  send(room, p, 0, 1);
+  send(room, p, 0, COCK_TICKS - 3);
 }
 
 function wait(room, p, ticks) {
@@ -199,11 +204,13 @@ test('Server: Taste halten und loslassen wirft, Inventar sinkt, Spreng explodier
   human.yaw = 0;
   human.pitch = 0.1;
   const [enemy] = enemiesOf(room, human);
-  send(room, human, KEY.FRAG, 4);
+  send(room, human, KEY.FRAG, 30);
   assert.equal(human.grenHold, 1, 'hält die Granate bereit');
   assert.equal(room.grenades.length, 0, 'noch nicht geworfen');
   assert.equal(human.gren[0], 2);
-  send(room, human, 0, 1);
+  send(room, human, 0, RELEASE_TICKS - 2);
+  assert.equal(room.grenades.length, 0, 'Wurfschwung: noch in der Hand');
+  send(room, human, 0, 2);
   assert.equal(human.gren[0], 1);
   assert.equal(room.grenades.length, 1);
   const gt = room.fxLog.find((f) => f.k === 'gt');
@@ -229,6 +236,26 @@ test('Server: Taste halten und loslassen wirft, Inventar sinkt, Spreng explodier
   assert.ok(human.hp === human.maxHp, 'Werfer weit genug weg');
 });
 
+test('Server: früh losgelassen wird erst nach dem Ausholen geworfen', () => {
+  const { room, human } = startRoom();
+  const s = openSpot(room.world);
+  place(room, human, s.x, s.z);
+  human.gren = [1, 0];
+  human.yaw = 0;
+  human.pitch = 0.1;
+  send(room, human, KEY.FRAG, 2); // nur angetippt
+  const t0 = room.time - 2 * TICK_DT;
+  let thrownAt = null;
+  for (let i = 0; i < 60 && thrownAt === null; i++) {
+    send(room, human, 0, 1);
+    if (room.grenades.length) thrownAt = room.time - t0;
+  }
+  assert.ok(thrownAt !== null, 'geworfen');
+  const want = THROW.cock + THROW.release;
+  assert.ok(Math.abs(thrownAt - want) <= TICK_DT * 1.5, `Wurf nach ${thrownAt.toFixed(3)} s statt ${want} s`);
+  assert.equal(human.grenHold, 0);
+});
+
 test('Server: ohne Granate kein Wurf, kein Schuss solange bereitgehalten, Wurfpause', () => {
   const { room, human } = startRoom();
   const s = openSpot(room.world);
@@ -242,7 +269,9 @@ test('Server: ohne Granate kein Wurf, kein Schuss solange bereitgehalten, Wurfpa
   send(room, human, KEY.FRAG, 2);
   send(room, human, KEY.FRAG | KEY.FIRE, 5);
   assert.equal(human.slots[1].ammo, 30, 'kein Schuss mit Granate in der Hand');
-  send(room, human, 0, 1);
+  send(room, human, KEY.FIRE, 3);
+  assert.equal(human.slots[1].ammo, 30, 'kein Schuss beim Ausholen');
+  send(room, human, 0, COCK_TICKS);
   assert.equal(room.grenades.length, 1);
   // Gleich noch einmal: Wurfpause
   throwKey(room, human, KEY.FRAG);

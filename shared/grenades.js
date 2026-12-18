@@ -10,6 +10,9 @@ export const GRENADE_KINDS = ['frag', 'smoke'];
 //   gravity:    m/s² (etwas weniger als die Figur, wirkt beim Werfen angenehmer)
 //   bounce:     Rückprall am Boden bzw. an Wänden (Anteil der Geschwindigkeit), roll: Abbremsen beim Rollen (m/s²)
 //   cooldown:   Sekunden zwischen zwei Würfen
+//   cock:       Sekunden ab Tastendruck, bis der Stift gezogen ist und der Arm ausgeholt hat (Felix, 18.12.:
+//               früher loslassen wirft erst danach)
+//   release:    vom Beginn des Wurfschwungs, bis die Granate die Hand verlässt (Wurfanimation in der Ich-Sicht)
 export const THROW = Object.freeze({
   speed: 18,
   up: 3,
@@ -20,6 +23,8 @@ export const THROW = Object.freeze({
   radius: 0.1,
   step: 1 / 60,
   cooldown: 0.9,
+  cock: 0.6,
+  release: 0.1,
   maxAge: 8, // Sicherheitsgrenze (Rauch zündet spätestens dann)
 });
 
