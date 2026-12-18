@@ -37,17 +37,24 @@ const glass = () => shared('glass', () => new THREE.MeshPhongMaterial({
 const SEAT_Y = { car: 0.9, moto: 0.74, sport: 0.17 };
 const MOTO_PILLION_Y = 0.8;
 // Lenkrad im Sportwagen (vor den Händen des Fahrers)
-const SPORT_WHEEL = { y: 0.69, z: -0.3 };
+const SPORT_WHEEL = { y: 0.69, z: -0.21 };
 // Gabel des Motorrads: Lage der Radachse (z) und Lenkkopfwinkel (oben zum Fahrer)
 const MOTO_FORK = { z: -0.86, rake: 0.32 };
+// Größter Lenkeinschlag des Motorradlenkers (rad): weiter kommt die äußere Hand des Fahrers nicht mit
+const MOTO_STEER = 0.2;
 // Lenkergriffe in Fahrzeuglage (y hoch, z nach hinten, w = halbe Breite): dort liegen die Hände des Fahrers
-export const MOTO_GRIP = { y: 1.24, z: -0.45, w: 0.27 };
+export const MOTO_GRIP = { y: 1.22, z: -0.37, w: 0.27 };
 // Griffpunkt im (gedrehten) Gabelsystem
 function gripLocal() {
   const wy = MOTO_GRIP.y, wz = MOTO_GRIP.z - MOTO_FORK.z;
   const c = Math.cos(MOTO_FORK.rake), s = Math.sin(MOTO_FORK.rake);
   return new THREE.Vector3(0, wy * c + wz * s, -wy * s + wz * c);
 }
+// Lenkrad: Radius des Kranzes, Lenkradumdrehung je Radeinschlag, Griffpunkte der Hände (Winkel von oben, „zehn
+// vor zwei“)
+const WHEEL_R = 0.17;
+const WHEEL_TURN = 1.8;
+const WHEEL_HOLD = 1.0;
 const LEAN_OUT = { side: 0.6, roll: 0.75 }; // Hüfte bleibt im Wagen, Oberkörper kippt aus dem Fenster
 const shadowMaterial = () => shared('shadow', () => {
   const map = canvasTexture(64, 64, (ctx) => {
@@ -233,8 +240,8 @@ export class VehicleModel {
       add(b, rbox(0.3, 0.16, 0.1, 0.04), '#2f3239', S.b, 1.68, z + 0.25, { outline: 0, cast: false, rx: 0.12 });
     }
     add(b, rbox(1.56, 0.24, 0.3, 0.05), '#24262b', 0, 1.36, -0.8, { outline: 0, cast: false });
-    add(b, cyl(0.03, 0.03, 0.3, 6), '#1b1c20', seats[0].b, 1.38, -0.66, { outline: 0, cast: false, rx: 1.0 });
-    add(b, shared('wheelRing', () => new THREE.TorusGeometry(0.17, 0.025, 6, 16)), '#1b1c20', seats[0].b, 1.45, -0.54, { outline: 0, cast: false, rx: -0.5 });
+    add(b, cyl(0.03, 0.03, 0.3, 6), '#1b1c20', seats[0].b, 1.38, -0.57, { outline: 0, cast: false, rx: 1.0 });
+    this.buildSteeringWheel(seats[0].b, 1.45, -0.45, -0.5);
     // Türen: innen Verkleidung mit Armlehne und Griff, außen Fugen, Griffe, Scharniere, Spiegel
     const seam = '#1a1b1e';
     for (const sx of [-1, 1]) {
@@ -360,7 +367,7 @@ export class VehicleModel {
       for (const sx of [-1, 1]) add(b, box(0.06, 0.4, 0.14), '#c33b2f', S.b + sx * 0.24, 0.54, z + 0.18, { outline: 0, cast: false, rx: 0.28 });
     }
     add(b, rbox(1.56, 0.14, 0.3, 0.05), '#24262b', 0, 0.66, -0.84, { outline: 0, cast: false });
-    add(b, shared('wheelRing', () => new THREE.TorusGeometry(0.17, 0.025, 6, 16)), '#1b1c20', seats[0].b, SPORT_WHEEL.y, SPORT_WHEEL.z, { outline: 0, cast: false, rx: -0.35 });
+    this.buildSteeringWheel(seats[0].b, SPORT_WHEEL.y, SPORT_WHEEL.z, -0.35);
     // Breite Räder (vorn lenkbar)
     for (const [x, z] of [[-0.86, -1.42], [0.86, -1.42], [-0.86, 1.3], [0.86, 1.3]]) {
       const w = wheel(this.tilt, 0.37, 0.32, x, 0.37, z, 'sport');
@@ -444,8 +451,9 @@ export class VehicleModel {
     this.spin -= (speed / this.wheelRadius) * dt;
     for (const w of this.wheels) w.roll.rotation.x = this.spin;
     const steer = THREE.MathUtils.clamp(s.steer || 0, -1, 1);
-    this.steerAngle = THREE.MathUtils.damp(this.steerAngle ?? 0, steer * 0.42, 10, dt);
+    this.steerAngle = THREE.MathUtils.damp(this.steerAngle ?? 0, steer * (this.type === 'moto' ? MOTO_STEER : 0.42), 10, dt);
     for (const p of this.steerers) p.rotation.y = this.steerAngle;
+    if (this.wheelSpin) this.wheelSpin.rotation.z = this.steerAngle * WHEEL_TURN;
     // Motorrad legt sich in die Kurve, Auto wankt leicht; beim Bremsen nickt die Front
     const turn = steer * Math.min(1, Math.abs(speed) / 12) * Math.sign(speed || 1);
     this.lean = THREE.MathUtils.damp(this.lean, turn * (this.type === 'moto' ? 0.42 : -0.05), 6, dt);
@@ -523,6 +531,51 @@ export class VehicleModel {
     this.airborne = !grounded;
     this.squashV += (-this.squash * 140 - this.squashV * 14) * dt;
     this.squash = THREE.MathUtils.clamp(this.squash + this.squashV * dt, -0.08, 0.16);
+  }
+
+  // Lenkrad vor dem Fahrersitz (Kranz, Speichen, Nabe); dreht sich mit dem Lenkeinschlag um seine Achse.
+  // Eigene Gruppe, damit mergeStatic es nicht mit der Karosserie verschmilzt.
+  buildSteeringWheel(x, y, z, rx) {
+    const mount = new THREE.Group();
+    mount.position.set(x, y, z);
+    mount.rotation.x = rx;
+    this.body.add(mount);
+    const spin = new THREE.Group();
+    mount.add(spin);
+    const ink = '#1b1c20';
+    add(spin, shared('wheelRing', () => new THREE.TorusGeometry(WHEEL_R, 0.025, 6, 16)), ink, 0, 0, 0, { outline: 0, cast: false });
+    add(spin, box(WHEEL_R * 2 - 0.02, 0.035, 0.018), ink, 0, 0, 0, { outline: 0, cast: false });
+    add(spin, box(0.035, WHEEL_R - 0.01, 0.018), ink, 0, -WHEEL_R / 2, 0, { outline: 0, cast: false });
+    add(spin, cyl(0.045, 0.045, 0.03, 10), '#2c2e34', 0, 0, 0, { rx: Math.PI / 2, outline: 0, cast: false });
+    this.wheelSpin = spin;
+  }
+
+  // Wo der Fahrer greift: [links, rechts] in Weltlage, je { p: Griffpunkt, axis: Richtung des umfassten Rohrs,
+  // push: Richtung Handfläche → Rohr }. Motorrad: Lenkergriffe (drehen mit der Gabel), Autos: Lenkradkranz.
+  driverGrips(out = [{ p: new THREE.Vector3(), axis: new THREE.Vector3(), push: new THREE.Vector3() },
+    { p: new THREE.Vector3(), axis: new THREE.Vector3(), push: new THREE.Vector3() }]) {
+    const frame = this.type === 'moto' ? this.steerers[0] : this.wheelSpin;
+    if (!frame) return null;
+    frame.updateWorldMatrix(true, false);
+    const M = frame.matrixWorld;
+    for (let i = 0; i < 2; i++) {
+      const side = i ? 1 : -1, g = out[i];
+      if (this.type === 'moto') {
+        const L = gripLocal();
+        g.p.set(side * (MOTO_GRIP.w - 0.02), L.y, L.z);
+        g.axis.set(1, 0, 0);
+        g.push.set(0, -0.55, -0.85); // Hand liegt oben hinten am Griff
+      } else {
+        const a = side * WHEEL_HOLD, sn = Math.sin(a), cs = Math.cos(a);
+        g.p.set(WHEEL_R * sn, WHEEL_R * cs, 0);
+        g.axis.set(cs, -sn, 0); // entlang des Kranzes
+        g.push.set(-sn * 0.75, -cs * 0.75, -0.65); // von außen und vom Fahrer her um den Kranz
+      }
+      g.p.applyMatrix4(M);
+      g.axis.transformDirection(M);
+      g.push.transformDirection(M);
+    }
+    return out;
   }
 
   // Weltposition der Figur auf einem Sitzplatz (folgt Neigung und Federung der Karosserie).

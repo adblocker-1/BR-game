@@ -666,7 +666,7 @@ function buildWing(c) {
 /**
  * Eine Spielfigur mit Gelenken (Hüfte, Knie, Schulter, Ellbogen, Kopf) und prozeduraler Animation.
  */
-const _m1 = new THREE.Matrix4(), _m2 = new THREE.Matrix4(), _m3 = new THREE.Matrix4();
+const _m1 = new THREE.Matrix4(), _m2 = new THREE.Matrix4(), _m3 = new THREE.Matrix4(), _m4 = new THREE.Matrix4();
 const _v1 = new THREE.Vector3(), _v2 = new THREE.Vector3(), _v3 = new THREE.Vector3(), _v4 = new THREE.Vector3();
 const _v5 = new THREE.Vector3(), _v6 = new THREE.Vector3(), _v7 = new THREE.Vector3(), _v8 = new THREE.Vector3();
 const _v9 = new THREE.Vector3(), _v10 = new THREE.Vector3(), _v11 = new THREE.Vector3(), _v12 = new THREE.Vector3();
@@ -686,8 +686,10 @@ export function forearm(def, side) {
   return elbow;
 }
 
-// Armhaltung am Motorradlenker: [Schulter vor, Schulter seitlich, Ellbogen]
+// Armhaltung am Motorradlenker: [Schulter vor, Schulter seitlich, Ellbogen]; Grundpose, die Hände setzt solveGrips
 const BARS_POSE = [1.2, 0.15, 0.4];
+// Halber Querschnitt von Lenkergriff und Lenkradkranz (für die Griffhände des Fahrers)
+const DRIVE_GRIP_R = 0.03;
 // Beine auf dem Autositz: [Hüfte vor, Knie, Hüfte seitlich]
 const SEATED_LEGS = [1.4, -0.8, 0.08];
 // im tiefen Sportwagen: Beine fast gestreckt nach vorn
@@ -1111,6 +1113,10 @@ export class CharacterModel {
     this.leftWrist.quaternion.identity();
     this.arms[0].hand.visible = true;
     if (this.hold) this.hold.left.visible = false;
+    if (this.wheelHands?.[1].hand.visible) {
+      for (const H of this.wheelHands) H.hand.visible = false;
+      this.arms[1].hand.visible = true;
+    }
   }
 
   // Stützhand an die Waffe: Lage und Ausrichtung der Hand stehen fest (Handfläche unter dem Handschutz bzw.
@@ -1130,13 +1136,21 @@ export class CharacterModel {
     const Y = _v4.crossVectors(Z, X);
     const hand = _q1.setFromRotationMatrix(_m2.makeBasis(X, Y, Z));
     const W = T.sub(_v5.copy(h.leftCenter).applyQuaternion(hand)); // Handgelenk
-    const S = A[0].shoulder.position;
-    const L1 = -A[0].elbow.position.y, L2 = -this.leftWrist.position.y;
+    this.reachArm(0, W, hand, k);
+  }
+
+  // Zweigelenk-IK im Rumpfraum: Schulter und Ellbogen von Arm i (0 links, 1 rechts) so drehen, dass das
+  // Handgelenk bei W liegt (bzw. so nah wie möglich), dann die Hand in die Lage hand. Ellbogen nach unten außen.
+  // k blendet von der Grundpose über.
+  reachArm(i, W, hand, k) {
+    const A = this.arms[i], wrist = i ? this.wrist : this.leftWrist;
+    const side = i ? 1 : -1;
+    const S = A.shoulder.position;
+    const L1 = -A.elbow.position.y, L2 = -wrist.position.y;
     const toW = _v5.copy(W).sub(S);
     const d = THREE.MathUtils.clamp(toW.length(), Math.abs(L1 - L2) + 1e-3, L1 + L2 - 1e-3);
     const n = toW.normalize();
-    // Ellbogen nach unten außen
-    const pole = _v6.set(-0.6, -1, 0.35).addScaledVector(n, -_v7.set(-0.6, -1, 0.35).dot(n)).normalize();
+    const pole = _v6.set(side * 0.6, -1, 0.35).addScaledVector(n, -_v7.set(side * 0.6, -1, 0.35).dot(n)).normalize();
     const along = (L1 * L1 - L2 * L2 + d * d) / (2 * d);
     const E = _v7.copy(S).addScaledVector(n, along).addScaledVector(pole, Math.sqrt(Math.max(0, L1 * L1 - along * along)));
     const Wr = _v8.copy(S).addScaledVector(n, d); // erreichbares Handgelenk
@@ -1146,11 +1160,62 @@ export class CharacterModel {
     const xs = _v12.crossVectors(up, zs);
     const sh = _q2.setFromRotationMatrix(_m3.makeBasis(xs, up, zs));
     const bend = Math.acos(THREE.MathUtils.clamp(-up.dot(f), -1, 1));
-    A[0].shoulder.quaternion.slerp(sh, k);
-    A[0].elbow.quaternion.slerp(_q3.setFromAxisAngle(_v12.set(1, 0, 0), bend), k);
+    A.shoulder.quaternion.slerp(sh, k);
+    A.elbow.quaternion.slerp(_q3.setFromAxisAngle(_v12.set(1, 0, 0), bend), k);
     // Handgelenk: Hand in die gewünschte Lage, unabhängig von der Armstellung
     const arm = _q2.multiply(_q3).invert().multiply(hand);
-    this.leftWrist.quaternion.identity().slerp(arm, k);
+    wrist.quaternion.identity().slerp(arm, k);
+  }
+
+  // Griffhände für Lenker und Lenkrad (einmal je Figur gebaut)
+  prepareWheelHands() {
+    if (this.wheelHands) return this.wheelHands;
+    const r = DRIVE_GRIP_R;
+    this.wheelHands = [this.leftWrist, this.wrist].map((wrist, i) => {
+      const H = makeGripHand(this.def, wrist, i ? 1 : -1, r, r);
+      H.hand.position.y = 0;
+      if (this.lodParts) {
+        H.hand.geometry.computeBoundingSphere();
+        this.lodParts.push({ o: H.hand, outline: null, r: H.hand.geometry.boundingSphere.radius });
+        if (this.lod === 2) H.hand.layers.set(1);
+      }
+      return H;
+    });
+    return this.wheelHands;
+  }
+
+  // Fahrer: beide Hände an Lenker bzw. Lenkrad. grips = [links, rechts] in Weltlage, je { p: Griffpunkt,
+  // axis: Richtung des umfassten Rohrs, push: Richtung Handfläche → Rohr }. k blendet über.
+  solveGrips(grips, k) {
+    const H = this.prepareWheelHands();
+    // Rumpflage ohne das Flachdrücken des Papierlooks (this.flat): die Pose wird in echter Tiefe gerechnet, flach
+    // gedrückt wird erst beim Zeichnen (zur Kamera hin, dabei bleiben die Hände im Bild am Lenkrad)
+    this.root.updateWorldMatrix(true, false);
+    this.body.updateMatrix();
+    this.torso.updateMatrix();
+    const TW = _m4.multiplyMatrices(this.root.matrixWorld, this.body.matrix).multiply(this.torso.matrix);
+    _m1.copy(TW).invert();
+    TW.decompose(_v1, _q1, _v2);
+    const rot = _q1.invert();
+    const qs = [];
+    for (let i = 0; i < 2; i++) {
+      const g = grips[i], side = i ? 1 : -1;
+      const T = _v1.copy(g.p).applyMatrix4(_m1);
+      const Z = _v2.copy(g.axis).applyQuaternion(rot).normalize();
+      // Handraum: Handfläche → Griff ist −side·x
+      const X = _v3.copy(g.push).applyQuaternion(rot).multiplyScalar(-side);
+      X.addScaledVector(Z, -X.dot(Z)).normalize();
+      let Y = _v4.crossVectors(Z, X);
+      // +y der Hand zeigt zum Unterarm (Richtung Schulter); sonst Rohrrichtung umdrehen
+      if (Y.dot(_v5.copy(this.arms[i].shoulder.position).sub(T)) < 0) {
+        Z.negate();
+        Y = _v4.crossVectors(Z, X);
+      }
+      const hand = new THREE.Quaternion().setFromRotationMatrix(_m2.makeBasis(X, Y, Z));
+      const W = _v6.copy(H[i].center).applyQuaternion(hand);
+      qs.push([T.clone().sub(W), hand]);
+    }
+    for (let i = 0; i < 2; i++) this.reachArm(i, qs[i][0], qs[i][1], k);
   }
 
   swing() {
@@ -1230,8 +1295,20 @@ export class CharacterModel {
 
   // Papierfigur: flach zur Kamera gedrückt, mit weißem Schnittrand hinter der ganzen Silhouette.
   // Die Pose bleibt erhalten – von der Seite sieht man das Profil, von hinten den Rücken.
+  // cam = null: nicht flach drücken (Kamera sitzt im Kopf der Figur am Steuer; flach gedrückt lägen die Arme
+  // im Rumpf statt vorn am Lenkrad)
   paperFacing(cam) {
     if (!this.backings) this.buildBackings();
+    // Schnittrand nur von außen: aus dem eigenen Kopf heraus wären es weiße Flecken um Arme und Hände
+    if (this.backingsShown !== !!cam) {
+      this.backingsShown = !!cam;
+      for (const b of this.backings) b.visible = !!cam;
+    }
+    if (!cam) {
+      this.flat.matrix.identity();
+      this.flat.matrixWorldNeedsUpdate = true;
+      return;
+    }
     const a = Math.atan2(cam.x - this.root.position.x, cam.z - this.root.position.z) - this.root.rotation.y;
     const sn = Math.sin(a), cs = Math.cos(a), k = 1 - PAPER_DEPTH;
     // M = I − (1 − Tiefe) · d dᵀ mit d = Blickrichtung im Figurenraum
@@ -1292,6 +1369,17 @@ export class CharacterModel {
       A[0].elbow.rotation.set(f[2], 0, f[3]);
       this.leftWrist.quaternion.identity();
       this.armFk = null;
+    }
+    // Hände am Lenker gelten ebenso nur für das aktuelle Bild
+    if (this.gripFk) {
+      const f = this.gripFk;
+      for (let i = 0; i < 2; i++) {
+        A[i].shoulder.rotation.set(f[i][0], 0, f[i][1]);
+        A[i].elbow.rotation.set(f[i][2], 0, f[i][3]);
+      }
+      this.leftWrist.quaternion.identity();
+      this.wrist.quaternion.identity();
+      this.gripFk = null;
     }
     // Absprung: erst freier Fall (Schirm zu), dann klappt der Fallschirm aus dem Rucksack auf
     const freefall = !!s.gliding && !!s.freefall && s.alive;
@@ -1847,6 +1935,23 @@ export class CharacterModel {
     if (this.hold) {
       this.hold.right.visible = gunShown;
       this.hold.left.visible = leftGrip;
+    }
+    // Fahrer: Hände greifen Lenker bzw. Lenkrad (Lage kommt vom Fahrzeug und folgt dem Lenkeinschlag)
+    const grips = riding && s.alive ? s.grips : null;
+    this.gripK = THREE.MathUtils.damp(this.gripK ?? 0, grips ? 1 : 0, 10, dt);
+    if (grips) this.lastGrips = grips;
+    const gripping = this.gripK > 0.01 && this.lastGrips && riding;
+    if (gripping) {
+      this.gripFk = A.map((a) => [a.shoulder.rotation.x, a.shoulder.rotation.z, a.elbow.rotation.x, a.elbow.rotation.z]);
+      this.solveGrips(this.lastGrips, this.gripK);
+    }
+    const wheelHand = gripping && this.gripK > 0.5;
+    if (wheelHand || this.wheelHands) {
+      const H = this.prepareWheelHands();
+      for (let i = 0; i < 2; i++) {
+        H[i].hand.visible = wheelHand;
+        if (wheelHand) A[i].hand.visible = false;
+      }
     }
     if (s.gliding) this.glider.userData.attach(A);
   }

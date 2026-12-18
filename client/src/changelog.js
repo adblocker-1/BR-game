@@ -17,6 +17,25 @@ export const CHANGELOG = [
     ],
   },
   {
+    version: '1.39.0',
+    date: '2026-12-18',
+    title: 'New trees',
+    changes: [
+      { type: 'neu', text: 'All three maps have new hand-painted trees: pines, leafy trees in green and autumn colours, and pink cherry trees with twisted trunks. Their leaves sway in the wind.' },
+      { type: 'besser', text: 'Distant trees use simpler trunks, so the new trees need far fewer draw calls than the old ones and run well on weak graphics chips.' },
+    ],
+  },
+  {
+    version: '1.38.4',
+    date: '2026-12-18',
+    title: 'Hands on the wheel',
+    changes: [
+      { type: 'fix', text: 'Drivers now hold the handlebar of the motorbike and the steering wheel of the jeep and sports car with both hands. The hands follow when you steer.' },
+      { type: 'fix', text: 'In first person you now see your own arms and hands at the wheel. Before, they were squashed into the body by the paper look and stayed out of view.' },
+      { type: 'besser', text: 'The steering wheel turns with the steering and has spokes, so you can see it turn.' },
+    ],
+  },
+  {
     version: '1.38.3',
     date: '2026-12-18',
     title: 'Spectating in first person',

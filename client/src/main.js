@@ -16,6 +16,7 @@ import { Hud, Menu, LobbyView, showScreen, renderResults, renderVictory, showVic
 import { teamModeName } from '../../shared/teams.js';
 import { preloadTextures } from './assets.js';
 import { loadWeaponModels } from './scene/weapons.js';
+import { loadTrees } from './scene/trees.js';
 import { buildWeaponIcons } from './weaponIcons.js';
 import './hud.css';
 import { mountKeybindEditor, refreshKeyHints } from './keybinds.js';
@@ -427,6 +428,8 @@ const showLoad = (i, p) => {
   loadShare[i] = p;
   $('loading-fill').style.width = `${Math.round((loadShare[0] + loadShare[1]) * 50)}%`;
 };
+// Baummodelle laden nebenher (klein); fehlen sie beim Weltaufbau noch, kommen die Bäume kurz danach dazu
+loadTrees();
 Promise.all([
   preloadTextures((p) => showLoad(0, p)),
   Promise.race([loadWeaponModels(game.renderer, (p) => showLoad(1, p)), new Promise((r) => setTimeout(r, 15000))]),
