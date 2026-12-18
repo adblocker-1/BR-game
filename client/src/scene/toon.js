@@ -76,6 +76,8 @@ export function toon(color, opts = {}) {
     };
     m.customProgramCacheKey = () => 'toon-rim';
   }
+  // Für scene/merge.js: gleiche Einstellungen in anderer Farbe lassen sich als Vertexfarben zusammenfassen
+  if (!map && !plain.vertexColors) m.userData.toonArgs = { rim, rimColor, soft, ...plain };
   materialCache.set(key, m);
   return m;
 }

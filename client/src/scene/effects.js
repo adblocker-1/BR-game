@@ -1,8 +1,9 @@
 // Einfache Effekte: Leuchtspuren, Mündungsfeuer, Funken, Kirschblüten, Zonenwand, Beute.
 import * as THREE from 'three';
+import { mergeStatic } from './merge.js';
 import { mesh, toon, canvasTexture } from './toon.js';
 import { HEX_GLSL } from './worldMesh.js';
-import { createWeaponMesh } from './weapons.js';
+import { createWeaponMesh, weaponModelEpoch } from './weapons.js';
 import { createGrenadeMesh } from './grenades.js';
 import { RARITY_COLORS, weaponStats } from '../../../shared/weapons.js';
 
@@ -346,10 +347,24 @@ function lootShared(key, make) {
   return v;
 }
 
-export function createLootMesh(item) {
-  const g = new THREE.Group();
+// Modell je Beuteart (Waffe + Seltenheit, Munition …) einmal bauen und zusammenfassen, danach nur
+// noch klonen: Beute erscheint laufend beim Herumlaufen, das soll kein Bild ausbremsen.
+const lootModels = new Map();
+function lootModel(item) {
+  // Epoche: nach dem Nachladen der echten Waffenmodelle neu bauen
+  const key = `${item.t}|${item.w ?? ''}|${item.r ?? 0}|${weaponModelEpoch()}`;
+  let m = lootModels.get(key);
+  if (m) return m;
   const holder = new THREE.Group();
-  g.add(holder);
+  const color = buildLootContent(item, holder);
+  mergeStatic(holder, { deep: true });
+  holder.traverse((o) => { if (o.geometry) o.geometry.userData.shared = true; });
+  m = { holder, color };
+  lootModels.set(key, m);
+  return m;
+}
+
+function buildLootContent(item, holder) {
   let color = '#ffffff';
   if (item.t === 'weapon') {
     const w = createWeaponMesh(item.w, item.r);
@@ -385,6 +400,16 @@ export function createLootMesh(item) {
     }
     color = item.t === 'frag' ? '#ff7a4d' : '#d5dde6';
   }
+  return color;
+}
+
+export function createLootMesh(item) {
+  const g = new THREE.Group();
+  const model = lootModel(item);
+  const color = model.color;
+  // Die Beute dreht sich nur als Ganzes (Teile sind in lootModel zusammengefasst)
+  const holder = model.holder.clone();
+  g.add(holder);
   holder.position.y = 0.7;
   const tall = item.t === 'weapon';
   const beam = new THREE.Mesh(

@@ -14,7 +14,7 @@ import { initSurfaces, setSurfaceResolution } from './scene/surfaces.js';
 import { CharacterModel } from './scene/characters.js';
 import { Effects, createZoneMesh, createLootMesh, disposeObject } from './scene/effects.js';
 import { createRenderPipeline, setupLights } from './scene/pipeline.js';
-import { loadSettings, saveSettings, renderQuality, frameGate, WORLD_KEYS, PRESET_KEYS } from './graphics.js';
+import { loadSettings, saveSettings, renderQuality, frameGate, WORLD_KEYS, PRESET_KEYS, DynamicResolution, hasStoredSettings, detectPreset, defaultSettings } from './graphics.js';
 import { applyPaperScene, applyMapMood } from './scene/paper.js';
 import { Predictor } from './prediction.js';
 import { NetClock, pickSnapshots, moveFactor, perfNetText } from './netclock.js';
@@ -76,6 +76,24 @@ const _qRoll = new THREE.Quaternion();
 const _qYaw = new THREE.Quaternion();
 const _axisY = new THREE.Vector3(0, 1, 0);
 const _axisZ = new THREE.Vector3(0, 0, 1);
+// Figuren näher als das (m) bleiben immer gezeichnet: ihr Schatten kann von außerhalb ins Bild fallen
+// (Schattenkamera reicht ±48 m um die Kamera, siehe pipeline.js)
+const CULL_NEAR = 50;
+
+// Name der Grafikkarte, soweit der Browser ihn verrät (für die Voreinstellung beim ersten Start)
+function gpuName(renderer) {
+  try {
+    const gl = renderer.getContext();
+    const ext = gl.getExtension('WEBGL_debug_renderer_info');
+    return String(gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER) || '');
+  } catch {
+    return '';
+  }
+}
+const _frustum = new THREE.Frustum();
+const _projView = new THREE.Matrix4();
+const _sphere = new THREE.Sphere();
+const _cullV = new THREE.Vector3();
 
 export class Game {
   // Vorhergesagter Zustand der eigenen Figur (null vor dem ersten Snapshot)
@@ -115,7 +133,13 @@ export class Game {
     this.grenades.onBounce = (g) => this.sfx.grenadeBounce(this.sfx.spot(g.x, g.z, 45, 1, g.y));
     this.menu = null;
     this.joining = false;
-    this.graphics = loadSettings();
+    // Erster Start: Voreinstellung nach Grafikkarte (schwache eingebaute Grafik → Mittel, Software → Niedrig)
+    if (hasStoredSettings()) this.graphics = loadSettings();
+    else {
+      this.graphics = defaultSettings(detectPreset(gpuName(this.renderer), navigator.hardwareConcurrency || 0));
+      saveSettings(this.graphics);
+    }
+    this.dynRes = new DynamicResolution();
     this.lastDraw = 0;
     this.fpsFrames = 0;
     this.fpsSince = 0;
@@ -150,6 +174,7 @@ export class Game {
     this.quality = renderQuality(this.graphics);
     setSurfaceResolution(this.quality.textures);
     this.pipeline = createRenderPipeline(this.renderer, this.scene, this.camera, this.quality);
+    this.dynRes?.reset(); // neue Einstellungen: wieder bei voller Auflösung anfangen
     this.effects.amount = this.quality.particles;
     const size = this.quality.shadows || 512;
     this.sun.castShadow = this.quality.shadows > 0;
@@ -159,6 +184,20 @@ export class Game {
       this.sun.shadow.map = null;
     }
     this.pipeline.setSize(window.innerWidth, window.innerHeight);
+  }
+
+  // Dynamische Auflösung (nur in der Partie): 3D-Bild bei zu wenigen FPS in Stufen bis 70 % weicher rechnen
+  updateDynamicResolution(frameMs) {
+    if (!this.graphics.dynamicRes || !this.active) {
+      if (this.pipeline.dynamicScale !== 1) {
+        this.dynRes.reset();
+        this.pipeline.setDynamicScale(1);
+      }
+      return;
+    }
+    const limit = this.graphics.fpsLimit;
+    const k = this.dynRes.update(frameMs, limit > 0 && limit < 60 ? limit : 60);
+    if (k !== null) this.pipeline.setDynamicScale(k);
   }
 
   // Papierlook: alle Figuren zur Kamera flach drücken (nach der Kamerabewegung, direkt vor dem Zeichnen)
@@ -341,7 +380,10 @@ export class Game {
     const span = now - this.fpsSince;
     if (span >= 500) {
       const parts = [];
-      if (showFps) parts.push(`${Math.round((this.fpsFrames * 1000) / span)} FPS`);
+      if (showFps) {
+        const k = this.pipeline.dynamicScale;
+        parts.push(`${Math.round((this.fpsFrames * 1000) / span)} FPS${k < 1 ? ` · Auflösung ${Math.round(k * 100)} %` : ''}`);
+      }
       if (showNet) parts.push(perfNetText(this.active ? this.rtt : null, this.active && this.timeOffset !== null ? this.clock : null));
       this.hud.setPerf?.(parts.join(' · '));
       this.fpsFrames = 0;
@@ -1299,7 +1341,9 @@ export class Game {
     // FPS-Limit: Bilder auslassen, bis der Abstand reicht
     const draw = frameGate(now, this.lastDraw, this.graphics.fpsLimit);
     if (draw < 0) return;
+    const frameMs = now - this.lastDraw;
     this.lastDraw = draw;
+    this.updateDynamicResolution(frameMs);
     this.countFps(now);
     // Der erste Frame-Zeitstempel kann vor dem Ende der Initialisierung liegen.
     const dt = THREE.MathUtils.clamp((now - this.last) / 1000, 0, 0.25);
@@ -1580,6 +1624,9 @@ export class Game {
 
   updatePlayers(dt) {
     const renderT = this.clock.renderTime(performance.now() / 1000);
+    // Sichtbereich der Kamera (Stand des letzten Bilds; der Rand in CULL_NEAR und im Radius fängt Drehungen ab)
+    this.camera.updateMatrixWorld();
+    _frustum.setFromProjectionMatrix(_projView.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse.copy(this.camera.matrixWorld).invert()));
     for (const p of this.players.values()) {
       const m = p.model;
       let gliding;
@@ -1791,7 +1838,16 @@ export class Game {
       const distant = p.id !== this.myId && camD2 > 55 ** 2;
       const [lodNear, lodFar] = this.quality.lod || [22, 60];
       m.setLod(camD2 > lodFar ** 2 ? 2 : camD2 > lodNear ** 2 ? 1 : 0);
-      m.update(dt, { distant, heightAt:this.world.heightAt, speed: riding ? 0 : p.speed, moveF: p.moveF, moveR: p.moveR, vy: riding ? 0 : p.vy, grounded: grounded || riding, gliding, freefall, alive: p.alive, pitch: p.pitch, sprint, crouch, slide, riding, climb, downed: downed && p.alive, twist, seated: !!car && hasCabin(car.type) && (car.type === 'sport' ? 'low' : true), bars: !!car && car.type === 'moto' && seat === 0 });
+      // Figuren außer Sicht (Radius 4 m schließt ihren Schatten ein; nahe Figuren immer) nicht zeichnen und nur
+      // alle 0,1 s weiteranimieren. Kommen sie ins Bild, holt die Animation die Zeit auf einmal nach.
+      const culled = p.id !== this.myId && m.root.visible && camD2 > CULL_NEAR ** 2
+        && !_frustum.intersectsSphere(_sphere.set(_cullV.set(p.pos.x, p.pos.y + 1, p.pos.z), gliding ? 5 : 4));
+      if (culled) m.root.visible = false;
+      p.idleDt = (p.idleDt || 0) + dt;
+      if (!culled || p.idleDt >= 0.1) {
+        m.update(Math.min(p.idleDt, 0.25), { distant, heightAt:this.world.heightAt, speed: riding ? 0 : p.speed, moveF: p.moveF, moveR: p.moveR, vy: riding ? 0 : p.vy, grounded: grounded || riding, gliding, freefall, alive: p.alive, pitch: p.pitch, sprint, crouch, slide, riding, climb, downed: downed && p.alive, twist, seated: !!car && hasCabin(car.type) && (car.type === 'sport' ? 'low' : true), bars: !!car && car.type === 'moto' && seat === 0 });
+        p.idleDt = 0;
+      }
       p.downed = downed && p.alive;
       if (m.nameTag) {
         const d = p.pos.distanceTo(this.camera.position);
