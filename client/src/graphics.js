@@ -127,12 +127,20 @@ export function hasStoredSettings(storage = globalThis.localStorage) {
 }
 
 /**
+ * Rechnet der Browser WebGL ohne Grafikkarte (Software)? Dann ist das Spiel auf jeder Stufe langsam.
+ * Typisch unter Linux: Firefox/Chrome ohne Hardwarebeschleunigung („llvmpipe“, „SwiftShader“).
+ */
+export function isSoftwareRenderer(gpu = '') {
+  return /swiftshader|llvmpipe|lavapipe|softpipe|basic render|software|microsoft basic/i.test(String(gpu));
+}
+
+/**
  * Voreinstellung für den ersten Start aus der Grafikkarte (WebGL-Renderer-Name) und den CPU-Kernen.
  * Software-Grafik → Niedrig, eingebaute Grafik (Intel, AMD-APU, Handy-Chips) oder ≤ 4 Kerne → Mittel, sonst Hoch.
  */
 export function detectPreset(gpu = '', cores = 8) {
   const g = String(gpu).toLowerCase();
-  if (/swiftshader|llvmpipe|softpipe|basic render|software|microsoft basic/.test(g)) return 'low';
+  if (isSoftwareRenderer(g)) return 'low';
   const integrated = /intel|\buhd\b|iris|hd graphics|radeon\(tm\) graphics|radeon graphics|vega \d|\bmali|adreno|powervr|apple gpu/.test(g);
   if (integrated || (cores > 0 && cores <= 4)) return 'medium';
   return 'high';

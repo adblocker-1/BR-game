@@ -36,6 +36,7 @@
           <span>Settings</span>
         </button>
       </header>
+      <div id="gpu-warning" class="gpu-warning" role="alert" hidden></div>
       <div class="studio-grid">
         <section class="roster">
           <div class="eyebrow">Character <span id="char-number"></span></div>
@@ -119,6 +120,7 @@
             <button type="button" data-preset="custom" disabled>Custom</button>
           </div>
           <p class="gfx-note muted">Changing a single value switches to “Custom”. Everything is saved in this browser.</p>
+          <p id="gfx-gpu" class="gfx-note gfx-gpu"></p>
           <div id="gfx-options" class="gfx-cols"></div>
           <p class="gfx-foot"><button id="gfx-reset" type="button" class="small-btn">Restore defaults</button></p>
         </section>

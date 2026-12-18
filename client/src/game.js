@@ -148,9 +148,10 @@ export class Game {
     this.menu = null;
     this.joining = false;
     // Erster Start: Voreinstellung nach Grafikkarte (schwache eingebaute Grafik → Mittel, Software → Niedrig)
+    this.gpu = gpuName(this.renderer); // Name der Grafik, die der Browser dem Spiel gibt (Anzeige im Grafikmenü)
     if (hasStoredSettings()) this.graphics = loadSettings();
     else {
-      this.graphics = defaultSettings(detectPreset(gpuName(this.renderer), navigator.hardwareConcurrency || 0));
+      this.graphics = defaultSettings(detectPreset(this.gpu, navigator.hardwareConcurrency || 0));
       saveSettings(this.graphics);
     }
     this.dynRes = new DynamicResolution();
