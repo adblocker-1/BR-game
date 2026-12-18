@@ -24,7 +24,7 @@ function flatWorld(boxes) {
 const person = (x, y, z) => ({ x, y, z, vx: 0, vz: 0, vy: 0, onGround: y === 0, gliding: false });
 
 // Vorwärts (yaw 0 = Richtung −z) gegen die Wand laufen
-function runAt(w, p, ticks, keys = KEY.FWD) {
+function runAt(w, p, ticks, keys = KEY.FWD | KEY.JUMP) {
   let top = p.y, climbed = false, spent = false, drop = 0;
   for (let i = 0; i < ticks; i++) {
     stepPlayer(w, p, keys, 0, TICK_DT);
@@ -47,9 +47,9 @@ test('Klettern: Wand bis 9 m geht ganz hoch, höhere Wand nur bis zur Grenze, da
   const high = flatWorld([[0, -5, 6, 4, 20]]);
   const b = person(0, 0, 0);
   let top = 0, spent = false, drop = 0, i = 0;
-  // vorwärts gedrückt halten: hoch bis zur Grenze, dann herunterrutschen, bis man wieder steht
+  // vorwärts und Sprungtaste gedrückt halten: hoch bis zur Grenze, dann herunterrutschen, bis man wieder steht
   for (; i < 30 * 12 && !(spent && b.onGround); i++) {
-    stepPlayer(high, b, KEY.FWD, 0, TICK_DT);
+    stepPlayer(high, b, KEY.FWD | KEY.JUMP, 0, TICK_DT);
     top = Math.max(top, b.y);
     spent ||= !!b.climbSpent;
     drop = Math.max(drop, b.fallDrop);
@@ -67,8 +67,8 @@ test('Klettern: Wand bis 9 m geht ganz hoch, höhere Wand nur bis zur Grenze, da
 test('Klettern: Grenze zählt ab dem Boden, ein Sprung an die Wand bringt nicht höher', () => {
   const high = flatWorld([[0, -5, 6, 4, 20]]);
   const p = person(0, 0, -0.2);
-  const r = runAt(high, p, 30 * 10, KEY.FWD | KEY.JUMP);
-  // Sprungtaste gehalten: an der Wand stößt man sich ab; danach normal klettern
+  const r = runAt(high, p, 30 * 10);
+  // noch einmal (nach dem Herunterrutschen wieder am Boden)
   const s = runAt(high, p, 30 * 10);
   assert.ok(Math.max(r.top, s.top) <= CLIMB_MAX_HEIGHT + 0.1, `höchstens ${Math.max(r.top, s.top).toFixed(2)} m`);
 });
@@ -76,13 +76,13 @@ test('Klettern: Grenze zählt ab dem Boden, ein Sprung an die Wand bringt nicht 
 test('Klettern: losgelassen nach der Grenze fällt man, kann aber erst nach der Landung wieder greifen', () => {
   const high = flatWorld([[0, -5, 6, 4, 20]]);
   const p = person(0, 0, 0);
-  for (let i = 0; i < 30 * 6 && !p.climbSpent; i++) stepPlayer(high, p, KEY.FWD, 0, TICK_DT);
+  for (let i = 0; i < 30 * 6 && !p.climbSpent; i++) stepPlayer(high, p, KEY.FWD | KEY.JUMP, 0, TICK_DT);
   assert.ok(p.climbSpent && p.climbing);
   stepPlayer(high, p, 0, 0, TICK_DT); // loslassen
   assert.ok(!p.climbing);
-  for (let i = 0; i < 4; i++) stepPlayer(high, p, KEY.FWD, 0, TICK_DT);
+  for (let i = 0; i < 4; i++) stepPlayer(high, p, KEY.FWD | KEY.JUMP, 0, TICK_DT);
   assert.ok(!p.climbing || p.vy < 0, 'kein neues Hochklettern in der Luft');
-  for (let i = 0; i < 30 * 4 && !p.onGround; i++) stepPlayer(high, p, KEY.FWD, 0, TICK_DT);
+  for (let i = 0; i < 30 * 4 && !p.onGround; i++) stepPlayer(high, p, KEY.FWD | KEY.JUMP, 0, TICK_DT);
   assert.ok(p.onGround || p.climbing);
   assert.ok(!p.climbSpent || p.climbing, 'Kraft nach der Landung zurück');
 });

@@ -7,12 +7,12 @@ import { DISTRICTS } from '../shared/districts.js';
 
 const world = createWorld(42);
 const at = (x, z) => ({ x, z, y: world.heightAt(x, z), vx: 0, vz: 0, vy: 0, onGround: true, gliding: false });
-// Vorwärts in Richtung -z (yaw 0) laufen, bis die Figur oben steht oder die Zeit abläuft
+// Vorwärts in Richtung -z (yaw 0) mit gehaltener Sprungtaste laufen, bis die Figur oben steht oder die Zeit abläuft
 function climb(p, ticks = 30 * 8, yaw = 0) {
   let climbed = false;
   const y0 = p.y;
   for (let i = 0; i < ticks; i++) {
-    stepPlayer(world, p, KEY.FWD, yaw, TICK_DT);
+    stepPlayer(world, p, KEY.FWD | KEY.JUMP, yaw, TICK_DT);
     climbed ||= !!p.climbing;
     if (climbed && !p.climbing && p.onGround && p.y > y0 + 1) break; // oben angekommen
   }
@@ -53,14 +53,33 @@ test('Großes Gebäude: Außenwand hoch aufs Dach, innen bleibt die Decke', () =
   assert.ok(!climbed && q.y < 1, 'Innenwände sind nicht kletterbar');
 });
 
-test('Bäume und Felsen sind nicht kletterbar, Springen von der Wand stößt ab', () => {
+test('Bäume und Felsen sind nicht kletterbar, Sprungtaste loslassen lässt die Wand los', () => {
   const tree = world.decor.find((d) => d.type === 'tree');
   const p = at(tree.x, tree.z + 1.4);
   assert.ok(!climb(p, 60));
   const h = world.decor.find((d) => d.type === 'house');
   const q = at(h.x, h.z + h.hz + 1.2);
-  for (let i = 0; i < 20; i++) stepPlayer(world, q, KEY.FWD, 0, TICK_DT);
+  for (let i = 0; i < 20; i++) stepPlayer(world, q, KEY.FWD | KEY.JUMP, 0, TICK_DT);
   assert.ok(q.climbing);
-  stepPlayer(world, q, KEY.FWD | KEY.JUMP, 0, TICK_DT);
-  assert.ok(!q.climbing && q.vz > 0, 'stößt sich von der Wand weg');
+  const y = q.y;
+  stepPlayer(world, q, KEY.FWD, 0, TICK_DT);
+  assert.ok(!q.climbing, 'losgelassen');
+  for (let i = 0; i < 10; i++) stepPlayer(world, q, KEY.FWD, 0, TICK_DT);
+  assert.ok(!q.climbing && q.y < y, 'fällt herunter');
+});
+
+test('Klettern nur mit gehaltener Sprungtaste; oben springt die gehaltene Taste nicht gleich wieder', () => {
+  const h = world.decor.filter((d) => d.type === 'house').find((d) => Math.abs(world.heightAt(d.x, d.z + d.hz + 1.2) - (d.y0 + 0.35)) < 1);
+  const p = at(h.x, h.z + h.hz + 1.2);
+  const y0 = p.y;
+  for (let i = 0; i < 60; i++) stepPlayer(world, p, KEY.FWD, 0, TICK_DT);
+  assert.ok(!p.climbing && p.y < y0 + 0.1, 'nur vorwärts gegen die Wand: kein Klettern');
+  assert.ok(climb(p), 'mit Sprungtaste klettert man');
+  assert.ok(p.onGround && p.climbHold, 'oben angekommen, Taste noch gehalten');
+  const top = p.y;
+  for (let i = 0; i < 10; i++) stepPlayer(world, p, KEY.JUMP, 0, TICK_DT);
+  assert.ok(p.onGround && Math.abs(p.y - top) < 0.05, 'kein Sprung, solange die Taste vom Klettern gehalten ist');
+  stepPlayer(world, p, 0, 0, TICK_DT);
+  stepPlayer(world, p, KEY.JUMP, 0, TICK_DT);
+  assert.ok(!p.onGround && p.vy > 0, 'neu gedrückt springt man');
 });

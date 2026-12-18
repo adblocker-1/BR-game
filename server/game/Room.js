@@ -2012,7 +2012,7 @@ export class Room {
         gl: viewer.gliding ? (viewer.chute === false ? 2 : 1) : 0, // 2 = freier Fall (Schirm noch zu)
         // Für den Abgleich der Vorhersage: [Ducktaste gehalten, geduckt, rutscht, Slidezeit, Abklingzeit, klettert, Sprungtaste gehalten, Luftsprünge]
         // Index 8: niedergeschlagen (kriecht)
-        mv: [viewer.crouchHeld ? 1 : 0, viewer.crouching ? 1 : 0, viewer.sliding ? 1 : 0, r3(viewer.slideT || 0), r3(viewer.slideCd || 0), viewer.climbing ? 1 : 0, viewer.jumpHeld ? 1 : 0, viewer.airJumps || 0, viewer.downed ? 1 : 0, viewer.climbSpent ? 1 : 0, r3(viewer.climbBase || 0)],
+        mv: [viewer.crouchHeld ? 1 : 0, viewer.crouching ? 1 : 0, viewer.sliding ? 1 : 0, r3(viewer.slideT || 0), r3(viewer.slideCd || 0), viewer.climbing ? 1 : 0, viewer.jumpHeld ? 1 : 0, viewer.airJumps || 0, viewer.downed ? 1 : 0, viewer.climbSpent ? 1 : 0, r3(viewer.climbBase || 0), viewer.climbHold ? 1 : 0],
         // Wiederbeleben: [Fortschritt 0–1, ID der anderen Person, 1 = ich helfe / 2 = mir wird geholfen] oder 0
         rv: reviveInfo(viewer),
         rd: viewer.riding ? 1 : 0,

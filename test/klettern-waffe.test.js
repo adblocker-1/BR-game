@@ -30,8 +30,8 @@ test('Klettern: kein Schuss, kein Nachladen, keine Granate, kein Zielen', () => 
   let climbed = 0;
   let magBefore = null;
   for (let i = 0; i < 30 * 6 && !(climbed && !human.climbing); i++) {
-    // Granatentaste nur mitten im Klettern (sonst würde sie oben angekommen sofort gezogen)
-    const keys = KEY.FWD | KEY.FIRE | KEY.AIM | (i % 2 ? KEY.RELOAD : 0) | (climbed > 3 && climbed < 8 ? KEY.FRAG : 0);
+    // Granaten- und Nachladetaste nur mitten im Klettern (oben angekommen würden sie sofort greifen)
+    const keys = KEY.FWD | KEY.JUMP | KEY.FIRE | KEY.AIM | (climbed > 8 && climbed < 14 && i % 2 ? KEY.RELOAD : 0) | (climbed > 3 && climbed < 8 ? KEY.FRAG : 0);
     const magPrev = human.slots[0].mag;
     step(room, human, keys);
     if (!human.climbing) continue;
@@ -65,7 +65,7 @@ test('Klettern bricht laufendes Nachladen ab', () => {
   assert.ok(human.reload, 'Nachladen läuft');
   let stopped = false;
   for (let i = 0; i < 30 * 3; i++) {
-    step(room, human, KEY.FWD);
+    step(room, human, KEY.FWD | KEY.JUMP);
     if (human.climbing) { stopped = human.reload === null; break; }
   }
   assert.ok(stopped, 'Nachladen beim Klettern abgebrochen');

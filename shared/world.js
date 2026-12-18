@@ -669,7 +669,7 @@ function climbable(c) {
 }
 
 // Wand vor der Figur, an der sie hochklettern kann (berührt nach der Kollisionsauflösung)
-function climbWall(world, s) {
+export function climbWall(world, s) {
   const R = PLAYER_RADIUS + 0.06;
   let best = null;
   for (const c of collidersNear(world, s.x, s.z, R)) {
@@ -724,7 +724,10 @@ export function groundHeight(world, x, z, y) {
  * Fallschirm (s.chute = true): sanft abbremsen, dann weit und langsam gleiten. Gelandet wird immer sicher.
  * Fallschirm im Spiel: ist der Doppelsprung verbraucht, öffnet die Sprungtaste in der Luft den Schirm, wenn
  * man mindestens CHUTE_MIN_HEIGHT über dem Boden ist (s.gliding + s.chute, dazu s.jumpChute: kein Absprungschutz).
- * Klettern: höchstens CLIMB_MAX_HEIGHT über dem Boden am Anfang (s.climbBase); danach ist die Kraft
+ * Klettern: vorwärts gegen die Wand drücken UND die Sprungtaste halten (am Boden springt man dabei hoch und
+ * greift die Wand). Sprungtaste loslassen = loslassen und fallen. Oben angekommen springt die gehaltene Taste
+ * nicht gleich wieder (s.climbHold, bis sie losgelassen wird).
+ * Höchstens CLIMB_MAX_HEIGHT über dem Boden am Anfang (s.climbBase); danach ist die Kraft
  * verbraucht (s.climbSpent), man rutscht an der Wand herunter und klettert erst nach der Landung wieder.
  */
 export function stepPlayer(world, s, keys, yaw, dt) {
@@ -746,6 +749,7 @@ export function stepPlayer(world, s, keys, yaw, dt) {
   const jumpKey = (keys & KEY.JUMP) !== 0;
   const jumpEdge = jumpKey && !s.jumpHeld;
   s.jumpHeld = jumpKey;
+  if (!jumpKey) s.climbHold = false;
   s.fallDrop = 0;
 
   // Freier Fall: Schirm öffnen (Sprungtaste neu gedrückt oder zu nah am Boden)
@@ -814,17 +818,12 @@ export function stepPlayer(world, s, keys, yaw, dt) {
     // Gerade geöffnet: der Schirm bremst den freien Fall gleichmäßig ab (kein Ruck)
     s.vy = s.vy < -maxFall ? Math.min(-maxFall, s.vy + CHUTE_BRAKE * dt) : Math.max(s.vy - GRAVITY * 0.5 * dt, -maxFall);
   } else if (s.climbing) {
-    // Klettern: gleichmäßig nach oben, solange vorwärts gedrückt wird; Springen stößt sich ab.
+    // Klettern: gleichmäßig nach oben, solange vorwärts gedrückt und die Sprungtaste gehalten wird.
     // Ist die Kraft verbraucht (Klettergrenze), rutscht man langsam herunter.
-    if (keys & KEY.JUMP) {
-      s.climbing = false;
-      s.vy = JUMP_SPEED * 0.7 * (st ? st.jump : 1);
-      s.vx = Math.sin(yaw) * 4;
-      s.vz = Math.cos(yaw) * 4;
-    } else s.vy = f > 0 ? (s.climbSpent ? -CLIMB_SLIDE_SPEED : climbSpeed) : Math.max(s.vy - GRAVITY * dt, -45);
+    s.vy = f > 0 && jumpKey ? (s.climbSpent ? -CLIMB_SLIDE_SPEED : climbSpeed) : Math.max(s.vy - GRAVITY * dt, -45);
   } else {
     // Springen: aus dem Slide mit vollem Schwung, geduckt nur, wenn über einem Platz ist
-    if ((keys & KEY.JUMP) && s.onGround && (!s.crouching || s.sliding || canStand(world, s))) {
+    if (jumpKey && !s.climbHold && s.onGround && (!s.crouching || s.sliding || canStand(world, s))) {
       s.vy = JUMP_SPEED * (st ? st.jump : 1);
       s.onGround = false;
       if (s.sliding) endSlide(s);
@@ -875,9 +874,9 @@ export function stepPlayer(world, s, keys, yaw, dt) {
     s.vx -= inward * nx;
     s.vz -= inward * nz;
   }
-  // Klettern beginnt bzw. läuft weiter, wenn man vorwärts gegen eine kletterbare Wand drückt.
-  // Oben angekommen trägt der restliche Schwung über die Kante.
-  const wall = !s.gliding && !s.crouching && f > 0 && !(keys & KEY.JUMP) ? climbWall(world, s) : null;
+  // Klettern beginnt bzw. läuft weiter, wenn man vorwärts gegen eine kletterbare Wand drückt und die
+  // Sprungtaste hält. Oben angekommen trägt der restliche Schwung über die Kante.
+  const wall = !s.gliding && !s.crouching && f > 0 && jumpKey ? climbWall(world, s) : null;
   // Beginnen nur, wenn man frontal gegen die Wand läuft (nicht beim seitlichen Entlangstreifen)
   const facing = normalSq > 1e-10 && (nx * -sin + nz * -cos) / Math.sqrt(normalSq) < -0.55;
   if (wall && (s.climbing || (facing && !s.climbSpent))) {
@@ -916,7 +915,9 @@ export function stepPlayer(world, s, keys, yaw, dt) {
   }
   if (s.climbing && !wall) {
     s.climbing = false;
-    if (f > 0) {
+    // Taste losgelassen: Hände lösen sich, man fällt. Sonst ist die Kante erreicht.
+    s.climbHold = jumpKey;
+    if (f > 0 && jumpKey) {
       // Kante erreicht: kleiner Schub nach oben und vorn auf das Dach
       s.vy = Math.max(s.vy, 3.2);
       s.vx = -sin * 3;

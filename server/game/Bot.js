@@ -10,7 +10,7 @@ import { SHINKANSEN, inShinkansenLane } from '../../shared/shinkansen.js';
 
 // Wert einer Waffe für Bots: Grundstärke plus Seltenheit
 const worth = (w, r) => BASE_WEAPONS[w].tier + (r || 0) * 0.8;
-import { aimPivot, hasLineOfSight, pointInsideCollider, groundHeight } from '../../shared/world.js';
+import { aimPivot, hasLineOfSight, pointInsideCollider, groundHeight, climbWall } from '../../shared/world.js';
 
 const SIGHT_RANGE = 55;
 // Bevorzugte Kampfentfernung je Waffe (passend zu Schadensabfall/Streuung in shared/weapons.js)
@@ -678,6 +678,10 @@ export class BotBrain {
       if (r < -0.35) keys |= KEY.LEFT;
       if (sprint && f > 0.35 && (!combat || intent.fleeing)) keys |= KEY.SPRINT;
     }
+    // Klettern braucht die gehaltene Sprungtaste: an der Wand bleiben sie gedrückt; läuft der Bot frontal
+    // gegen eine kletterbare Wand (vorwärts, kaum Tempo), springt er hoch und greift zu
+    if ((keys & KEY.FWD) && !p.gliding && !p.vehicle
+      && (p.climbing || (Math.hypot(p.vx, p.vz) < 1.5 && climbWall(this.room.world, p)))) keys |= KEY.JUMP;
     if (intent.fire) keys |= KEY.FIRE;
     // Ohne Gegner in Sicht ein halb leeres Magazin nachladen (Taste nur jeden zweiten Schritt: Flanke)
     const held = p.slots[p.active];
