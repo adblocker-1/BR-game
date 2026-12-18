@@ -6,6 +6,14 @@
 
 export const CHANGELOG = [
   {
+    version: '1.40.1',
+    date: '2026-12-18',
+    title: 'No white border around players',
+    changes: [
+      { type: 'besser', text: 'Other players no longer have a white border around their outline. Only the thin dark line drawn around them stays.' },
+    ],
+  },
+  {
     version: '1.40.0',
     date: '2026-12-18',
     title: 'Climbing with both hands',

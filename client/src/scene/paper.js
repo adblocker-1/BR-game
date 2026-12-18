@@ -1,5 +1,5 @@
 // Papierlook (Bastelpapier-Bühne) für die ganze 3D-Welt:
-// - Figuren als flache Pappfiguren mit weißem Schnittrand (siehe CharacterModel.paperFacing)
+// - Figuren als flache Pappfiguren (siehe CharacterModel.paperFacing)
 // - klare, kräftige Farben mit wenigen harten Licht-Stufen, dunkelbraune dünne Konturen
 // - Himmel aus blauem Tonpapier mit ausgeschnittenen Wolkenschichten und einer Papiersonne
 // - Wolken aus Pappe, die an Fäden vom Himmel hängen (Papiertheater)

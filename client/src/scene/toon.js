@@ -127,33 +127,6 @@ export function outlineShaderMaterial(thickness = 0.006) {
   return m;
 }
 
-// Weißer Schnittrand für Papierfiguren: aufgeblähte Rückseiten, in Blickrichtung nach hinten versetzt,
-// damit der Rand nur außen an der Silhouette sichtbar ist und nie über Teile der Figur fällt.
-let backing = null;
-export function paperBackingMaterial() {
-  if (backing) return backing;
-  backing = new THREE.ShaderMaterial({
-    side: THREE.BackSide,
-    uniforms: { uColor: { value: new THREE.Color('#fffdf6') } },
-    vertexShader: `
-      void main() {
-        vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
-        vec3 n = normalize(normalMatrix * normal);
-        float dist = max(0.0, -mvPosition.z);
-        mvPosition.xy += normalize(n.xy + 1e-5) * 0.022 * clamp(0.6 + dist * 0.05, 1.0, 4.0);
-        mvPosition.z -= 0.16;
-        gl_Position = projectionMatrix * mvPosition;
-      }`,
-    fragmentShader: `
-      uniform vec3 uColor;
-      void main() {
-        gl_FragColor = vec4(uColor, 1.0);
-        #include <colorspace_fragment>
-      }`,
-  });
-  return backing;
-}
-
 // Fügt einem Mesh eine Umrisslinie als Kind hinzu
 export function addOutline(mesh, thickness = 0.006) {
   const o = new THREE.Mesh(mesh.geometry, outlineShaderMaterial(thickness));

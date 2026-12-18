@@ -6,7 +6,7 @@ import { followSlope, footPose } from './stance.js';
 import { uniform, sleeves, cargo, headwear, makeHand, makeGripHand } from './wardrobe.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { mesh, addOutline, toon, getSoftGradientMap, canvasTexture, lighten, darken, paperBackingMaterial } from './toon.js';
+import { mesh, addOutline, toon, getSoftGradientMap, canvasTexture, lighten, darken } from './toon.js';
 import { BOLT_TIME, boltPhase, createWeaponMesh, holdOf, poseBolt, weaponModelEpoch } from './weapons.js';
 import { reloadPose, reloadState, resetReload } from './reload.js';
 import { getCharacter } from '../../../shared/characters.js';
@@ -1293,17 +1293,11 @@ export class CharacterModel {
     });
   }
 
-  // Papierfigur: flach zur Kamera gedrückt, mit weißem Schnittrand hinter der ganzen Silhouette.
+  // Papierfigur: flach zur Kamera gedrückt (ohne weißen Schnittrand, der wurde in 1.40.1 entfernt).
   // Die Pose bleibt erhalten – von der Seite sieht man das Profil, von hinten den Rücken.
   // cam = null: nicht flach drücken (Kamera sitzt im Kopf der Figur am Steuer; flach gedrückt lägen die Arme
   // im Rumpf statt vorn am Lenkrad)
   paperFacing(cam) {
-    if (!this.backings) this.buildBackings();
-    // Schnittrand nur von außen: aus dem eigenen Kopf heraus wären es weiße Flecken um Arme und Hände
-    if (this.backingsShown !== !!cam) {
-      this.backingsShown = !!cam;
-      for (const b of this.backings) b.visible = !!cam;
-    }
     if (!cam) {
       this.flat.matrix.identity();
       this.flat.matrixWorldNeedsUpdate = true;
@@ -1319,21 +1313,6 @@ export class CharacterModel {
       0, 0, 0, 1,
     );
     this.flat.matrixWorldNeedsUpdate = true;
-  }
-
-  buildBackings() {
-    if (!this.lodParts) this.buildLod();
-    this.backings = [];
-    const mat = paperBackingMaterial();
-    for (const { o, r } of this.lodParts) {
-      if (r < 0.06 || o.parent?.userData?.weapon) continue;
-      const b = new THREE.Mesh(o.geometry, mat);
-      b.userData.isOutline = true;
-      b.raycast = () => {};
-      b.castShadow = false;
-      o.add(b);
-      this.backings.push(b);
-    }
   }
 
   // level 0 = alles, 1 = mittlere Entfernung, 2 = weit entfernt
