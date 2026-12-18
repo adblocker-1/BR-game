@@ -166,3 +166,6 @@
   #hud .team-panel li .st { display: none; }
   .wpn-card .icon { height: 38px; }
 }
+
+/* Höhenmesser beim Absprung: rechts in der Mitte (links stehen Karte, Zone und Team; die Waffen sind im Fall aus) */
+#hud .altimeter { left: auto; right: calc(var(--hud-pad) + 18px); top: 58%; transform: translateY(-50%) rotate(1.2deg); }
