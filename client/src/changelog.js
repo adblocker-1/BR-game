@@ -6,6 +6,15 @@
 
 export const CHANGELOG = [
   {
+    version: '1.35.0',
+    date: '2026-12-18',
+    title: 'Nur noch Ich-Perspektive',
+    changes: [
+      { type: 'besser', text: 'Kumo Royale spielt sich jetzt immer in der 1. Person. Die Auswahl „Sicht“ im Menü ist weg, alle Partien (Einzel- und Mehrspieler, Solo, Duo und Squad) laufen in der Ich-Perspektive, und alle Spieler landen wieder in denselben Lobbys.' },
+      { type: 'besser', text: 'Beim Absprung (Drache, freier Fall, Schirm), am Steuer eines Fahrzeugs und beim Zuschauen nach dem Ausscheiden bleibt die Schulterkamera, damit du Landeplatz und Straße überblickst. Als Mitfahrer bist du in der Ich-Sicht.' },
+    ],
+  },
+  {
     version: '1.34.0',
     date: '2026-12-18',
     title: 'Mehr Bilder pro Sekunde',

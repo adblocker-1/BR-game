@@ -122,7 +122,7 @@ export class Game {
     this.viewModel = null;
     this.heldMap = new HeldMap(this.camera); // große Karte in der Hand (Taste M)
     this.mapOpen = false;
-    this.firstPerson = false; // Ich-Perspektive: kommt mit dem Partiestart vom Server (Modus „1. Person“)
+    this.firstPerson = true; // Nur noch Ich-Perspektive (seit 1.35.0); Schulterkamera nur bei Absprung, am Steuer und beim Zuschauen
     const lights = setupLights(this.scene);
     this.sun = lights.sun;
     this.hemi = lights.hemi;
@@ -413,8 +413,6 @@ export class Game {
     this.total = data.players.length;
     // Teams (Duo/Squad): eigenes Team mit Farben, Markierungen und Übersicht
     this.teamSize = data.team || 1;
-    // Perspektive gilt für die ganze Partie (eigener Modus, nicht umschaltbar)
-    this.firstPerson = data.view === 'first';
     this.teamCount = data.teams || data.players.length;
     this.aliveTeams = this.teamCount;
     this.myTeam = data.players.find((p) => p.id === this.myId)?.team ?? 0;

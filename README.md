@@ -1,6 +1,6 @@
 # Kumo Royale – Anime-Battle-Royale für den Browser
 
-Ein originales, anime-inspiriertes 3D-Battle-Royale (Third Person) für Desktop-Browser mit Einzel- und Mehrspieler-Modus.
+Ein originales, anime-inspiriertes 3D-Battle-Royale in der Ich-Perspektive (First Person) für Desktop-Browser mit Einzel- und Mehrspieler-Modus.
 Jede Karte hat ihre eigene Teilnehmerzahl: Bergtal 50, Kirschhof 32, Tokio 100. Im Einzelspieler und im Mehrspieler wird bis dahin mit KI aufgefüllt Fehlende menschliche Spieler werden durch KI-Gegner ersetzt.
 Modelle, Animationen, Effekte und Sounds entstehen prozedural im Code. Die gemalten Texturen (Himmel, Berge, Boden, Gebäude, Laub, Gesichter) wurden einmalig mit ElevenLabs erzeugt und liegen als feste Dateien im Projekt. Zur Laufzeit braucht das Spiel keinen externen Dienst, keine Zugangsdaten und keine Downloads.
 
@@ -59,7 +59,7 @@ Interpolation anderer Spieler               • Matchmaking/Lobbys (RoomManager)
 - **Hotspots, Hügel und Deckung:** Acht benannte Hotspots mit besserer Beute liegen auf der Karte (auf der Minikarte als Stern): Burgruinen auf einem Hügel, Märkte mit Ständen, Steinbrüche mit Felsen und Lager mit Zelten und Heuballen. Dazu kommen 16 Hügel, rund 70 Deckungsnester aus Mauerecken, Kisten und Heu sowie mehr Kisten und Mauern im Gelände.
 - **Papier-Look (Einstellungen → Design):** Die Welt wirkt wie eine Papierbühne: helle Farben, Pappwolken an Fäden, eine Papiersonne. Die Figuren sind flache Papierfiguren mit weißem Schnittrand, die sich zur Kamera drehen. Das Anime-Design bleibt wählbar.
 - **Ducken und Sliden:** `C` hält die Figur geduckt (langsamer, kleinere Trefferfläche, ruhigeres Zielen). Ducken im Sprint löst einen Slide aus: kurzer Schub, Hangabtrieb, begrenztes Lenken; Springen aus dem Slide behält den Schwung. Unter niedrigen Decken bleibt die Figur automatisch geduckt.
-- Third-Person-Kamera mit Pointer Lock, gut sichtbarer Aktivierungshinweis, Kamerakollision mit Wänden
+- Ich-Perspektive mit Pointer Lock und gut sichtbarem Aktivierungshinweis; jede Partie läuft in der 1. Person (seit 1.35.0 kein 3.-Person-Modus mehr). Beim Absprung (Drache, freier Fall, Schirm), am Steuer eines Fahrzeugs und beim Zuschauen nach dem Ausscheiden gibt es eine Schulterkamera mit Kamerakollision an Wänden
 - Waffen: Energieklinge (Nahkampf, immer dabei) und neun Schusswaffen; Munition, Medikits, Schilde
 - **Seltenheit:** Jede Schusswaffe gibt es als Standard (grau), Selten (blau), Episch (lila) und Legendär (gold). Höhere Stufen haben eigene Schadenswerte, dazu weniger Streuung, schnellere Schüsse, mehr Reichweite, einen höheren Mindestschaden auf Distanz und ab Episch einen größeren Kopftreffer-Bonus. Manche Waffen gibt es nicht in jeder Stufe (z. B. MG erst ab Selten). Hotspots, Großgebäude und Türme enthalten häufiger seltene Waffen. Wer dieselbe Waffe in besserer Stufe aufhebt, wertet sie automatisch auf. Modelle ab Episch leuchten, legendäre tragen Goldbeschläge.
 - Waffenrollen (jede Waffe ist in ihrem Bereich die beste; Schaden fällt mit der Entfernung ab, Dauerfeuer vergrößert die Streuung, das Fadenkreuz zeigt sie an):

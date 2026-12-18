@@ -400,22 +400,9 @@ export class Menu {
       b.addEventListener('click', () => this.selectTeam(size));
       $('team-list').append(b);
     }
-    // Perspektive: eigener Spielmodus, in der Partie nicht umschaltbar (alle Teilnehmer spielen gleich)
-    this.view = localStorage.getItem('kumo.view') === 'first' ? 'first' : 'third';
-    const views = [['third', '3. Person', 'Schulterkamera'], ['first', '1. Person', 'Nur Ich-Sicht']];
-    for (const [id, name, sub] of views) {
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.className = 'map-card view-card';
-      b.dataset.view = id;
-      b.setAttribute('role', 'radio');
-      b.innerHTML = `<img src="${import.meta.env.BASE_URL}menu/sicht-${id === 'first' ? 1 : 3}-person.webp" alt="" loading="lazy"><b>${name}</b><small>${sub}</small>`;
-      b.addEventListener('click', () => this.selectView(id));
-      $('view-list').append(b);
-    }
+    localStorage.removeItem('kumo.view'); // alte Wahl „3./1. Person“ (gibt es seit 1.35.0 nicht mehr)
     this.selectMap(this.map);
     this.selectTeam(this.team);
-    this.selectView(this.view);
     const list = $('char-list');
     for (const c of CHARACTERS) {
       const b = document.createElement('button');
@@ -496,13 +483,6 @@ export class Menu {
     this.updateHints();
   }
 
-  selectView(id) {
-    this.view = id === 'first' ? 'first' : 'third';
-    localStorage.setItem('kumo.view', this.view);
-    for (const el of document.querySelectorAll('#view-list .view-card')) el.setAttribute('aria-checked', el.dataset.view === this.view);
-    this.updateHints();
-  }
-
   // Untertitel der Startknöpfe passend zu Karte und Modus
   updateHints() {
     if (!this.team) return;
@@ -528,7 +508,7 @@ export class Menu {
   values() {
     const code = $('code-input').value.trim();
     localStorage.setItem('kumo.code', code);
-    return { code, character: this.selected, map: this.map, team: this.team, view: this.view };
+    return { code, character: this.selected, map: this.map, team: this.team };
   }
 
   play(mode) {
@@ -594,7 +574,7 @@ export class LobbyView {
     const single = info.mode === 'single';
     const where = single ? 'Einzelspieler-Partie' : info.code ? `Privater Raum ${info.code}` : 'Öffentliche Mehrspieler-Lobby';
     const team = sanitizeTeamSize(info.team);
-    $('lobby-title').textContent = `${where} · ${getMap(info.map).name} · ${teamModeName(team)}${info.view === 'first' ? ' · 1. Person' : ''}`;
+    $('lobby-title').textContent = `${where} · ${getMap(info.map).name} · ${teamModeName(team)}`;
     let status;
     if (info.state === 'countdown') status = `Partie startet in ${info.countdown} …`;
     else if (single) status = 'Partie wird vorbereitet …';
