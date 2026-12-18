@@ -162,3 +162,27 @@ test('Korrektur vom Server verschiebt auch die Überblendung (kein Sprung)', () 
   const after = pr.displayPosition({}, 0.4);
   assert.ok(Math.abs(after.x - before.x) < 1e-9 && Math.abs(after.z - before.z) < 1e-9);
 });
+
+test('Absprung vom Drachen: Figur gleitet vom Sattel zur echten Position statt zu springen', async () => {
+  const { SMOOTH_RATE } = await import('../client/src/prediction.js');
+  const pr = new Predictor(world);
+  const server = spawn();
+  pr.reconcile(snap(server, 0));
+  // Der Sattel lag 7 m daneben und 3 m höher (größer als SNAP_DISTANCE)
+  const seat = { x: server.x + 7, y: server.y + 3, z: server.z };
+  pr.blendFrom(seat);
+  const out = {};
+  pr.displayPosition(out, 0.5);
+  assert.ok(Math.hypot(out.x - seat.x, out.y - seat.y, out.z - seat.z) < 1e-9, 'erstes Bild genau am Sattel');
+  // Bild für Bild kleine Schritte, nach einer Sekunde praktisch angekommen, dann wieder normale Korrekturrate
+  let last = { ...out };
+  for (let i = 0; i < 60; i++) {
+    pr.decay(1 / 60);
+    pr.displayPosition(out, 1);
+    assert.ok(Math.hypot(out.x - last.x, out.y - last.y, out.z - last.z) < 0.6, 'kein Sprung zwischen zwei Bildern');
+    last = { ...out };
+  }
+  assert.ok(Math.hypot(out.x - server.x, out.z - server.z) < 0.2);
+  for (let i = 0; i < 60; i++) pr.decay(1 / 60);
+  assert.equal(pr.smoothRate, SMOOTH_RATE);
+});
