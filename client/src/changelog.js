@@ -6,6 +6,16 @@
 
 export const CHANGELOG = [
   {
+    version: '1.38.4',
+    date: '2026-12-18',
+    title: 'Climbing with both hands',
+    changes: [
+      { type: 'fix', text: 'Climbing now shows up in first person: your weapon goes away and both hands grab the wall in turn and pull you up. While you slide down a wall that is too high, both hands hold on at the top.' },
+      { type: 'fix', text: 'No weapon while climbing: you cannot shoot, aim, reload or pull a grenade, and a running reload stops. At the top your hand needs a moment (0.3 s) to get back to the weapon. The crosshair is hidden while you climb.' },
+      { type: 'fix', text: 'Other players no longer climb with a floating weapon in their hand, and their climbing arms and legs now move as fast as they actually climb.' },
+    ],
+  },
+  {
     version: '1.38.3',
     date: '2026-12-18',
     title: 'Spectating in first person',

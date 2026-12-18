@@ -11,7 +11,7 @@ import { BOLT_TIME, boltPhase, createWeaponMesh, holdOf, poseBolt, weaponModelEp
 import { reloadPose, reloadState, resetReload } from './reload.js';
 import { getCharacter } from '../../../shared/characters.js';
 import { WEAPON_IDS } from '../../../shared/weapons.js';
-import { FREEFALL_SPEED } from '../../../shared/constants.js';
+import { FREEFALL_SPEED, CLIMB_CYCLE } from '../../../shared/constants.js';
 
 // Waffe aus der Hand nehmen und ihre eigenen Teile freigeben (geteilte Modelldaten bleiben)
 function disposeWeapon(m) {
@@ -1397,8 +1397,11 @@ export class CharacterModel {
     const fast = grounded ? clamp01((speed - 6.4) / 2.6) : 0;
     const armed = this.isGun;
     const climbing = !!s.climb && s.alive && !riding;
-    if (climbing) this.climbPhase = (this.climbPhase || 0) + dt * 6.5;
+    // Kletterzyklus folgt dem Weg nach oben (wie die Hände in der Ich-Sicht, climbHands.js): ein Zyklus = beide
+    // Hände je einmal; beim Herunterrutschen halten beide Hände oben fest
+    if (climbing) this.climbPhase = (this.climbPhase || 0) + Math.max(0, vy) * dt * 2 * Math.PI / CLIMB_CYCLE;
     this.climbK = THREE.MathUtils.damp(this.climbK ?? 0, climbing ? 1 : 0, 14, dt);
+    this.climbSlide = THREE.MathUtils.damp(this.climbSlide ?? 0, climbing && vy < -0.5 ? 1 : 0, 10, dt);
     // Eigener Sprintzyklus: hohe Knie, Fersen zum Gesäß, kräftiger Armeinsatz, kurze Flugphase
     this.sprintK = THREE.MathUtils.damp(this.sprintK ?? 0, grounded && s.sprint && speed > 7 && mf > 0.3 ? 1 : 0, 9, dt);
     const sprintK = this.sprintK;
@@ -1452,7 +1455,7 @@ export class CharacterModel {
     let kneeR;
     if (climbing) {
       // Klettern: Beine steigen abwechselnd, Knie stark gebeugt
-      const c = Math.sin(this.climbPhase);
+      const c = Math.sin(this.climbPhase) * (1 - this.climbSlide);
       hipLx = 0.75 + c * 0.45;
       hipRx = 0.75 - c * 0.45;
       kneeL = -1.25 - Math.max(0, c) * 0.5;
@@ -1681,8 +1684,8 @@ export class CharacterModel {
     let elR;
     let aimHold = false;
     if (climbing) {
-      // Klettern: Hände greifen abwechselnd nach oben
-      const c = Math.sin(this.climbPhase);
+      // Klettern: Hände greifen abwechselnd nach oben (rutschend: beide oben)
+      const c = Math.sin(this.climbPhase) * (1 - this.climbSlide);
       shL = { x: Math.PI - 0.55 + c * 0.45, z: -0.22 };
       shR = { x: Math.PI - 0.55 - c * 0.45, z: 0.22 };
       elL = 0.55 - c * 0.4;
@@ -1824,7 +1827,8 @@ export class CharacterModel {
     A[1].shoulder.rotation.z = lerp(A[1].shoulder.rotation.z, shR.z, dt * 20);
     A[0].elbow.rotation.x = lerp(A[0].elbow.rotation.x, elL, dt * 14);
     A[1].elbow.rotation.x = lerp(A[1].elbow.rotation.x, elR, dt * 16);
-    this.weaponMount.visible = !s.gliding && !riding;
+    // Beim Klettern sind beide Hände an der Wand: Waffe weggesteckt
+    this.weaponMount.visible = !s.gliding && !riding && this.climbK < 0.5;
     // Griffhände statt Fäusten, solange eine Schusswaffe sichtbar in der Hand liegt
     const gunShown = this.weaponMount.visible && !!this.hold;
     this.supportK = THREE.MathUtils.damp(this.supportK, aimHold && gunShown ? 1 : 0, 12, dt);

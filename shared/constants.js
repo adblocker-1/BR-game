@@ -45,6 +45,10 @@ export const CLIMB_SPEED = 3.4;
 // Ist die Wand höher, rutscht man langsam und ohne Fallschaden wieder herunter.
 export const CLIMB_MAX_HEIGHT = 9;
 export const CLIMB_SLIDE_SPEED = 3; // m/s beim Herunterrutschen
+// Beim Klettern sind beide Hände an der Wand: keine Waffe. Danach so lange (s), bis die Hand wieder am Griff ist.
+export const CLIMB_REGRIP = 0.3;
+// Kletterweg (m) für einen Zyklus der Kletteranimation (jede Hand greift einmal neu zu)
+export const CLIMB_CYCLE = 1.6;
 // Fallschirm im Spiel (nach einem Sprung oder von einer Kante): Sprungtaste in der Luft, wenn der
 // Doppelsprung verbraucht ist, ab doppelter Figurenhöhe über dem Boden
 export const CHUTE_MIN_HEIGHT = 3.6;

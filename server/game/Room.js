@@ -3,7 +3,7 @@
 import {
   TICK_DT, FINALE_SECONDS, FINALE_TIME_SCALE, SNAPSHOT_EVERY_TICKS, KEY, FLAG, MAX_ARMOR, PLAYER_HEIGHT,
   PICKUP_RANGE, HEADSHOT_HEIGHT, MEDKIT_HEAL, ARMOR_PICKUP,
-  DOWN_HP, DOWN_BLEED, REVIVE_SECONDS, REVIVE_RANGE, REVIVE_HP,
+  DOWN_HP, DOWN_BLEED, REVIVE_SECONDS, REVIVE_RANGE, REVIVE_HP, CLIMB_REGRIP,
 } from '../../shared/constants.js';
 import { sanitizeTeamSize, teamForIndex } from '../../shared/teams.js';
 import { sanitizeView } from '../../shared/view.js';
@@ -669,6 +669,15 @@ export class Room {
     p.cooldown = Math.max(0, p.cooldown - dt);
     const held = p.slots[p.active];
     if (p.bloom) p.bloom = held ? decayBloom(weaponStats(held.w, held.r), p.bloom, dt) : 0;
+    if (p.climbing) {
+      // Klettern: beide Hände an der Wand. Kein Schuss, kein Zielen, kein Nachladen, keine Granate; nach dem
+      // Klettern braucht die Hand CLIMB_REGRIP Sekunden zurück an die Waffe.
+      p.aiming = false;
+      p.grenHold = p.grenLet = 0;
+      if (p.reload) this.stopReload(p);
+      p.cooldown = Math.max(p.cooldown, CLIMB_REGRIP);
+      return;
+    }
     if ((edge & KEY.USE) && !p.gliding && !useTaken && !this.tryStartRevive(p)) this.tryPickupWeapon(p);
     this.handleThrow(p, inp.k, dt);
     this.updateReload(p, dt);
