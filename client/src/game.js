@@ -308,6 +308,7 @@ export class Game {
   }
 
   disposeWorldGroup(group) {
+    group.userData.disposed = true; // Bäume, die noch laden, kommen dann nicht mehr dazu
     group.userData.water?.getRenderTarget?.().dispose();
     group.userData.land?.dispose();
     group.userData.grass?.material.uniforms.uMask.value.dispose();
@@ -355,6 +356,7 @@ export class Game {
         mesh.visible = center.distanceToSquared(this.camera.position) < (mesh.userData.range*rangeScale+radius)**2;
       }
     }
+    group.userData.trees?.update(this.camera.position, rangeScale);
     for (const mat of group.userData.animated) mat.uniforms.uTime.value = this.time;
     if (group.userData.grass) group.userData.grass.material.uniforms.uCam.value.copy(this.camera.position);
   }

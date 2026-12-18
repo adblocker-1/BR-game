@@ -4,6 +4,7 @@ import { mulberry32 } from '../../../shared/rng.js';
 import { WATER_LEVEL } from '../../../shared/constants.js';
 import { canvasTexture } from './toon.js';
 import { realisticSurfaces, surfaceMaterial } from './surfaces.js';
+import { plantTrees } from './trees.js';
 
 const TAU = Math.PI * 2;
 const up = new THREE.Vector3(0, 1, 0);
@@ -75,16 +76,18 @@ function sectors(group,geometry,material,items,shadow) {
   }
 }
 
+// Bäume kommen als Modelle aus trees.js. Die alten, gebauten Bäume bleiben als Ersatz, falls die Modelle
+// nicht laden; die Farne am Stammfuß gibt es immer (gleicher Zufall wie früher, daher dieselbe Schleife).
 export function plantValley(group, world, animated, low, bark) {
   const rand = mulberry32(world.seed ^ 9577);
-  const crowns = [], limbs = [];
+  const crowns = [], limbs = [], ferns = [];
   const matrix = new THREE.Object3D();
-  function spray(x,y,z,size,color,tilt) {
+  function spray(x,y,z,size,color,tilt,list=crowns) {
     matrix.position.set(x,y,z);
     matrix.rotation.set(tilt, rand()*TAU, rand()-0.5, 'YXZ');
     matrix.scale.set(size, size*(0.62+rand()*0.32), 1);
     matrix.updateMatrix();
-    crowns.push([matrix.matrix.clone(),color]);
+    list.push([matrix.matrix.clone(),color]);
   }
   function branch(a,b,width) {
     const delta = b.clone().sub(a);
@@ -125,17 +128,9 @@ export function plantValley(group, world, animated, low, bark) {
     for(let i=0;i<8;i++){
       const a = rand()*TAU, r = 0.4+rand()*1.25;
       const u=x+r*Math.cos(a), v=z+r*Math.sin(a);
-      spray(u,world.heightAt(u,v)+0.26,v,1.05,new THREE.Color('#718340'),rand());
+      spray(u,world.heightAt(u,v)+0.26,v,1.05,new THREE.Color('#718340'),rand(),ferns);
     }
   }
-  // Rinde: gemalt oder (realistische Texturen) echte Baumrinde mit Normal-Map
-  let wood;
-  if (realisticSurfaces()) wood = surfaceMaterial('bark', { scale: 1.6 });
-  else {
-    wood = new THREE.MeshLambertMaterial({color:'#ac8075',map:bark});
-    wood.userData.transient = true;
-  }
-  sectors(group,new THREE.CylinderGeometry(0.36,1,1,8),wood,limbs,true);
   // Gewölbte Zweige behalten auch in der Seitenansicht Volumen.
   const sprayGeo = new THREE.PlaneGeometry(1,1,2,2);
   const pos = sprayGeo.attributes.position;
@@ -143,8 +138,19 @@ export function plantValley(group, world, animated, low, bark) {
     pos.setZ(i, 0.38*(pos.getX(i)**2 + pos.getY(i)**2));
   }
   sprayGeo.computeVertexNormals();
-  sectors(group,sprayGeo,foliageMaterial(),crowns,true);
+  sectors(group,sprayGeo,foliageMaterial(),ferns,true);
   animated.push(foliageMaterial());
+  plantTrees(group, world, animated, () => {
+    // Ersatz: Rinde gemalt oder (realistische Texturen) echte Baumrinde mit Normal-Map
+    let wood;
+    if (realisticSurfaces()) wood = surfaceMaterial('bark', { scale: 1.6 });
+    else {
+      wood = new THREE.MeshLambertMaterial({color:'#ac8075',map:bark});
+      wood.userData.transient = true;
+    }
+    sectors(group,new THREE.CylinderGeometry(0.36,1,1,8),wood,limbs,true);
+    sectors(group,sprayGeo,foliageMaterial(),crowns,true);
+  });
 }
 
 // Wege und weiche Bodenschatten in den Farbkanälen einer gemeinsamen Karte.

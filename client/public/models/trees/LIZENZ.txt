@@ -1,0 +1,13 @@
+Baummodelle – Quelle und Lizenz
+===============================
+
+Alle Bäume (Kiefer, Laubbaum, Kirschbaum) stammen aus dem
+„Stylized Nature MegaKit“ (Standard-Version) von Quaternius:
+  https://quaternius.com/packs/stylizednaturemegakit.html
+  https://opengameart.org/content/stylized-nature-megakit
+Lizenz: CC0 1.0 (gemeinfrei), https://creativecommons.org/publicdomain/zero/1.0/
+
+Verwendet: Pine_1/3/4, CommonTree_1/2/3, TwistedTree_1/3/5 mit ihren Rinden- und
+Blatttexturen. Mit scripts/trees/build-trees.mjs auf Spielgröße skaliert, Rinde
+vereinfacht (eigene Fernversionen), Texturen als KTX2 gepackt. Die Kirschblüten
+sind die weiße Blattmaske von TwistedTree, im Spiel rosa eingefärbt.
