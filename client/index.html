@@ -236,6 +236,13 @@
         <div id="alive-info" class="pill"></div>
         <ul id="killfeed" class="killfeed"></ul>
       </div>
+      <!-- Höhenmesser nach dem Absprung vom Drachen: Höhe über dem Boden, Fallgeschwindigkeit, Schirmhöhe -->
+      <div id="altimeter" class="altimeter hidden" aria-live="off">
+        <span class="alt-label">Höhe</span>
+        <b id="alt-value">0 m</b>
+        <div class="alt-scale"><i id="alt-chute" title="Schirm öffnet automatisch"></i><span id="alt-marker"></span></div>
+        <span id="alt-speed">↓ 0 km/h</span>
+      </div>
       <div id="glide-tip" class="pill"><kbd>WASD</kbd> Gleiten · <kbd>Shift</kbd> Schneller sinken</div>
       <div id="crosshair"><i></i><i></i><i></i><i></i></div>
       <div id="hitmarker"></div>

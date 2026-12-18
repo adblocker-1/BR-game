@@ -328,3 +328,28 @@ body.paper #menu .match-options .map-list .map-card[aria-checked="true"]::before
 /* FPS-Anzeige (Einstellungen → Grafik → FPS anzeigen) */
 #fps { position: fixed; left: 50%; top: 4px; transform: translateX(-50%); z-index: 70; pointer-events: none; font: 800 .72rem/1 "Courier New", ui-monospace, monospace; color: #2a2118; background: #f4ecd9d9; border: 1px solid #2a211866; padding: 3px 7px; }
 #fps[hidden] { display: none; }
+
+/* Höhenmesser beim Absprung vom Drachen: Zettel links mittig (rechts liegt die Abschussliste) mit Höhe, Skala bis zur Flughöhe (rote Marke =
+   Schirm öffnet automatisch) und Fallgeschwindigkeit. Unter Schirmhöhe × 2,5 im freien Fall rot. */
+#hud .altimeter {
+  position: absolute; left: 34px; top: 50%; transform: translateY(-50%) rotate(-1.2deg);
+  width: 112px; padding: 10px 10px 12px; box-sizing: border-box; text-align: center; pointer-events: none;
+  color: var(--ink); background: var(--grain), var(--note); border-radius: 1px;
+  box-shadow: 2px 4px 0 #2a211833, 0 10px 18px #1a10062e; font-family: var(--type);
+}
+#hud .altimeter.hidden { display: none; }
+#hud .altimeter .alt-label { display: block; font: 800 10px var(--type); letter-spacing: .16em; text-transform: uppercase; color: var(--ink-2); }
+#hud .altimeter b { display: block; font: italic 800 30px/1.1 var(--serif); margin: 2px 0 8px; font-variant-numeric: tabular-nums; }
+#hud .altimeter .alt-scale {
+  position: relative; height: 150px; width: 14px; margin: 0 auto 8px;
+  background: repeating-linear-gradient(to top, var(--ink-2) 0 1px, transparent 1px 15px), #e9dcc0;
+  border: 1.5px solid var(--ink);
+}
+#hud .altimeter #alt-chute { position: absolute; left: -7px; right: -7px; height: 2px; background: var(--stamp); }
+#hud .altimeter #alt-marker {
+  position: absolute; left: -9px; width: 0; height: 0; transform: translateY(50%);
+  border: 6px solid transparent; border-left: 9px solid var(--ink); transition: bottom .1s linear;
+}
+#hud .altimeter #alt-speed { display: block; font: 800 13px var(--type); white-space: nowrap; }
+#hud .altimeter.low b, #hud .altimeter.low #alt-speed { color: var(--stamp); }
+#hud .altimeter.open #alt-speed { color: var(--ink-2); }

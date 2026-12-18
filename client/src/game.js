@@ -1,7 +1,7 @@
 // Spielansicht: Three.js-Szene, Client-Vorhersage mit Server-Abgleich, Interpolation, Kamera, Effekte.
 import * as THREE from 'three';
 import { createWorld, groundHeight, reachableLoot, aimPivot, aimDirection, raycastWorld, canOpenChute, eyeHeight } from '../../shared/world.js';
-import { TICK_DT, FLAG, WATER_LEVEL, PICKUP_RANGE, KEY, MAX_PITCH, DOWN_HP, DOWN_BLEED, REVIVE_RANGE, CHUTE_AUTO_HEIGHT } from '../../shared/constants.js';
+import { TICK_DT, FLAG, WATER_LEVEL, PICKUP_RANGE, KEY, MAX_PITCH, DOWN_HP, DOWN_BLEED, REVIVE_RANGE, CHUTE_AUTO_HEIGHT, DRAGON_HEIGHT } from '../../shared/constants.js';
 import { WEAPON_IDS, RARITY_COLORS, weaponStats, weaponLabel, addBloom, decayBloom, spreadFactor, aimSpreadFactor, canReload, reloadCount } from '../../shared/weapons.js';
 import { reloadPlan, reloadPose, reloadState, setSpent } from './scene/reload.js';
 import { dragonAt, dragonYaw } from '../../shared/dragon.js';
@@ -41,7 +41,7 @@ const CAM_DIST = 3.7;
 const HEAD_EYE = new THREE.Vector3(0, 0.03, 0);
 const EYE_AHEAD = 0.12;
 // Sekunden, in denen die Kamera nach dem Absprung vom Drachen in den Kopf der Figur fährt
-const HEAD_BLEND_JUMP = 1.8;
+const HEAD_BLEND_JUMP = 1.1;
 const _eye = new THREE.Vector3();
 const _eyeDir = new THREE.Vector3();
 const _eyeQ = new THREE.Quaternion();
@@ -2247,6 +2247,27 @@ export class Game {
     }
   }
 
+  // Höhenmesser nach dem Absprung vom Drachen (nicht bei einem Schirm aus einem normalen Sprung): Höhe über dem
+  // Boden und Fallgeschwindigkeit, bis die Figur gelandet ist. null = ausblenden.
+  altimeter(dt) {
+    const L = this.local;
+    if (!this.myAlive || !L || this.ended) this.dropping = false;
+    else if (this.riding) this.dropping = 'ready';
+    else if (this.dropping === 'ready') this.dropping = !!L.gliding;
+    else if (!L.gliding) this.dropping = false;
+    if (this.dropping !== true) {
+      this.fallKmh = 0;
+      return null;
+    }
+    const ground = groundHeight(this.world, L.x, L.z, L.y);
+    const h = Math.max(0, L.y - ground);
+    // Fallgeschwindigkeit aus der angezeigten Höhe (glatter als die Serverwerte)
+    const kmh = this.lastAltY != null && dt > 0 ? Math.max(0, (this.lastAltY - L.y) / dt) * 3.6 : 0;
+    this.lastAltY = L.y;
+    this.fallKmh = THREE.MathUtils.damp(this.fallKmh || 0, kmh, 5, dt);
+    return { h, kmh: this.fallKmh, top: DRAGON_HEIGHT, chute: CHUTE_AUTO_HEIGHT, open: L.chute !== false };
+  }
+
   // Hinweis unten in der Mitte: auf dem Drachen Absprung-Countdown, sonst Gleitsteuerung
   glideTip() {
     const key = (id) => {
@@ -2256,8 +2277,7 @@ export class Game {
     const L = this.local;
     if (!this.riding && L?.gliding && L.chute === false) {
       // Freier Fall: Höhe über dem Boden, Schirm öffnen
-      const h = Math.max(0, Math.round(L.y - groundHeight(this.world, L.x, L.z, L.y)));
-      const auto = `öffnet bei ${CHUTE_AUTO_HEIGHT} m · <b>${h} m</b>`;
+      const auto = `öffnet bei ${CHUTE_AUTO_HEIGHT} m`;
       return `${key('move')} Lenken · ${key('jump')} Fallschirm öffnen · ${key('sprint')} Sturzflug · ${auto}`;
     }
     if (!this.riding && L && !L.gliding) return `${key('jump')} Fallschirm öffnen`;
@@ -2355,6 +2375,7 @@ export class Game {
     const L = this.local;
     hud.setChuteReady(!!(this.myAlive && L && !drive && !this.riding && !L.passenger && L.vy < -1 && canOpenChute(this.world, L)));
     hud.setGlideTip(this.glideTip());
+    hud.setAltimeter(this.altimeter(dt));
     hud.setPrompt(prompt);
 
     if (!this.myAlive && !this.ended) {

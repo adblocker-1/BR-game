@@ -242,6 +242,23 @@ export class Hud {
     $('vehicle-hint').innerHTML = info.hint;
   }
 
+  // Höhenmesser beim Absprung: null blendet aus, sonst { h, kmh, top, chute, open }
+  setAltimeter(a) {
+    const el = $('altimeter');
+    const key = a ? `${Math.round(a.h)}|${Math.round(a.kmh)}|${a.open}` : '';
+    if (this.cache.altimeter === key) return;
+    this.cache.altimeter = key;
+    el.classList.toggle('hidden', !a);
+    if (!a) return;
+    $('alt-value').textContent = `${Math.round(a.h)} m`;
+    $('alt-speed').textContent = `↓ ${Math.round(a.kmh)} km/h`;
+    const k = (v) => `${Math.max(0, Math.min(100, (v / a.top) * 100))}%`;
+    $('alt-marker').style.bottom = k(a.h);
+    $('alt-chute').style.bottom = k(a.chute);
+    el.classList.toggle('open', a.open);
+    el.classList.toggle('low', !a.open && a.h < a.chute * 2.5);
+  }
+
   setGlideTip(html) {
     if (this.cache.glideTip === html) return;
     this.cache.glideTip = html;

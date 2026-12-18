@@ -76,7 +76,7 @@ export const SLIDE_COOLDOWN = 0.7; // Sekunden bis zum nächsten Slide
 export const SLIDE_STEER = 2.2; // Lenken im Slide (rad/s)
 
 // Drachenflug zum Partiestart
-export const DRAGON_HEIGHT = 92; // Flughöhe über Normalnull
+export const DRAGON_HEIGHT = 160; // Flughöhe über Normalnull (1.35.0: höher, damit der freie Fall mit Höhenmesser länger dauert; vorher 92)
 export const DRAGON_SPEED = 26; // m/s
 export const DRAGON_LEAD_IN = 70; // m vor dem Kartenrand startet der Flug
 export const DRAGON_OPEN_AFTER = 12; // m hinter dem Kartenrand darf man abspringen
