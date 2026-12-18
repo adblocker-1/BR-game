@@ -6,7 +6,7 @@
 
 export const CHANGELOG = [
   {
-    version: '1.39.0',
+    version: '1.40.0',
     date: '2026-12-18',
     title: 'Climbing with both hands',
     changes: [
