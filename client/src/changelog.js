@@ -6,6 +6,15 @@
 
 export const CHANGELOG = [
   {
+    version: '1.38.2',
+    date: '2026-12-18',
+    title: 'Smooth jump from the dragon',
+    changes: [
+      { type: 'fix', text: 'In free fall and under the parachute the camera no longer shakes back and forth every frame. The paper look squashed your own figure toward the camera, which moved the head, which moved the camera again. This made the whole picture look blurry and jittery.' },
+      { type: 'fix', text: 'Bailing out of the dragon no longer jerks the picture several metres in one frame: your figure now glides from the saddle to its jump spot.' },
+    ],
+  },
+  {
     version: '1.38.1',
     date: '2026-12-18',
     title: 'Which graphics card is the game using?',
