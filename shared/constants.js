@@ -2,7 +2,7 @@
 // Änderungen hier wirken auf Simulation (Server) und Vorhersage (Client) gleichermaßen.
 
 export const GAME_NAME = 'Kumo Royale';
-export const PROTOCOL_VERSION = 17; // 17: Magazine (KEY.RELOAD, sl[3] = Schuss im Magazin, fx rd/rc); 16: Granaten (KEY.FRAG/KEY.SMOKE, Beute frag/smoke, fx gt/gx/gs, me.gr/me.gh); 15: Klettergrenze, Fallschirm im Spiel (mv[9..10]); 14: Mitfahrer
+export const PROTOCOL_VERSION = 18; // 18: Drache fliegt auf 160 m (DRAGON_HEIGHT); 17: Magazine (KEY.RELOAD, sl[3] = Schuss im Magazin, fx rd/rc); 16: Granaten (KEY.FRAG/KEY.SMOKE, Beute frag/smoke, fx gt/gx/gs, me.gr/me.gh); 15: Klettergrenze, Fallschirm im Spiel (mv[9..10]); 14: Mitfahrer
 
 // Simulation
 export const TICK_RATE = 30; // Server-Simulationsschritte pro Sekunde
@@ -76,7 +76,7 @@ export const SLIDE_COOLDOWN = 0.7; // Sekunden bis zum nächsten Slide
 export const SLIDE_STEER = 2.2; // Lenken im Slide (rad/s)
 
 // Drachenflug zum Partiestart
-export const DRAGON_HEIGHT = 92; // Flughöhe über Normalnull
+export const DRAGON_HEIGHT = 160; // Flughöhe über Normalnull (1.35.0: höher, damit der freie Fall mit Höhenmesser länger dauert; vorher 92)
 export const DRAGON_SPEED = 26; // m/s
 export const DRAGON_LEAD_IN = 70; // m vor dem Kartenrand startet der Flug
 export const DRAGON_OPEN_AFTER = 12; // m hinter dem Kartenrand darf man abspringen

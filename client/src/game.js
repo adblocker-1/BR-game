@@ -1,7 +1,7 @@
 // Spielansicht: Three.js-Szene, Client-Vorhersage mit Server-Abgleich, Interpolation, Kamera, Effekte.
 import * as THREE from 'three';
 import { createWorld, groundHeight, reachableLoot, aimPivot, aimDirection, raycastWorld, canOpenChute, eyeHeight } from '../../shared/world.js';
-import { TICK_DT, FLAG, WATER_LEVEL, PICKUP_RANGE, KEY, MAX_PITCH, DOWN_HP, DOWN_BLEED, REVIVE_RANGE, CHUTE_AUTO_HEIGHT } from '../../shared/constants.js';
+import { TICK_DT, FLAG, WATER_LEVEL, PICKUP_RANGE, KEY, MAX_PITCH, DOWN_HP, DOWN_BLEED, REVIVE_RANGE, CHUTE_AUTO_HEIGHT, DRAGON_HEIGHT } from '../../shared/constants.js';
 import { WEAPON_IDS, RARITY_COLORS, weaponStats, weaponLabel, addBloom, decayBloom, spreadFactor, aimSpreadFactor, canReload, reloadCount } from '../../shared/weapons.js';
 import { reloadPlan, reloadPose, reloadState, setSpent } from './scene/reload.js';
 import { dragonAt, dragonYaw } from '../../shared/dragon.js';
@@ -36,6 +36,16 @@ const lightRight = new THREE.Vector3(0,1,0).cross(sunOffset).normalize();
 const shadowAxes = [lightRight, sunOffset.clone().cross(lightRight).normalize()];
 const MENU_SEED = 99;
 const CAM_DIST = 3.7;
+// Augenhöhe im Kopf der Figur (Kopfraum, m) und Abstand nach vorn in Blickrichtung, damit Kragen, Schal und
+// Haare nicht ins Bild ragen
+const HEAD_EYE = new THREE.Vector3(0, 0.03, 0);
+const EYE_AHEAD = 0.12;
+// Sekunden, in denen die Kamera nach dem Absprung vom Drachen in den Kopf der Figur fährt
+const HEAD_BLEND_JUMP = 1.1;
+const _eye = new THREE.Vector3();
+const _eyeDir = new THREE.Vector3();
+const _eyeQ = new THREE.Quaternion();
+const _eyeEuler = new THREE.Euler();
 const TWO_PI = Math.PI * 2;
 const ENGINE_RANGE = 80; // m: so weit hört man Motoren
 const MAX_ENGINES = 4; // gleichzeitig laufende Motorgeräusche
@@ -122,7 +132,7 @@ export class Game {
     this.viewModel = null;
     this.heldMap = new HeldMap(this.camera); // große Karte in der Hand (Taste M)
     this.mapOpen = false;
-    this.firstPerson = false; // Ich-Perspektive: kommt mit dem Partiestart vom Server (Modus „1. Person“)
+    this.firstPerson = true; // Nur noch Ich-Perspektive (seit 1.35.0), auch im Fall, am Schirm, am Steuer und beim Zuschauen (headCam); auf dem Drachen Schulterkamera
     const lights = setupLights(this.scene);
     this.sun = lights.sun;
     this.hemi = lights.hemi;
@@ -413,8 +423,6 @@ export class Game {
     this.total = data.players.length;
     // Teams (Duo/Squad): eigenes Team mit Farben, Markierungen und Übersicht
     this.teamSize = data.team || 1;
-    // Perspektive gilt für die ganze Partie (eigener Modus, nicht umschaltbar)
-    this.firstPerson = data.view === 'first';
     this.teamCount = data.teams || data.players.length;
     this.aliveTeams = this.teamCount;
     this.myTeam = data.players.find((p) => p.id === this.myId)?.team ?? 0;
@@ -497,6 +505,9 @@ export class Game {
     this.vmBolt = 0; // Repetieren der eigenen Waffe (< 0: Wartezeit nach dem Schuss, 0–1: Ablauf)
     this.boltK = 0; // 0–1: Zielfernrohr beim Repetieren kurz abgesetzt
     this.casings = [];
+    this.headCamId = null; // Figur, aus deren Augen die Kamera blickt (Absprung, Fahrer, Zuschauen)
+    this.headCamWanted = null;
+    this.headT = 0;
     this.fpT = 0; // 0 = Schulterkamera, 1 = Ich-Perspektive (Start auf dem Drachen: Schulterkamera)
     this.scopeShown = -1;
     this.sightShown = '';
@@ -1562,7 +1573,9 @@ export class Game {
       v.speed = st.speed;
       v.steer = st.steer;
       const d2 = cam.distanceToSquared(v.pos);
-      m.root.visible = d2 < 400 ** 2;
+      // Das eigene Fahrzeug immer (die Kamera sitzt in der Ich-Sicht darin; sonst bliebe es nach einem Sprung
+      // über weite Strecken unsichtbar am alten Ort stehen)
+      m.root.visible = d2 < 400 ** 2 || (!!D && D.id === v.id) || v.id === rideId;
       if (!m.root.visible) continue;
       m.update(dt, st);
       // Beschädigt: Rauch aus dem Motorraum, stark beschädigt dunkel und dichter
@@ -1833,7 +1846,7 @@ export class Game {
       m.shadow.material.opacity = 0.54 * (1 - THREE.MathUtils.clamp(gap / 4, 0, 1));
       m.setWeapon(p.weapon);
       // Eigene Figur bei sehr naher Kamera ausblenden (z. B. an Wänden)
-      if (p.id === this.myId) m.root.visible = m.root.visible && this.viewDist > 1.0;
+      if (p.id === this.myId) m.root.visible = m.root.visible && (this.viewDist > 1.0 || this.headCamId === p.id);
       const camD2 = p.pos.distanceToSquared(this.camera.position);
       const distant = p.id !== this.myId && camD2 > 55 ** 2;
       const [lodNear, lodFar] = this.quality.lod || [22, 60];
@@ -1851,7 +1864,7 @@ export class Game {
       p.downed = downed && p.alive;
       if (m.nameTag) {
         const d = p.pos.distanceTo(this.camera.position);
-        m.nameTag.visible = p.alive && d < 45 && !this.inSmoke(p.pos);
+        m.nameTag.visible = p.alive && d < 45 && !this.inSmoke(p.pos) && this.headCamId !== p.id;
       }
       if (p.marker && p.alive) {
         // Teammitglied: Markierung über dem Kopf (am Boden tiefer und rot), nicht direkt vor der Kamera
@@ -1917,8 +1930,15 @@ export class Game {
     dist = Math.min(dist, THREE.MathUtils.damp(this.camDist,dist,9,dt));
     this.camDist = dist;
     // Ich-Perspektive und Zielen: Kamera im Drehpunkt der Schusslinie, die Bildmitte ist genau dort,
-    // wo der Schuss hingeht. Auf dem Drachen, im Gleitflug und im Fahrzeug bleibt die Schulterkamera.
+    // wo der Schuss hingeht. Im freien Fall, am Schirm, am Steuer und beim Zuschauen: Augen der Figur (updateHeadCam).
+    // Die Schulterkamera bleibt auf dem Drachen, als Ausgangslage für die Überblendung und im Siegesbild.
     const fpWanted = this.firstPerson && this.myAlive && !this.ended && !!this.local && !gliding && !riding && !drive;
+    // Freier Fall, Schirm, Fahrersitz und Zuschauen: Kamera in den Augen der Figur (headCam). Auf dem Drachen bleibt
+    // die Schulterkamera (Überblick über die Karte); nach dem Absprung fährt sie langsam in den Kopf (HEAD_BLEND_JUMP).
+    this.headCamWanted = this.firstPerson && !this.ended && !fpWanted
+      ? (this.myAlive ? (this.local && !riding && (gliding || drive) ? this.myId : null) : (this.players.get(this.spectateId)?.alive ? this.spectateId : null))
+      : null;
+    this.headJump = this.myAlive && gliding && !riding;
     this.fpT = THREE.MathUtils.clamp(this.fpT + (fpWanted ? dt * 4 : -dt * 3), 0, 1);
     const close = Math.max(THREE.MathUtils.smoothstep(this.fpT, 0, 1), this.scopeT > 0 ? THREE.MathUtils.smoothstep(this.scopeT, 0, 0.75) : 0);
     if (close > 0) dist = THREE.MathUtils.lerp(dist, 0, close);
@@ -1939,6 +1959,7 @@ export class Game {
       }
     }
     this.camera.rotation.set(pitch, yaw, 0, 'YXZ');
+    this.updateHeadCam(dt);
     // Kamera-Feedback: kurze Erschütterung (klingt schnell ab) und weiteres Sichtfeld bei Tempo
     if (this.trauma > 0) {
       const tq = this.trauma * this.trauma * (this.graphics.shake / 100);
@@ -1970,6 +1991,56 @@ export class Game {
       center.addScaledVector(axis,Math.round(along/texel)*texel-along);
     }
     this.sun.position.copy(center).add(sunOffset);
+    // Weltmatrix und Sichtmatrix jetzt rechnen: Die Szene rechnet Matrizen selbst (scene/matrices.js), dabei
+    // bliebe matrixWorldInverse der Kamera auf dem Stand vom Anfang des Bilds (Bild käme ein Bild zu spät)
+    this.camera.updateMatrixWorld();
+  }
+
+  // Ich-Sicht ohne Waffenbild: Kamera sitzt in den Augen der Figur (beim Absprung, am Steuer und beim Zuschauen).
+  // Der Kopf der Figur wird ausgeblendet, Körper, Arme, Schirm, Drache und Fahrzeug bleiben sichtbar. Beim
+  // Zuschauen folgt der Blick der beobachteten Figur. Wechsel blenden kurz über (headT).
+  updateHeadCam(dt) {
+    // Andere Figuren nur, solange sie gezeichnet werden (sonst stimmt ihre Lage nicht); bis dahin Schulterkamera
+    const want = this.headCamWanted;
+    const p = want != null && (want === this.myId || this.players.get(want)?.model?.root.visible) ? this.players.get(want) : null;
+    const id = p ? want : null;
+    if (id !== this.headCamId) {
+      // Neue Figur (Absprung beginnt, Zuschauen wechselt): Kopf der alten wieder zeigen
+      const old = this.headCamId != null ? this.players.get(this.headCamId) : null;
+      if (old?.model?.head) old.model.head.visible = true;
+      if (this.headCamId != null && id != null) this.headT = 0;
+      this.headCamId = id;
+      if (p && id !== this.myId) {
+        this.headYaw = p.yaw;
+        this.headPitch = p.pitch || 0;
+      }
+    }
+    // Nach dem Absprung langsam vom Drachen-Überblick in die Augen, sonst kurz überblenden
+    const rate = p && this.headJump ? 1 / HEAD_BLEND_JUMP : 4;
+    this.headT = THREE.MathUtils.clamp(this.headT + (p ? dt * rate : -dt * 4), 0, 1);
+    if (!p || !p.model?.head) return;
+    const k = THREE.MathUtils.smoothstep(this.headT, 0, 1);
+    if (id !== this.myId) {
+      // Blick der beobachteten Figur, leicht geglättet (Schnappschüsse kommen 20-mal pro Sekunde); beim
+      // Wechsel von der Schulterkamera her überblendet
+      const r = 1 - Math.exp(-14 * dt);
+      this.headYaw = lerpAngle(this.headYaw, p.yaw, r);
+      this.headPitch += ((p.pitch || 0) - this.headPitch) * r;
+      _eyeQ.setFromEuler(_eyeEuler.set(this.headPitch, this.headYaw, 0, 'YXZ'));
+      this.camera.quaternion.slerp(_eyeQ, k);
+    }
+    const head = p.model.head;
+    head.visible = this.headT < 0.5;
+    p.model.root.updateMatrixWorld(true);
+    // Kopfmitte plus ein Stück in Blickrichtung (so schaut man auch nach hinten nicht durch den eigenen Hinterkopf).
+    // Richtung aus der Drehung: die Kamera hängt direkt an der Szene, ihre Weltmatrix wird erst am Ende gerechnet.
+    const eye = head.localToWorld(_eye.copy(HEAD_EYE));
+    _eyeDir.set(0, 0, -1).applyQuaternion(this.camera.quaternion);
+    eye.addScaledVector(_eyeDir, EYE_AHEAD);
+    this.camera.position.lerp(eye, k);
+    // Auf dem Weg in den Kopf nicht mitten durch den eigenen Körper fahren: kurz vor dem Ziel ausblenden
+    if (k < 1 && this.camera.position.distanceToSquared(eye) < 1.6 ** 2) p.model.root.visible = false;
+    if (k > 0.5) this.viewDist = 0.5;
   }
 
   // Zielen mit Schusswaffen (Rechtsklick): Zoom und Visier je Waffe, nicht im Sprint, Slide,
@@ -2176,6 +2247,27 @@ export class Game {
     }
   }
 
+  // Höhenmesser nach dem Absprung vom Drachen (nicht bei einem Schirm aus einem normalen Sprung): Höhe über dem
+  // Boden und Fallgeschwindigkeit, bis die Figur gelandet ist. null = ausblenden.
+  altimeter(dt) {
+    const L = this.local;
+    if (!this.myAlive || !L || this.ended) this.dropping = false;
+    else if (this.riding) this.dropping = 'ready';
+    else if (this.dropping === 'ready') this.dropping = !!L.gliding;
+    else if (!L.gliding) this.dropping = false;
+    if (this.dropping !== true) {
+      this.fallKmh = 0;
+      return null;
+    }
+    const ground = groundHeight(this.world, L.x, L.z, L.y);
+    const h = Math.max(0, L.y - ground);
+    // Fallgeschwindigkeit aus der angezeigten Höhe (glatter als die Serverwerte)
+    const kmh = this.lastAltY != null && dt > 0 ? Math.max(0, (this.lastAltY - L.y) / dt) * 3.6 : 0;
+    this.lastAltY = L.y;
+    this.fallKmh = THREE.MathUtils.damp(this.fallKmh || 0, kmh, 5, dt);
+    return { h, kmh: this.fallKmh, top: DRAGON_HEIGHT, chute: CHUTE_AUTO_HEIGHT, open: L.chute !== false };
+  }
+
   // Hinweis unten in der Mitte: auf dem Drachen Absprung-Countdown, sonst Gleitsteuerung
   glideTip() {
     const key = (id) => {
@@ -2185,8 +2277,7 @@ export class Game {
     const L = this.local;
     if (!this.riding && L?.gliding && L.chute === false) {
       // Freier Fall: Höhe über dem Boden, Schirm öffnen
-      const h = Math.max(0, Math.round(L.y - groundHeight(this.world, L.x, L.z, L.y)));
-      const auto = `öffnet bei ${CHUTE_AUTO_HEIGHT} m · <b>${h} m</b>`;
+      const auto = `öffnet bei ${CHUTE_AUTO_HEIGHT} m`;
       return `${key('move')} Lenken · ${key('jump')} Fallschirm öffnen · ${key('sprint')} Sturzflug · ${auto}`;
     }
     if (!this.riding && L && !L.gliding) return `${key('jump')} Fallschirm öffnen`;
@@ -2285,6 +2376,7 @@ export class Game {
     const L = this.local;
     hud.setChuteReady(!!(this.myAlive && L && !drive && !this.riding && !L.passenger && L.vy < -1 && canOpenChute(this.world, L)));
     hud.setGlideTip(this.glideTip());
+    hud.setAltimeter(this.altimeter(dt));
     hud.setPrompt(prompt);
 
     if (!this.myAlive && !this.ended) {
