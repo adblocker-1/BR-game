@@ -141,7 +141,7 @@ export function buildCity(placer, rand) {
     for (const [zc, len, color] of [[-300, 44, '#e9eef2'], [250, 36, '#f2d35b']]) {
       addTrain(world, x - 1.6, zc, len, top, color);
     }
-    world.hotspots.push({ x, z: -300, label: 'Hochbahn', kind: 'rail' });
+    world.hotspots.push({ x, z: -300, label: 'Elevated Rail', kind: 'rail' });
   }
 
   // Fernsehturm: rot-weißes Stahlgerüst, Aussichtsplattform in 24 m Höhe (über die Beine erreichbar)
@@ -162,7 +162,7 @@ export function buildCity(placer, rand) {
     world.decor.push({ type: 'tvtower', x, z, y0: 0, deck, legs, deckHalf, broken: Boolean(world.ruins) });
     for (const [u, v] of [[-3, 0], [3, 1.5]]) addBox(x + u, z + v, 0.65, 0.65, 1.3, { type: 'crate' });
     loot(x, z, 'center');
-    world.hotspots.push({ x, z, label: 'Fernsehturm', kind: 'tower' });
+    world.hotspots.push({ x, z, label: 'TV Tower', kind: 'tower' });
   }
 
   // Große Kreuzung in der Mitte: Fußgängerfeld, Leuchtwände an den Ecken, Beute auf dem Platz
@@ -176,7 +176,7 @@ export function buildCity(placer, rand) {
     for (const [u, v, along] of [[-6, -2, true], [6, 2, true], [2, -6, false], [-2, 6, false]]) {
       addBox(x + u, z + v, along ? 2.2 : 0.35, along ? 0.35 : 2.2, 1.05, { type: 'barrier', alongX: along });
     }
-    world.hotspots.push({ x, z, label: 'Große Kreuzung', kind: 'crossing' });
+    world.hotspots.push({ x, z, label: 'Big Crossing', kind: 'crossing' });
   }
 
   // Schreinpark: Wald, Tor, Schreinhalle, Laternen, Kiespfad
@@ -217,7 +217,7 @@ export function buildCity(placer, rand) {
       addCyl(tx, tz, 0.45, 7, { type: 'tree', kind: trees() < 0.3 ? 'cherry' : 'pine', scale: randRange(trees, 0.95, 1.35), rot: trees() * Math.PI * 2 });
     }
     for (let i = 0; i < 18; i++) loot(randRange(trees, PARK.x0 + 6, PARK.x1 - 6), randRange(trees, PARK.z0 + 6, PARK.z1 - 6), 'open');
-    world.hotspots.push({ x, z, label: 'Schreinpark', kind: 'park' });
+    world.hotspots.push({ x, z, label: 'Shrine Park', kind: 'park' });
   }
 
   // Brücken über den Fluss an jeder Straße, Uferpromenade mit Bäumen

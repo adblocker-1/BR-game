@@ -73,7 +73,7 @@ test('SEC-002: Eine Adresse kann nicht alle Räume belegen', () => {
     else lastError = r.error;
   }
   assert.equal(ok, 3, 'höchstens MAX_ROOMS_PER_IP Räume');
-  assert.match(lastError, /zu viele Partien/);
+  assert.match(lastError, /Too many matches/);
   const honest = m.join(fakeSocket('h', '203.0.113.50'), { mode: 'single', name: 'Ehrlich' });
   assert.equal(honest.ok, true, 'andere Spieler kommen weiter rein');
   // Einem bestehenden Mehrspielerraum beitreten zählt nicht als neuer Raum

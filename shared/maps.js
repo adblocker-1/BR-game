@@ -5,17 +5,17 @@ import { ZONE_PHASES, ZONE_MOVE } from './constants.js';
 
 // Hotspot-Arten des Tals (Reihenfolge = Verteilung auf dem Ring)
 const VALLEY_HOTSPOTS = [
-  { kind: 'fort', label: 'Burgruine' }, { kind: 'market', label: 'Markt' }, { kind: 'quarry', label: 'Steinbruch' },
-  { kind: 'camp', label: 'Lager' }, { kind: 'fort', label: 'Nordwacht' }, { kind: 'market', label: 'Basar' },
-  { kind: 'quarry', label: 'Mine' }, { kind: 'camp', label: 'Rastplatz' },
+  { kind: 'fort', label: 'Castle Ruin' }, { kind: 'market', label: 'Market' }, { kind: 'quarry', label: 'Quarry' },
+  { kind: 'camp', label: 'Camp' }, { kind: 'fort', label: 'North Watch' }, { kind: 'market', label: 'Bazaar' },
+  { kind: 'quarry', label: 'Mine' }, { kind: 'camp', label: 'Rest Stop' },
 ];
 
 export const MAPS = {
   // Das bisherige große Tal (unverändert)
   bergtal: {
     id: 'bergtal',
-    name: 'Bergtal',
-    tagline: 'Großes Tal · 900 m · 8 Minuten',
+    name: 'Mountain Valley',
+    tagline: 'Wide valley · 900 m · 8 minutes',
     preview: 'bergtal.png',
     kind: 'valley',
     half: 450,
@@ -40,15 +40,15 @@ export const MAPS = {
   // alle starten mit einer Pistole, mehr und bessere Beute auf engem Raum.
   kirschhof: {
     id: 'kirschhof',
-    name: 'Kirschhof',
-    tagline: 'Schnelle Runde · 380 m · 3 Minuten',
+    name: 'Cherry Grove',
+    tagline: 'Quick round · 380 m · 3 minutes',
     preview: 'kirschhof.webp',
     kind: 'valley',
     half: 190,
     singlePlayers: 32,
     maxPlayers: 32,
     districts: [
-      { x: 0, z: -58, name: 'Kirschhalle', label: 'Halle', color: '#b0486a', style: 'atelier' },
+      { x: 0, z: -58, name: 'Cherry Hall', label: 'Hall', color: '#b0486a', style: 'atelier' },
     ],
     zone: {
       phases: [
@@ -70,8 +70,8 @@ export const MAPS = {
       crates: 80, walls: 55, rocks: 45, trees: 150, openLoot: 120, flowers: 380,
       towers: 4, shrines: 8, carts: 12, hills: 4, coverNests: 30,
       hotspots: [
-        { kind: 'fort', label: 'Burgruine' }, { kind: 'market', label: 'Markt' },
-        { kind: 'quarry', label: 'Steinbruch' }, { kind: 'camp', label: 'Lager' },
+        { kind: 'fort', label: 'Castle Ruin' }, { kind: 'market', label: 'Market' },
+        { kind: 'quarry', label: 'Quarry' }, { kind: 'camp', label: 'Camp' },
       ],
       hillStart: 70, hillFull: 160,
     },
@@ -81,19 +81,19 @@ export const MAPS = {
   // Fernsehturm, Schreinpark, Fluss mit Brücken und Hochbahn. 1000 × 1000 m.
   tokio: {
     id: 'tokio',
-    name: 'Tokio',
-    tagline: 'Großstadt · 1000 m · 9 Minuten',
+    name: 'Tokyo',
+    tagline: 'Big city · 1000 m · 9 minutes',
     preview: 'tokio.webp',
     kind: 'city',
     half: 500,
     singlePlayers: 100,
     maxPlayers: 100,
     districts: [
-      { x: 160, z: 96, name: 'Hauptbahnhof', label: 'Bahnhof', color: '#3a6c8c', style: 'school' },
-      { x: -224, z: 96, name: 'Kaufhaus Sakura', label: 'Kaufhaus', color: '#b0486a', style: 'atelier' },
-      { x: 96, z: -288, name: 'Stadtbibliothek', label: 'Bibliothek', color: '#3c4a86', style: 'archive' },
-      { x: -352, z: -96, name: 'Rathaus', label: 'Rathaus', color: '#6b5a2e', style: 'school' },
-      { x: 352, z: 352, name: 'Hafenmarkt', label: 'Hafen', color: '#2f6b55', style: 'atelier' },
+      { x: 160, z: 96, name: 'Central Station', label: 'Station', color: '#3a6c8c', style: 'school' },
+      { x: -224, z: 96, name: 'Sakura Department Store', label: 'Store', color: '#b0486a', style: 'atelier' },
+      { x: 96, z: -288, name: 'City Library', label: 'Library', color: '#3c4a86', style: 'archive' },
+      { x: -352, z: -96, name: 'City Hall', label: 'City Hall', color: '#6b5a2e', style: 'school' },
+      { x: 352, z: 352, name: 'Harbor Market', label: 'Harbor', color: '#2f6b55', style: 'atelier' },
     ],
     zone: {
       phases: [

@@ -77,6 +77,6 @@ test('Planquadrate A1 bis H8 und Zonentext', () => {
   assert.equal(gridCell(-1, -1, 450), 'D4');
   assert.equal(gridCell(9999, -9999, 450), 'H1');
   assert.equal(fmtTime(65.2), '1:06');
-  assert.deepEqual(zoneLines({ st: 'wait', ph: 2, n: 6, t: 30 }), ['Zone 2/6', 'schrumpft in 0:30']);
-  assert.deepEqual(zoneLines({ st: 'final' }), ['Zone', 'geschlossen']);
+  assert.deepEqual(zoneLines({ st: 'wait', ph: 2, n: 6, t: 30 }), ['Zone 2/6', 'shrinks in 0:30']);
+  assert.deepEqual(zoneLines({ st: 'final' }), ['Zone', 'closed']);
 });

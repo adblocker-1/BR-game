@@ -30,7 +30,7 @@ export const VEHICLES = {
     seats: [{ a: 0.05, b: -0.42 }, { a: 0.05, b: 0.42 }, { a: -0.8, b: -0.42 }, { a: -0.8, b: 0.42 }],
   },
   moto: {
-    id: 'moto', name: 'Motorrad',
+    id: 'moto', name: 'Motorbike',
     hp: 200, // hält am wenigsten aus (Panzerfaust: 1 Volltreffer)
     occupant: 1, // keine Karosserie: voller Schaden
     maxSpeed: 24, // ≈ 86 km/h (langsamstes Fahrzeug)
@@ -46,7 +46,7 @@ export const VEHICLES = {
     seats: [{ a: -0.08, b: 0 }, { a: -0.5, b: 0 }],
   },
   sport: {
-    id: 'sport', name: 'Sportwagen',
+    id: 'sport', name: 'Sports Car',
     hp: 380, // zwischen Motorrad und Jeep (Panzerfaust: 2 Volltreffer)
     occupant: 0.75, // leichte Karosserie: schützt weniger als der Jeep
     maxSpeed: 38, // ≈ 137 km/h (schnellstes Fahrzeug)

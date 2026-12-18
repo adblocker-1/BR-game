@@ -242,7 +242,7 @@ test('Snapshot-Wahl: passendes Paar, am Ende die beiden neuesten', () => {
 test('Netzanzeige: Ping, Schwankung und Puffer in ms', () => {
   assert.equal(perfNetText(null, null), 'Ping –');
   assert.equal(perfNetText(37.6, null), 'Ping 38 ms');
-  assert.equal(perfNetText(20, { jitter: 0.0123, delay: 0.1 }), 'Ping 20 ms · Schwankung 12 ms · Puffer 100 ms');
+  assert.equal(perfNetText(20, { jitter: 0.0123, delay: 0.1 }), 'Ping 20 ms · jitter 12 ms · buffer 100 ms');
 });
 
 // ---------- Snapshots ----------

@@ -140,7 +140,7 @@ function prepareStatements(db) {
     deleteSession: db.prepare('DELETE FROM sessions WHERE token_hash = ?'),
     deleteExpiredSessions: db.prepare('DELETE FROM sessions WHERE expires_at <= ?'),
     // Kandidaten für die Bereinigung; das genaue Muster prüft isGenericName()
-    selectSpielerNames: db.prepare("SELECT name FROM player_stats WHERE name LIKE 'spieler%' UNION SELECT name FROM name_owners WHERE name LIKE 'spieler%'"),
+    selectSpielerNames: db.prepare("SELECT name FROM player_stats WHERE name LIKE 'spieler%' OR name LIKE 'player%' UNION SELECT name FROM name_owners WHERE name LIKE 'spieler%' OR name LIKE 'player%'"),
     deleteStats: db.prepare('DELETE FROM player_stats WHERE name = ?'),
     deleteOwner: db.prepare('DELETE FROM name_owners WHERE name = ?'),
     selectRecent: db.prepare(`SELECT id, mode, ended_at AS endedAt, duration_s AS duration, winner_name AS winner,

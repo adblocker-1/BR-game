@@ -41,8 +41,8 @@ test('Benutzernamen: Länge, Zeichen, reservierte Namen', () => {
   assert.equal(checkUsername('  Mia_2.0-x ').name, 'Mia_2.0-x');
   assert.equal(checkUsername('Jürgen').name, 'Jürgen');
   for (const bad of ['ab', 'x'.repeat(17), 'mit leer', 'böse<b>', '', null, 42]) assert.ok(checkUsername(bad).error, String(bad));
-  for (const reserved of ['Spieler1234', 'spieler9', 'Gast', 'gast12', 'Admin', 'Haruto']) {
-    assert.match(checkUsername(reserved).error, /reserviert/, reserved);
+  for (const reserved of ['Spieler1234', 'spieler9', 'Player1234', 'player7', 'Gast', 'gast12', 'Guest', 'guest3', 'Admin', 'Haruto']) {
+    assert.match(checkUsername(reserved).error, /reserved/, reserved);
   }
   assert.equal(nameKey('FELIX'), nameKey('felix'));
   assert.ok(checkPassword('1234567').error);
@@ -152,14 +152,14 @@ test('HTTP: registrieren, anmelden, abmelden', async (t) => {
   const dup = await call('register', { name: 'felix', password: 'anderes123' });
   assert.equal(dup.status, 409);
   assert.equal(dup.data.field, 'name');
-  assert.match(dup.data.error, /vergeben/);
+  assert.match(dup.data.error, /already taken/);
 
   assert.equal((await call('register', { name: 'Neu', password: 'kurz' })).data.field, 'password');
   assert.equal((await call('register', { name: 'Spieler1234', password: 'langgenug' })).status, 400);
 
   const wrong = await call('login', { name: 'Felix', password: 'falsch123' });
   assert.equal(wrong.status, 401);
-  assert.match(wrong.data.error, /falsch/);
+  assert.match(wrong.data.error, /Wrong username or password/);
   const unknown = await call('login', { name: 'Niemand99', password: 'falsch123' });
   assert.equal(unknown.data.error, wrong.data.error, 'unbekannter Name verrät nichts');
 
@@ -196,7 +196,7 @@ test('HTTP: Durchprobieren wird gebremst (je Name und je Adresse)', async (t) =>
   for (let i = 0; i < 3; i++) assert.equal((await call('login', { name: 'Mika', password: `falsch${i}xx` })).status, 401);
   const locked = await call('login', { name: 'mika', password: 'richtig123' });
   assert.equal(locked.status, 429, 'auch das richtige Kennwort wird während der Sperre abgelehnt');
-  assert.match(locked.data.error, /Fehlversuche/);
+  assert.match(locked.data.error, /Too many failed attempts/);
 
   // Eine Adresse probiert viele Namen durch
   setIp('198.51.100.7');
@@ -221,7 +221,7 @@ test('HTTP: ohne Datenbank gibt es nur Gäste', async (t) => {
   const { call } = await authServer(t, db);
   const r = await call('register', { name: 'Felix', password: 'geheim123' });
   assert.equal(r.status, 503);
-  assert.match(r.data.error, /Gast/);
+  assert.match(r.data.error, /guest/);
   assert.equal((await call('me')).data.account, null);
 });
 

@@ -31,16 +31,16 @@ export function nameKey(name) {
 
 /** Prüft einen gewünschten Benutzernamen. Liefert { name } oder { error }. */
 export function checkUsername(raw) {
-  if (typeof raw !== 'string') return { error: 'Bitte einen Benutzernamen eingeben.' };
+  if (typeof raw !== 'string') return { error: 'Please enter a username.' };
   const name = raw.normalize('NFC').trim();
   if (name.length < NAME_MIN || name.length > NAME_MAX) {
-    return { error: `Der Benutzername muss ${NAME_MIN}–${NAME_MAX} Zeichen lang sein.` };
+    return { error: `The username must be ${NAME_MIN}–${NAME_MAX} characters long.` };
   }
-  if (!NAME_CHARS.test(name)) return { error: 'Erlaubt sind nur Buchstaben, Ziffern und _ . -' };
+  if (!NAME_CHARS.test(name)) return { error: 'Only letters, digits and _ . - are allowed' };
   const key = nameKey(name);
   // Spieler1234 bekommen Gäste; Bot-Namen würden in der Partie verwechselt
-  if (isGenericName(name) || /^gast[0-9]*$/.test(key) || RESERVED.has(key) || BOT_KEYS.has(key)) {
-    return { error: 'Dieser Name ist reserviert. Bitte einen anderen wählen.' };
+  if (isGenericName(name) || /^(gast|guest)[0-9]*$/.test(key) || RESERVED.has(key) || BOT_KEYS.has(key)) {
+    return { error: 'This name is reserved. Please choose another one.' };
   }
   return { name };
 }
@@ -48,9 +48,9 @@ export function checkUsername(raw) {
 /** Prüft ein Kennwort (nur Länge; Inhalt ist Sache des Spielers). */
 export function checkPassword(raw) {
   if (typeof raw !== 'string' || raw.length < PASSWORD_MIN) {
-    return { error: `Das Kennwort muss mindestens ${PASSWORD_MIN} Zeichen lang sein.` };
+    return { error: `The password must be at least ${PASSWORD_MIN} characters long.` };
   }
-  if (raw.length > PASSWORD_MAX) return { error: `Das Kennwort darf höchstens ${PASSWORD_MAX} Zeichen lang sein.` };
+  if (raw.length > PASSWORD_MAX) return { error: `The password may be at most ${PASSWORD_MAX} characters long.` };
   return { password: raw };
 }
 

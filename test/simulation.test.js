@@ -60,7 +60,7 @@ test('Validierung begrenzt ungültige Eingaben', () => {
   assert.equal(i.y, 0);
   assert.equal(i.p, 1.3);
   assert.equal(i.w, -1);
-  assert.match(sanitizeName(''), /^Spieler\d{4}$/);
+  assert.match(sanitizeName(''), /^Player\d{4}$/);
   assert.equal(sanitizeName('  <b>Akira</b>  '), 'bAkirab');
   assert.equal(sanitizeRoomCode('ab-12'), 'AB12');
   assert.equal(sanitizeRoomCode('a'), null);

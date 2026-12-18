@@ -2,8 +2,8 @@
 const $ = (id) => document.getElementById(id);
 
 const TEXT = {
-  login: { eyebrow: 'Willkommen zurück', submit: 'Anmelden', autocomplete: 'current-password' },
-  register: { eyebrow: 'Neues Konto', submit: 'Konto anlegen', autocomplete: 'new-password' },
+  login: { eyebrow: 'Welcome back', submit: 'Sign in', autocomplete: 'current-password' },
+  register: { eyebrow: 'New account', submit: 'Create account', autocomplete: 'new-password' },
 };
 
 async function post(path, body) {
@@ -16,10 +16,10 @@ async function post(path, body) {
       body: JSON.stringify(body),
     });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok || !data.ok) return { ok: false, field: data.field, error: data.error || `Fehler ${res.status}` };
+    if (!res.ok || !data.ok) return { ok: false, field: data.field, error: data.error || `Error ${res.status}` };
     return data;
   } catch {
-    return { ok: false, error: 'Server nicht erreichbar. Bitte Verbindung prüfen.' };
+    return { ok: false, error: 'Server unreachable. Please check your connection.' };
   }
 }
 
@@ -78,7 +78,7 @@ export function setupAuth({ onDone }) {
   $('auth-show').addEventListener('click', (e) => {
     const show = pass.type === 'password';
     pass.type = show ? 'text' : 'password';
-    e.currentTarget.textContent = show ? 'verbergen' : 'zeigen';
+    e.currentTarget.textContent = show ? 'hide' : 'show';
     e.currentTarget.setAttribute('aria-pressed', String(show));
   });
 
@@ -87,10 +87,10 @@ export function setupAuth({ onDone }) {
     if (busy) return;
     const n = name.value.trim();
     const p = pass.value;
-    if (!n) return setError('name', 'Bitte einen Benutzernamen eingeben.');
-    if (tab === 'register' && (n.length < 3 || n.length > 16)) return setError('name', 'Der Benutzername muss 3–16 Zeichen lang sein.');
-    if (!p) return setError('password', 'Bitte ein Kennwort eingeben.');
-    if (tab === 'register' && p.length < 8) return setError('password', 'Das Kennwort muss mindestens 8 Zeichen lang sein.');
+    if (!n) return setError('name', 'Please enter a username.');
+    if (tab === 'register' && (n.length < 3 || n.length > 16)) return setError('name', 'The username must be 3–16 characters long.');
+    if (!p) return setError('password', 'Please enter a password.');
+    if (tab === 'register' && p.length < 8) return setError('password', 'The password must be at least 8 characters long.');
     setError(null, '');
     setBusy(true);
     const res = await post(tab, { name: n, password: p, remember: $('auth-remember').checked });

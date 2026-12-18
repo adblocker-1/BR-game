@@ -59,7 +59,7 @@ export class RoomManager {
       } catch (err) {
         this.log.error(`[Raum ${room.id}] Fehler in der Simulation: ${err.stack || err.message}`);
         try {
-          room.close('interner Fehler');
+          room.close('internal error');
         } catch {
           /* ignorieren */
         }
@@ -83,9 +83,9 @@ export class RoomManager {
 
   // Prüft, ob ein neuer Raum angelegt werden darf; liefert sonst eine Fehlermeldung
   canCreateRoom(ip) {
-    if (this.rooms.size >= this.config.maxRooms) return 'Der Server ist ausgelastet. Bitte später erneut versuchen.';
+    if (this.rooms.size >= this.config.maxRooms) return 'The server is full. Please try again later.';
     if (ip && this.roomsCreatedBy(ip) >= (this.config.maxRoomsPerIp ?? Infinity)) {
-      return 'Von deiner Adresse laufen schon zu viele Partien. Bitte warte, bis eine endet.';
+      return 'Too many matches are already running from your address. Please wait until one ends.';
     }
     return null;
   }
@@ -129,7 +129,7 @@ export class RoomManager {
     const view = sanitizeView(data.view);
     const code = mode === 'multi' ? sanitizeRoomCode(data.code) : null;
     if (mode === 'multi' && typeof data.code === 'string' && data.code.trim() !== '' && !code) {
-      return { ok: false, error: 'Ungültiger Raumcode (4–8 Zeichen, Buchstaben A–Z und Ziffern).' };
+      return { ok: false, error: 'Invalid room code (4–8 characters, letters A–Z and digits).' };
     }
 
     // Angemeldet = Kontoname (wird gewertet), sonst Gast mit Standardnamen (nicht gewertet).
@@ -151,8 +151,8 @@ export class RoomManager {
         return {
           ok: false,
           error: room.state === 'playing' || room.state === 'ended'
-            ? `Im Raum ${code} läuft bereits eine Partie. Bitte warten oder anderen Code wählen.`
-            : `Raum ${code} ist voll.`,
+            ? `A match is already running in room ${code}. Please wait or choose another code.`
+            : `Room ${code} is full.`,
         };
       }
       if (!room) {

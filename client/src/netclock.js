@@ -117,5 +117,5 @@ export function moveFactor(ta, tb, renderT, ax, az, bx, bz) {
 export function perfNetText(rtt, clock) {
   const ping = rtt == null ? 'Ping –' : `Ping ${Math.round(rtt)} ms`;
   if (!clock) return ping;
-  return `${ping} · Schwankung ${Math.round(clock.jitter * 1000)} ms · Puffer ${Math.round(clock.delay * 1000)} ms`;
+  return `${ping} · jitter ${Math.round(clock.jitter * 1000)} ms · buffer ${Math.round(clock.delay * 1000)} ms`;
 }

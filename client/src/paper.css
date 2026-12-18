@@ -151,7 +151,7 @@ body.paper .roster {
   background: var(--paper-bg); box-shadow: 3px 5px 0 #2a211833, 0 18px 40px #1a10063d;
 }
 body.paper .roster::before {
-  content: 'AKTE'; position: absolute; right: 14px; bottom: 10px; color: var(--stamp); font: 700 13px var(--type);
+  content: 'FILE'; position: absolute; right: 14px; bottom: 10px; color: var(--stamp); font: 700 13px var(--type);
   border: 2px solid var(--stamp); padding: 1px 6px; transform: rotate(8deg); letter-spacing: .2em;
 }
 body.paper #char-desc { text-shadow: none; }
