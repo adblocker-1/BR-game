@@ -76,6 +76,13 @@ const _qRoll = new THREE.Quaternion();
 const _qYaw = new THREE.Quaternion();
 const _axisY = new THREE.Vector3(0, 1, 0);
 const _axisZ = new THREE.Vector3(0, 0, 1);
+// Figuren näher als das (m) bleiben immer gezeichnet: ihr Schatten kann von außerhalb ins Bild fallen
+// (Schattenkamera reicht ±48 m um die Kamera, siehe pipeline.js)
+const CULL_NEAR = 50;
+const _frustum = new THREE.Frustum();
+const _projView = new THREE.Matrix4();
+const _sphere = new THREE.Sphere();
+const _cullV = new THREE.Vector3();
 
 export class Game {
   // Vorhergesagter Zustand der eigenen Figur (null vor dem ersten Snapshot)
@@ -1580,6 +1587,9 @@ export class Game {
 
   updatePlayers(dt) {
     const renderT = this.clock.renderTime(performance.now() / 1000);
+    // Sichtbereich der Kamera (Stand des letzten Bilds; der Rand in CULL_NEAR und im Radius fängt Drehungen ab)
+    this.camera.updateMatrixWorld();
+    _frustum.setFromProjectionMatrix(_projView.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse.copy(this.camera.matrixWorld).invert()));
     for (const p of this.players.values()) {
       const m = p.model;
       let gliding;
@@ -1791,7 +1801,16 @@ export class Game {
       const distant = p.id !== this.myId && camD2 > 55 ** 2;
       const [lodNear, lodFar] = this.quality.lod || [22, 60];
       m.setLod(camD2 > lodFar ** 2 ? 2 : camD2 > lodNear ** 2 ? 1 : 0);
-      m.update(dt, { distant, heightAt:this.world.heightAt, speed: riding ? 0 : p.speed, moveF: p.moveF, moveR: p.moveR, vy: riding ? 0 : p.vy, grounded: grounded || riding, gliding, freefall, alive: p.alive, pitch: p.pitch, sprint, crouch, slide, riding, climb, downed: downed && p.alive, twist, seated: !!car && hasCabin(car.type) && (car.type === 'sport' ? 'low' : true), bars: !!car && car.type === 'moto' && seat === 0 });
+      // Figuren außer Sicht (Radius 4 m schließt ihren Schatten ein; nahe Figuren immer) nicht zeichnen und nur
+      // alle 0,1 s weiteranimieren. Kommen sie ins Bild, holt die Animation die Zeit auf einmal nach.
+      const culled = p.id !== this.myId && m.root.visible && camD2 > CULL_NEAR ** 2
+        && !_frustum.intersectsSphere(_sphere.set(_cullV.set(p.pos.x, p.pos.y + 1, p.pos.z), gliding ? 5 : 4));
+      if (culled) m.root.visible = false;
+      p.idleDt = (p.idleDt || 0) + dt;
+      if (!culled || p.idleDt >= 0.1) {
+        m.update(Math.min(p.idleDt, 0.25), { distant, heightAt:this.world.heightAt, speed: riding ? 0 : p.speed, moveF: p.moveF, moveR: p.moveR, vy: riding ? 0 : p.vy, grounded: grounded || riding, gliding, freefall, alive: p.alive, pitch: p.pitch, sprint, crouch, slide, riding, climb, downed: downed && p.alive, twist, seated: !!car && hasCabin(car.type) && (car.type === 'sport' ? 'low' : true), bars: !!car && car.type === 'moto' && seat === 0 });
+        p.idleDt = 0;
+      }
       p.downed = downed && p.alive;
       if (m.nameTag) {
         const d = p.pos.distanceTo(this.camera.position);

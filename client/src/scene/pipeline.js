@@ -11,6 +11,7 @@ import { SMAAPass } from 'three/examples/jsm/postprocessing/SMAAPass.js';
 import { Pass } from 'three/examples/jsm/postprocessing/Pass.js';
 import { PaperShader } from './paper.js';
 import { VIEW_LAYER, viewCamera } from './viewmodel.js';
+import { manualMatrices } from './matrices.js';
 
 // Waffe und Hände in der Ich-Sicht (Ebene VIEW_LAYER) nach der Welt zeichnen, mit frischer Tiefe:
 // so ragt die Waffe nie in Wände oder Gegner hinein. Schatten werden dafür nicht neu berechnet.
@@ -95,6 +96,8 @@ export function createRenderPipeline(renderer, scene, camera, q) {
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2) * q.resolution);
   renderer.shadowMap.enabled = q.shadows > 0;
   renderer.shadowMap.type = THREE.PCFShadowMap;
+  // Matrizen einmal je Bild und nur für Sichtbares (statt vor jedem der bis zu drei Szenendurchgänge)
+  const updateMatrices = manualMatrices(scene);
   let composer = null;
   let bloom = null;
   let paper = null;
@@ -125,6 +128,7 @@ export function createRenderPipeline(renderer, scene, camera, q) {
       paper?.uniforms.uRes.value.set(w * renderer.getPixelRatio(), h * renderer.getPixelRatio());
     },
     render() {
+      updateMatrices();
       if (paper) paper.uniforms.uTime.value = performance.now() / 1000;
       if (composer) composer.render();
       else {

@@ -6,6 +6,16 @@
 
 export const CHANGELOG = [
   {
+    version: '1.34.0',
+    date: '2026-12-18',
+    title: 'Mehr Bilder pro Sekunde',
+    changes: [
+      { type: 'besser', text: 'Das Spiel rechnet pro Bild deutlich weniger: Positionen werden nur noch für sichtbare Dinge berechnet, nicht für alle bis zu 25.000 Teile der Karte (ferne Beute, Fahrzeuge außer Sicht). In Tokio sinkt die Rechenzeit fürs Zeichnen dadurch auf etwa ein Drittel.' },
+      { type: 'besser', text: 'Jeep, Sportwagen, Motorrad und Beute bestehen aus deutlich weniger Einzelteilen (drei Fahrzeuge: 87 statt 484 Zeichenaufrufe). Sie sehen genau gleich aus.' },
+      { type: 'besser', text: 'Figuren hinter dir oder außerhalb des Bilds werden nicht mehr gezeichnet und nur noch alle 0,1 s weiteranimiert. Sobald sie ins Bild kommen, sind sie sofort wieder in der richtigen Haltung.' },
+    ],
+  },
+  {
     version: '1.33.0',
     date: '2026-12-18',
     title: 'Magazine und Nachladen',

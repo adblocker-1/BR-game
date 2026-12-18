@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { mesh, canvasTexture, darken } from './toon.js';
+import { mergeStatic } from './merge.js';
 import { groundHeight } from '../../../shared/world.js';
 import { vehicleStats, hasCabin } from '../../../shared/vehicles.js';
 
@@ -182,6 +183,10 @@ export class VehicleModel {
     if (type === 'moto') this.buildMoto();
     else if (type === 'sport') this.buildSport();
     else this.buildCar();
+    // Starre Teile je Material zusammenfassen (Karosserie, Gabel, Räder): ein Bruchteil der Zeichenaufrufe
+    mergeStatic(this.body, { cacheKey: 'vehicle' });
+    for (const p of this.steerers) mergeStatic(p, { cacheKey: 'vehicle' });
+    for (const w of this.wheels) mergeStatic(w.roll, { cacheKey: 'vehicle' });
     this.shadow = new THREE.Mesh(shared('shadowGeo', () => new THREE.PlaneGeometry(1, 1)), shadowMaterial());
     this.shadow.rotation.x = -Math.PI / 2;
     this.shadow.scale.set(type === 'moto' ? 1.1 : 2.4, type === 'moto' ? 2.4 : 5, 1);
@@ -533,6 +538,8 @@ export class VehicleModel {
       this.seatRoll = (S.b < 0 ? 1 : -1) * LEAN_OUT.roll; // im Fahrzeugsystem um die Längsachse
     }
     out.set(x, y, -S.a);
+    // Fahrzeuge außer Sicht bekommen keine Matrix je Bild (scene/matrices.js)
+    this.body.updateWorldMatrix(true, false);
     return this.body.localToWorld(out);
   }
 
