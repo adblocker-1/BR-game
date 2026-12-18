@@ -40,6 +40,7 @@ const CAM_DIST = 3.7;
 // Augenhöhe im Kopf der Figur (Kopfraum, m) und Abstand nach vorn in Blickrichtung, damit Kragen, Schal und
 // Haare nicht ins Bild ragen
 const HEAD_EYE = new THREE.Vector3(0, 0.03, 0);
+const _paperEye = new THREE.Vector3();
 const EYE_AHEAD = 0.12;
 // Sekunden, in denen die Kamera nach dem Absprung vom Drachen in den Kopf der Figur fährt
 const HEAD_BLEND_JUMP = 1.1;
@@ -218,7 +219,17 @@ export class Game {
   // Papierlook: alle Figuren zur Kamera flach drücken (nach der Kamerabewegung, direkt vor dem Zeichnen)
   paperFigures() {
     const cam = this.camera.position;
-    for (const p of this.players?.values() ?? []) p.model?.paperFacing(cam);
+    for (const p of this.players?.values() ?? []) {
+      if (!p.model) continue;
+      if (p.id === this.headCamId) {
+        // Kamera sitzt im Kopf dieser Figur: nicht zur Kamera hin flach drücken. Sonst verschiebt das Flachdrücken
+        // den Kopf (im freien Fall liegt er weit vor dem Standpunkt), damit die Kamera, damit wieder das
+        // Flachdrücken – die Kamera sprang jedes Bild ~0,7 m hin und her (Doppelbild, „unscharf“).
+        // Stattdessen fest von hinten, wie die Schulterkamera, aus der die Überblendung kommt.
+        const yaw = p.model.root.rotation.y;
+        p.model.paperFacing(_paperEye.set(p.pos.x + Math.sin(yaw) * 10, p.pos.y, p.pos.z + Math.cos(yaw) * 10));
+      } else p.model.paperFacing(cam);
+    }
     for (const m of this.menu?.models.values() ?? []) m.paperFacing(cam);
   }
 
@@ -513,6 +524,9 @@ export class Game {
     this.headCamId = null; // Figur, aus deren Augen die Kamera blickt (Absprung, Fahrer, Zuschauen)
     this.headCamWanted = null;
     this.headT = 0;
+    this.pivKick = new THREE.Vector3(); // Absprung: Versatz des Kamera-Drehpunkts, klingt ab (updateCamera)
+    this.pivRiding = false;
+    this.pivLast = null;
     this.fpT = 0; // 0 = Schulterkamera, 1 = Ich-Perspektive (Start auf dem Drachen: Schulterkamera)
     this.scopeShown = -1;
     this.sightShown = '';
@@ -699,10 +713,16 @@ export class Game {
     const seat = me.dv ? 0 : me.vs ? me.vs[1] : -1;
     if (drivingId !== this.drivingId) this.onDrivingChange(drivingId, seat);
     this.mySeat = seat;
+    const wasRiding = !!this.prediction.state?.riding;
     if (this.prediction.reconcile(me, this.myAlive)) {
       // Erster Zustand: auf dem Drachen in Flugrichtung schauen, sonst zur Kartenmitte
       this.input.yaw = me.rd && this.dragonRoute ? dragonYaw(this.dragonRoute) : Math.atan2(me.x, me.z);
       this.input.pitch = me.rd ? -0.12 : -0.25;
+    } else if (wasRiding && !this.prediction.state.riding && this.myAlive) {
+      // Absprung vom Drachen: Der Server setzt die Figur ein paar Meter neben und unter den Sattel. Bisher sprang
+      // das Bild (und die Kamera) in einem Bild dorthin; jetzt gleitet die Figur vom gezeigten Sattel aus hin.
+      const p = this.players.get(this.myId);
+      if (p) this.prediction.blendFrom(p.pos);
     }
   }
 
@@ -1943,6 +1963,19 @@ export class Game {
       ? { x: target.x, y: target.y + (drive.type === 'moto' ? 1.75 : drive.type === 'sport' ? 1.6 : 2.1), z: target.z }
       : pass ? aimPivot({ ...this.local, crouching: false, downed: false, x: target.x, y: target.y, z: target.z }, yaw)
       : aimPivot(riding ? { x: target.x, y: target.y + 0.6, z: target.z } : this.myAlive && this.local ? { ...this.local, x: target.x, y: target.y, z: target.z } : target, yaw);
+    // Absprung: Der Drehpunkt wechselt vom Sattel (0,6 m über der Figur) zu Augenhöhe neben dem Kopf. Den Unterschied
+    // nicht in einem Bild springen lassen, sondern kurz ausblenden (sonst ruckt das Bild beim Absprung ~1,4 m).
+    if (this.pivRiding && !riding && this.myAlive && this.pivLast) {
+      this.pivKick.set(this.pivLast.x - (piv.x - target.x), this.pivLast.y - (piv.y - target.y), this.pivLast.z - (piv.z - target.z));
+    }
+    this.pivRiding = riding;
+    this.pivLast = { x: piv.x - target.x, y: piv.y - target.y, z: piv.z - target.z };
+    if (this.pivKick.lengthSq() > 1e-6) {
+      piv.x += this.pivKick.x;
+      piv.y += this.pivKick.y;
+      piv.z += this.pivKick.z;
+      this.pivKick.multiplyScalar(Math.exp(-6 * dt));
+    } else this.pivKick.set(0, 0, 0);
     const dir = aimDirection(yaw, pitch);
     // Sanft vom Drachen zum Gleitflug und zur Schulter wechseln. Kollisionen sofort berücksichtigen.
     const desired = drive ? (drive.type === 'moto' ? 5.8 : 7.8) : pass ? (pass.car.type === 'moto' ? 4.6 : 5.6) : riding ? 17 : freefall ? 6.5 : gliding ? 7.5 : this.myAlive ? CAM_DIST : 6;

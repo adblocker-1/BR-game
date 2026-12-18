@@ -17,6 +17,7 @@ import { stepVehicle, pushOutOfVehicles, VEHICLE_KINDS } from '../../shared/vehi
 export const MAX_PENDING = 120; // 4 s Eingaben; ältere gelten als verloren
 export const SNAP_DISTANCE = 5; // größere Korrekturen (Teleport, Respawn) sofort übernehmen
 export const SMOOTH_RATE = 12; // Abbau des Korrekturversatzes pro Sekunde (exponentiell)
+export const DISMOUNT_BLEND_RATE = 4; // Absprung vom Drachen: vom Sattel zur echten Position gleiten (~0,6 s statt Sprung)
 
 export class Predictor {
   // stats: Attribute der eigenen Figur (Tempo, Sprung, Klettern, Gleiten), wie auf dem Server
@@ -32,6 +33,7 @@ export class Predictor {
     this.state = null;
     this.pending = [];
     this.smooth = { x: 0, y: 0, z: 0, h: 0 };
+    this.smoothRate = SMOOTH_RATE;
     this.prev = { x: 0, y: 0, z: 0, h: 0 }; // Position (und Fahrtrichtung) vor dem letzten Eingabe-Tick
   }
 
@@ -131,11 +133,26 @@ export class Predictor {
 
   // Korrekturversatz weich abbauen (einmal pro Bild)
   decay(dt) {
-    const k = Math.exp(-SMOOTH_RATE * dt);
+    const k = Math.exp(-this.smoothRate * dt);
     this.smooth.x *= k;
     this.smooth.y *= k;
     this.smooth.z *= k;
     this.smooth.h *= k;
+    // Langsame Überblendung (Absprung) ist fertig: wieder normal schnell korrigieren
+    if (this.smoothRate !== SMOOTH_RATE && Math.hypot(this.smooth.x, this.smooth.y, this.smooth.z) < 0.02) this.smoothRate = SMOOTH_RATE;
+  }
+
+  // Die Figur wurde bisher an anderer Stelle gezeigt (z. B. auf dem Sattel des Drachen) und gehört jetzt an die
+  // vorhergesagte Position: nicht springen, sondern von from aus langsam hingleiten (auch über SNAP_DISTANCE hinaus).
+  blendFrom(from, rate = DISMOUNT_BLEND_RATE) {
+    const L = this.state;
+    if (!L) return;
+    this.savePrev();
+    this.smooth.x = from.x - L.x;
+    this.smooth.y = from.y - L.y;
+    this.smooth.z = from.z - L.z;
+    this.smooth.h = 0;
+    this.smoothRate = rate;
   }
 
   // Dargestellte Fahrtrichtung des eigenen Fahrzeugs (wie displayPosition)
