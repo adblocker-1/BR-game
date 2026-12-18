@@ -221,7 +221,10 @@ export class Game {
     const cam = this.camera.position;
     for (const p of this.players?.values() ?? []) {
       if (!p.model) continue;
-      if (p.id === this.headCamId) {
+      if (p.id === this.headCamId && p.model.gripK > 0.01) {
+        // Am Steuer: gar nicht flach drücken, sonst lägen die Arme im Rumpf statt vorn am Lenkrad bzw. Lenker
+        p.model.paperFacing(null);
+      } else if (p.id === this.headCamId) {
         // Kamera sitzt im Kopf dieser Figur: nicht zur Kamera hin flach drücken. Sonst verschiebt das Flachdrücken
         // den Kopf (im freien Fall liegt er weit vor dem Standpunkt), damit die Kamera, damit wieder das
         // Flachdrücken – die Kamera sprang jedes Bild ~0,7 m hin und her (Doppelbild, „unscharf“).
@@ -1920,7 +1923,7 @@ export class Game {
       if (culled) m.root.visible = false;
       p.idleDt = (p.idleDt || 0) + dt;
       if (!culled || p.idleDt >= 0.1) {
-        m.update(Math.min(p.idleDt, 0.25), { distant, heightAt:this.world.heightAt, speed: riding ? 0 : p.speed, moveF: p.moveF, moveR: p.moveR, vy: riding ? 0 : p.vy, grounded: grounded || riding, gliding, freefall, alive: p.alive, pitch: p.pitch, sprint, crouch, slide, riding, climb, downed: downed && p.alive, twist, seated: !!car && hasCabin(car.type) && (car.type === 'sport' ? 'low' : true), bars: !!car && car.type === 'moto' && seat === 0 });
+        m.update(Math.min(p.idleDt, 0.25), { distant, heightAt:this.world.heightAt, speed: riding ? 0 : p.speed, moveF: p.moveF, moveR: p.moveR, vy: riding ? 0 : p.vy, grounded: grounded || riding, gliding, freefall, alive: p.alive, pitch: p.pitch, sprint, crouch, slide, riding, climb, downed: downed && p.alive, twist, seated: !!car && hasCabin(car.type) && (car.type === 'sport' ? 'low' : true), bars: !!car && car.type === 'moto' && seat === 0, grips: car && seat === 0 ? (p.grips = car.model.driverGrips(p.grips)) : null });
         p.idleDt = 0;
       }
       p.downed = downed && p.alive;
