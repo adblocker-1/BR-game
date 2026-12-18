@@ -253,6 +253,7 @@ function poseRocket(rl, plan, u, fore, st) {
   st.tilt = 0;
   st.pitch = S(u, 0, 0.25) * (1 - S(u, 0.78, 1));
   const shown = u > 0.3;
+  if (plan.empty && !shown) rl.spent = true; // leer = alte Rakete ist verschossen, auch wenn der Schuss nicht gesehen wurde
   p.visible = shown || !rl.spent;
   // Rakete kommt von unten vor die Mündung und gleitet ins Rohr
   const lift = 1 - S(u, 0.3, 0.55);
