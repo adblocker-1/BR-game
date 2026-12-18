@@ -6,6 +6,16 @@
 
 export const CHANGELOG = [
   {
+    version: '1.38.3',
+    date: '2026-12-18',
+    title: 'Spectating in first person',
+    changes: [
+      { type: 'fix', text: 'When you spectate a player on foot, you now see exactly what they see: their weapon and hands in first person, like when you play yourself, including recoil, muzzle flash and reload animations.' },
+      { type: 'fix', text: 'Spectating no longer looks doubled or blurry. The camera used to sit in the animated head of the figure, which bobs with every step and shot. It now sits at eye level like your own camera.' },
+      { type: 'fix', text: 'No more see-through arms or a missing weapon while spectating: the watched figure is hidden, its weapon is shown in front of the camera instead.' },
+    ],
+  },
+  {
     version: '1.38.1',
     date: '2026-12-18',
     title: 'Which graphics card is the game using?',

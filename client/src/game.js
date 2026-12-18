@@ -1,7 +1,7 @@
 // Spielansicht: Three.js-Szene, Client-Vorhersage mit Server-Abgleich, Interpolation, Kamera, Effekte.
 import * as THREE from 'three';
 import { createWorld, groundHeight, reachableLoot, aimPivot, aimDirection, raycastWorld, canOpenChute, eyeHeight } from '../../shared/world.js';
-import { TICK_DT, FLAG, WATER_LEVEL, PICKUP_RANGE, KEY, MAX_PITCH, DOWN_HP, DOWN_BLEED, REVIVE_RANGE, CHUTE_AUTO_HEIGHT, DRAGON_HEIGHT } from '../../shared/constants.js';
+import { TICK_DT, FLAG, WATER_LEVEL, PICKUP_RANGE, KEY, MAX_PITCH, DOWN_HP, DOWN_BLEED, REVIVE_RANGE, CHUTE_AUTO_HEIGHT, DRAGON_HEIGHT, EYE_HEIGHT } from '../../shared/constants.js';
 import { WEAPON_IDS, RARITY_COLORS, weaponStats, weaponLabel, addBloom, decayBloom, spreadFactor, aimSpreadFactor, canReload, reloadCount } from '../../shared/weapons.js';
 import { reloadPlan, reloadPose, reloadState, setSpent } from './scene/reload.js';
 import { dragonAt, dragonYaw } from '../../shared/dragon.js';
@@ -513,6 +513,9 @@ export class Game {
     this.headCamId = null; // Figur, aus deren Augen die Kamera blickt (Absprung, Fahrer, Zuschauen)
     this.headCamWanted = null;
     this.headT = 0;
+    this.specFp = null; // Beim Zuschauen: beobachtete Figur zu Fuß, deren Waffe die Ich-Sicht zeigt
+    this.specEyeY = null; // geglättete Augenhöhe der beobachteten Figur (Ducken)
+    this.specReload = null; // Nachladen der beobachteten Figur ({ plan, el })
     this.fpT = 0; // 0 = Schulterkamera, 1 = Ich-Perspektive (Start auf dem Drachen: Schulterkamera)
     this.scopeShown = -1;
     this.sightShown = '';
@@ -816,14 +819,18 @@ export class Game {
         this.effects.star(to, '#fff6c8', 0.5);
       }
       if (f.s === this.myId || !p || !p.inView) return; // eigene Schüsse lokal dargestellt; unsichtbare Schützen ohne Leuchtspur
-      const from = p.model.muzzleWorldPosition(new THREE.Vector3());
+      // Beim Zuschauen in der Ich-Sicht kommt der Schuss aus der Mündung des Waffenbilds (die Figur ist ausgeblendet)
+      const vm = this.specVm(p);
+      const from = vm ? viewPointToWorld(vm, vm.muzzle, this.camera) : p.model.muzzleWorldPosition(new THREE.Vector3());
       const id = WEAPON_IDS[f.w];
       this.effects.tracer(from, to, tracerColor(id, f.r));
       this.effects.muzzle(from);
       p.model.recoil();
+      if (vm) this.vmKick = 1;
       this.sfx.shotAt(id, from.x, from.z, 0.8);
       if (weaponStats(id, f.r).bolt) {
         p.model.cycleBolt();
+        if (vm) this.vmBolt = -0.12 / BOLT_TIME;
       }
     } else if (f.k === 'j') {
       // Absprung vom Drachen: Wolkenstoß und Geräusch für die eigene Figur
@@ -937,6 +944,7 @@ export class Game {
     if (!p) return;
     if (f.k === 'rc') {
       p.model.stopReload();
+      if (this.specReload?.id === p.id) this.specReload = null;
       return;
     }
     const code = p.weapon ?? 0;
@@ -944,6 +952,9 @@ export class Game {
     if (!plan) return;
     p.model.setWeapon(code);
     p.model.reload(plan);
+    p.rocketSpent = false;
+    // Beim Zuschauen: dieselbe Nachladeanimation im Waffenbild
+    if (p.id === this.spectateId && !this.myAlive) this.specReload = { id: p.id, plan, el: 0 };
     if (p.inView) this.sfx.reload(plan, this.sfx.spot(p.pos.x, p.pos.z, 30));
   }
 
@@ -954,7 +965,10 @@ export class Game {
       if (f.s === this.myId && this.rockets.confirm(f.s, f.i)) return;
       const p = this.players.get(f.s);
       const origin = new THREE.Vector3(f.x, f.y, f.z);
-      const muzzle = p && p.inView ? p.model.muzzleWorldPosition(new THREE.Vector3()) : null;
+      const svm = p ? this.specVm(p) : null;
+      const muzzle = svm ? viewPointToWorld(svm, svm.muzzle, this.camera) : p && p.inView ? p.model.muzzleWorldPosition(new THREE.Vector3()) : null;
+      if (svm) this.vmKick = 1;
+      if (p) p.rocketSpent = true;
       this.rockets.launch(f.i, f.s, origin, new THREE.Vector3(f.d[0], f.d[1], f.d[2]), weaponStats('rocket', 3).range, muzzle);
       if (p && p.inView && f.s !== this.myId) {
         this.effects.muzzle(muzzle);
@@ -1725,6 +1739,7 @@ export class Game {
         p.weapon = slot ? slot[0] | ((slot[2] || 0) << 4) : 0;
         p.seen = true;
       } else {
+        p.onFoot = false; // für die Zuschauer-Ich-Sicht (updateHeadCam): steht/läuft die Figur, ohne Schirm und Fahrzeug?
         const s = this.interpolated(p.id, renderT);
         if (!s) {
           m.root.visible = false;
@@ -1767,6 +1782,9 @@ export class Game {
         slide = (s.flags & FLAG.SLIDE) !== 0;
         climb = (s.flags & FLAG.CLIMB) !== 0;
         downed = (s.flags & FLAG.DOWN) !== 0;
+        p.onFoot = !gliding && !car;
+        p.sprinting = sprint;
+        p.crouching = crouch;
       }
       // Geschwindigkeit und Bewegungsrichtung relativ zur Blickrichtung (für Lauf-, Rückwärts- und Seitwärtsschritte)
       const inv = 1 / Math.max(dt, 1e-3);
@@ -2043,8 +2061,35 @@ export class Game {
     // Nach dem Absprung langsam vom Drachen-Überblick in die Augen, sonst kurz überblenden
     const rate = p && this.headJump ? 1 / HEAD_BLEND_JUMP : 4;
     this.headT = THREE.MathUtils.clamp(this.headT + (p ? dt * rate : -dt * 4), 0, 1);
-    if (!p || !p.model?.head) return;
+    this.specFp = null;
+    if (!p || !p.model?.head) {
+      this.specEyeY = null;
+      return;
+    }
     const k = THREE.MathUtils.smoothstep(this.headT, 0, 1);
+    if (id !== this.myId && p.onFoot) {
+      // Zuschauen bei einer Figur zu Fuß: genau die Ich-Sicht, die die Figur selbst hat. Kamera im Drehpunkt der
+      // Schusslinie (wie beim Spielen), die Figur selbst wird ausgeblendet und ihre Waffe als Waffenbild gezeigt.
+      // Früher saß die Kamera im animierten Kopf: der wackelt beim Laufen und Schießen (Bild wirkte doppelt),
+      // und man sah Arme und Waffe der Figur von innen bzw. gar nicht.
+      const r = 1 - Math.exp(-14 * dt);
+      this.headYaw = lerpAngle(this.headYaw, p.yaw, r);
+      this.headPitch += ((p.pitch || 0) - this.headPitch) * r;
+      _eyeQ.setFromEuler(_eyeEuler.set(this.headPitch, this.headYaw, 0, 'YXZ'));
+      this.camera.quaternion.slerp(_eyeQ, k);
+      const eyeY = eyeHeight({ crouching: p.crouching, downed: p.downed });
+      this.specEyeY = this.specEyeY == null ? eyeY : THREE.MathUtils.damp(this.specEyeY, eyeY, 12, dt);
+      const piv = aimPivot({ x: p.pos.x, y: p.pos.y + this.specEyeY - EYE_HEIGHT, z: p.pos.z }, this.headYaw);
+      this.camera.position.lerp(_eye.set(piv.x, piv.y, piv.z), k);
+      // Die Figur nicht von innen zeigen: auf dem Weg in den Kopf ab der Hälfte ganz ausblenden
+      if (k > 0.5 || this.camera.position.distanceToSquared(_eye) < 1.6 ** 2) p.model.root.visible = false;
+      if (k > 0.5) {
+        this.viewDist = 0.5;
+        if (!p.downed) this.specFp = p;
+      }
+      return;
+    }
+    this.specEyeY = null;
     if (id !== this.myId) {
       // Blick der beobachteten Figur, leicht geglättet (Schnappschüsse kommen 20-mal pro Sekunde); beim
       // Wechsel von der Schulterkamera her überblendet
@@ -2135,13 +2180,17 @@ export class Game {
   // (aus der Hüfte, wippt beim Laufen, zieht beim Umsehen leicht nach), beim Zielen hebt sie sich vor das Auge:
   // Visierlinie in der Bildmitte. Beim Zielfernrohr verschwindet sie hinter dem Glas.
   updateViewModel(dt, fov) {
-    const held = this.myAlive && !this.ended && !this.local?.downed ? this.me?.sl[this.activeSlot] : null;
+    // Beim Zuschauen: Waffe der beobachteten Figur (Code aus dem Snapshot: Waffe | Seltenheit << 4)
+    const spec = !this.myAlive && !this.ended ? this.specFp : null;
+    const specCode = spec ? spec.weapon ?? 0 : 0;
+    const held = spec ? [specCode & 15, 0, specCode >> 4]
+      : this.myAlive && !this.ended && !this.local?.downed ? this.me?.sl[this.activeSlot] : null;
     const id = held ? WEAPON_IDS[held[0]] : null;
     const aimable = !!(id && weaponStats(id, held[2]).aim);
     // Bei offener Karte hält die Figur den Bogen statt der Waffe
     // Granate in der Hand: Waffe senkt sich aus dem Bild (heldGrenade.js)
     const down = THREE.MathUtils.smootherstep(this.heldGren.weaponDown, 0, 1);
-    const show = !!(id && this.viewDist < 1.0 && !this.mapOpen && this.heldMap.t <= 0 && down < 0.98 && ((this.scopeT > 0 && aimable) || this.fpT > 0.5));
+    const show = !!(id && this.viewDist < 1.0 && !this.mapOpen && this.heldMap.t <= 0 && down < 0.98 && (spec || (this.scopeT > 0 && aimable) || this.fpT > 0.5));
     this.vmKick = Math.max(0, this.vmKick - dt * 9);
     this.vmSwing = Math.max(0, this.vmSwing - dt / 0.34);
     if (this.vmBolt !== 0) {
@@ -2152,12 +2201,14 @@ export class Game {
     }
     this.updateCasings(dt);
     this.updateLocalReload(dt);
+    const SR = this.specReload;
+    if (SR && (!spec || SR.id !== spec.id || (SR.el += dt) >= SR.plan.time)) this.specReload = null;
     if (!show) {
       if (this.viewModel) this.viewModel.group.visible = false;
       this.vmSway.yaw = null;
       return;
     }
-    const me = this.players.get(this.myId);
+    const me = spec || this.players.get(this.myId);
     const def = me?.model.def || null;
     const key = `${id}:${held[2] || 0}:${def?.id}:${weaponModelEpoch()}`;
     if (this.viewModel?.key !== key) {
@@ -2173,23 +2224,25 @@ export class Game {
     vm.group.visible = !(vm.sight === 'scope' && this.scopeShown > 0.85);
     vm.group.scale.setScalar(1);
     // Laufen: Wippen; Sprinten: Waffe gesenkt und zur Seite; Umsehen: Waffe zieht kurz nach
-    const L = this.local;
-    const speed = L ? Math.hypot(L.vx, L.vz) : 0;
+    const L = spec ? { vx: 0, vz: 0, vy: spec.vy, sprinting: spec.sprinting } : this.local;
+    const speed = spec ? spec.speed : L ? Math.hypot(L.vx, L.vz) : 0;
     const grounded = L && !L.gliding && Math.abs(L.vy || 0) < 0.5;
     this.vmBob += dt * speed * 1.35;
     this.vmSprint = THREE.MathUtils.damp(this.vmSprint, L?.sprinting && speed > 3 ? 1 : 0, 10, dt);
     const sw = this.vmSway;
-    if (sw.yaw === null) { sw.yaw = this.input.yaw; sw.pitch = this.input.pitch; }
-    let dy = this.input.yaw - sw.yaw;
+    const lookYaw = spec ? this.headYaw : this.input.yaw;
+    const lookPitch = spec ? this.headPitch : this.input.pitch;
+    if (sw.yaw === null) { sw.yaw = lookYaw; sw.pitch = lookPitch; }
+    let dy = lookYaw - sw.yaw;
     dy = Math.atan2(Math.sin(dy), Math.cos(dy));
-    const dp = this.input.pitch - sw.pitch;
-    sw.yaw = this.input.yaw;
-    sw.pitch = this.input.pitch;
+    const dp = lookPitch - sw.pitch;
+    sw.yaw = lookYaw;
+    sw.pitch = lookPitch;
     sw.x = THREE.MathUtils.damp(THREE.MathUtils.clamp(sw.x + dy * 0.6, -0.06, 0.06), 0, 9, dt);
     sw.y = THREE.MathUtils.damp(THREE.MathUtils.clamp(sw.y - dp * 0.6, -0.05, 0.05), 0, 9, dt);
     // Beim Repetieren mit Zielfernrohr sinkt die Waffe halb in die Hüfthaltung: Hand und Verschluss gut sichtbar
     // Nachladen: Waffe kommt aus dem Visier herunter
-    this.vmReloadK = THREE.MathUtils.damp(this.vmReloadK || 0, this.localReload ? 1 : 0, 12, dt);
+    this.vmReloadK = THREE.MathUtils.damp(this.vmReloadK || 0, (spec ? this.specReload : this.localReload) ? 1 : 0, 12, dt);
     const e = aimable ? THREE.MathUtils.smoothstep(this.scopeT, 0.25, 1) * (1 - 0.6 * this.boltK) * (1 - this.vmReloadK) : 0;
     const free = 1 - e; // Hüfthaltung: wippt und schwingt nach, im Visier ruhig
     const walk = free * (grounded ? THREE.MathUtils.smoothstep(speed, 0.5, 6) : 0);
@@ -2212,11 +2265,17 @@ export class Game {
       return;
     }
     const bolt = this.vmBolt > 0 ? Math.min(1, this.vmBolt) : 0;
-    const R = this.localReload;
-    if (vm.gun.userData.reload?.key === 'warhead' && !R) setSpent(vm.gun, this.predictedMag <= 0);
+    const R = spec ? this.specReload : this.localReload;
+    if (vm.gun.userData.reload?.key === 'warhead' && !R) setSpent(vm.gun, spec ? !!spec.rocketSpent : this.predictedMag <= 0);
     const reload = reloadPose(vm.gun, R?.plan, R ? R.el : -1, vm.fore || this.tmpV.set(0, 0, 0), this.vmReloadSt);
     poseViewModel(vm, { e, bob: [bobX, bobY], sway: [sw.x, sw.y], run: this.vmSprint * (1 - (this.vmReloadK || 0)), kick: this.vmKick, bolt, reload });
     this.lowerViewModel(vm, down);
+  }
+
+  // Waffenbild der beobachteten Figur, solange man ihr in der Ich-Sicht zuschaut (sonst null)
+  specVm(p) {
+    const vm = this.viewModel;
+    return !this.myAlive && this.specFp === p && vm?.group.visible ? vm : null;
   }
 
   // Waffe nach unten aus dem Bild kippen (down 0…1), während die Hände die Granate halten
