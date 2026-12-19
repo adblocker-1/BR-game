@@ -5,6 +5,7 @@
   display: inline-block; font: 800 1rem var(--type, monospace); letter-spacing: .08em; color: #fff; background: var(--indigo, #2e4a7d);
   padding: 2px 8px; border: 1.5px solid var(--ink, #2a2118); box-shadow: 2px 2px 0 #2a211840; transform: rotate(-1.5deg);
 }
+.clan-tag.small, #menu .leaderboard li span.clan-tag, body.paper #menu .leaderboard li span.clan-tag { color: #fff; }
 .clan-tag.small { font-size: .68rem; padding: 0 4px; border-width: 1px; box-shadow: none; transform: none; vertical-align: 1px; }
 #scoreboard .clan-tag.small { background: #2e4a7dcc; }
 #menu .studio-bar button.clan-open { position: relative; }
@@ -32,7 +33,12 @@
 .chat .chat-log li.ch-clan .chat-tag { color: #7a3fa0; }
 .clan-board { margin: 4px 0 0; padding-left: 1.6em; font: 600 .85rem/1.6 var(--type, monospace); }
 .clan-board li.me { font-weight: 800; }
-.clan-board li span { color: var(--ink-2, #5b4a36); }
+.clan-board li > span:not(.clan-tag) { color: var(--ink-2, #5b4a36); }
+.clan-board li.muted { list-style: none; margin-left: -1.6em; }
+.clan-members li { flex-wrap: wrap; }
+.clan-acts { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 4px 10px; padding-left: 17px; }
+.clan-acts .small-btn { padding: 2px 6px; font-size: .7rem; }
+#clan-box h3.set-sub + .clan-board, #clan-chat + h3.set-sub { margin-top: 14px; }
 .rp-clan { margin: 6px 0; font: 700 .85rem var(--type, monospace); }
 
 /* ---------- Lobby: eigene Regeln und Turnier ---------- */

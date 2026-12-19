@@ -108,6 +108,7 @@ export class ClanUi {
     const res = await this.net.request(ev, data);
     if (!res.ok && res.error) this.say(res.error, true);
     else if (res.text) this.say(res.text);
+    if (res.ok && ev !== 'clan:history' && ev !== 'clan:chat') this.loadTop(); // Rangliste zeigt Mitgliederzahl
     return res;
   }
 
@@ -187,7 +188,7 @@ export class ClanUi {
     const role = st.role;
     $('clan-tag').textContent = clan.tag;
     $('clan-name').textContent = clan.name;
-    $('clan-stats').textContent = ` · rank #${clan.rank} · ${clan.points} points · ${clan.wins} wins · ${clan.kills} eliminations`;
+    $('clan-stats').textContent = `Rank #${clan.rank} · ${clan.points} points · ${clan.wins} wins · ${clan.kills} eliminations`;
     $('clan-count').textContent = `${clan.members.length}/${st.max}`;
     const online = (m) => m.status !== 'offline';
     $('clan-members').innerHTML = clan.members.map((m) => {
@@ -201,7 +202,7 @@ export class ClanUi {
         acts.push(`<button type="button" class="small-btn ghost" data-act="kick" data-name="${escapeHtml(m.name)}">Remove</button>`);
       }
       return `<li class="${online(m) ? 'on' : 'off'} role-${m.role}"><i class="dot" aria-hidden="true"></i><span><b>${escapeHtml(m.name)}</b>${m.you ? ' (you)' : ''}`
-        + ` <em>${ROLE_NAMES[m.role] || ''}</em> <small>${STATUS_TEXT[m.status] || ''} · ${m.points} pts</small></span>${acts.join('')}</li>`;
+        + ` <em>${ROLE_NAMES[m.role] || ''}</em> <small>${STATUS_TEXT[m.status] || ''} · ${m.points} pts</small></span>${acts.length ? `<div class="clan-acts">${acts.join('')}</div>` : ''}</li>`;
     }).join('');
     const canInvite = role === 'owner' || role === 'officer';
     $('clan-invite-form').hidden = !canInvite;

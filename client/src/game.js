@@ -2678,11 +2678,12 @@ export class Game {
       if (this.shownAlive(s)) {
         target = s.pos;
         // Replay: Figur auf dem Drachen wie beim Spielen mit Überblick-Kamera hinter dem Drachen zeigen
-        if (this.replay && (s.flags & FLAG.RIDING) && this.dragon) {
+        // Live zuschauen genauso (1.53.0)
+        if ((this.replay || this.watching) && (s.flags & FLAG.RIDING) && this.dragon) {
           riding = true;
           // Mitfliegende Figuren werden nicht gezeichnet: Kamera am Sattel des Drachen
           target = this.dragon.seatPosition(this.tmpCamTarget ??= new THREE.Vector3());
-          if (!this.replay.free && performance.now() - this.input.lastLookAt > CAM_FOLLOW_AFTER) {
+          if (!this.replay?.free && performance.now() - this.input.lastLookAt > CAM_FOLLOW_AFTER) {
             const k = 1 - Math.exp(-2 * dt);
             this.input.yaw = lerpAngle(this.input.yaw, s.yaw, k);
             this.input.pitch += (-0.28 - this.input.pitch) * k;
@@ -3305,7 +3306,7 @@ export class Game {
     hud.setSpeedLines(this.graphics.speedlines && this.myAlive && !!this.local && (this.local.sprinting || this.local.gliding || this.local.sliding || (!!drive && Math.abs(drive.speed) > 18)));
     if (this.training) this.updateTrainingPanel();
     else hud.setZone(this.zone);
-    const shownP = this.replay ? this.players.get(this.spectateId) : selfP; // Replay: Ausschaltungen der gefolgten Figur
+    const shownP = this.replay || this.watching ? this.players.get(this.spectateId) : selfP; // Replay und Live-Zuschauen: Ausschaltungen der gefolgten Figur
     if (this.event === 'tdm' && this.tdm) hud.setTdm(this.tdm, Math.max(0, (this.myTeam - 1) % 2), shownP ? shownP.kills : 0, this.myDeaths);
     else hud.setAlive(this.aliveCount, this.total, shownP ? shownP.kills : 0, this.teamSize > 1 ? this.aliveTeams : null, this.rankedLive(selfP));
     hud.setMe(selfP?.name || '', this.teamSize > 1 ? this.mateColors.get(this.myId) : null);

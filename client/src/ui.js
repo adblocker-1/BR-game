@@ -867,7 +867,8 @@ export class LobbyView {
     const modeName = tdm ? '8 vs 8' : teamModeName(team);
     $('lobby-title').textContent = training ? `${where} · shooting range` : `${where} · ${ev ? `${ev.name} · ` : ''}${getMap(info.map).name} · ${modeName}`;
     let status;
-    const count = `${info.humans} ${info.humans === 1 ? 'human' : 'humans'} + ${info.bots} AI = ${info.max} players${tdm ? ' in 2 teams' : team > 1 ? ` in ${info.max / team} teams` : ''}`;
+    const noAi = isPrivate && info.rules && info.rules.bots === false; // eigene Regel: ohne KI (1.53.0)
+    const count = noAi ? `${info.humans} ${info.humans === 1 ? 'human' : 'humans'} · no AI (max. ${info.max})` : `${info.humans} ${info.humans === 1 ? 'human' : 'humans'} + ${info.bots} AI = ${info.max} players${tdm ? ' in 2 teams' : team > 1 ? ` in ${info.max / team} teams` : ''}`;
     if (info.state === 'countdown') status = `Match starts in ${info.countdown} …`;
     else if (single) status = 'Preparing match …';
     else if (isPrivate) status = `${count} · ${host ? 'start when everyone is here' : 'the host starts the match'}`;
@@ -898,7 +899,9 @@ export class LobbyView {
     $('lobby-players').innerHTML = players.join('');
     const teamNote = (team > 1 ? ` Teams of ${team}: parties stay together, everyone else is grouped in the order they join, AI takes the free team slots.` : '')
       + (ev ? ` ${ev.name}: ${ev.desc}` : '');
-    $('lobby-notice').textContent = (info.humans <= 1
+    $('lobby-notice').textContent = noAi
+      ? (info.humans <= 1 ? 'No AI opponents: at least 2 human players are needed to start.' : `${info.humans} human players connected. No AI opponents in this match.`) + teamNote
+      : (info.humans <= 1
       ? (training ? 'Targets instead of opponents: they do not shoot back and stand up again.' : single
         ? `Single player: all ${info.bots} opponents are AI-controlled.`
         : `No other human players connected yet. All ${info.bots} free slots will be filled with AI opponents at the start.`)

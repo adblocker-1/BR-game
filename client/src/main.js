@@ -876,6 +876,7 @@ async function startWatching(name) {
   const mapName = game.world?.map?.name || '';
   $('watch-title').textContent = `${start.watch.name} · ${mapName}${start.team > 1 ? ` · ${teamModeName(start.team)}` : ''}`;
   $('watch-bar').classList.remove('hidden');
+  $('match-info').classList.add('hidden'); // Weg zur Zone gilt nur für die eigene Figur
   hud.toast(`Watching ${start.watch.name} live. You see what they see.`, 3500);
 }
 // N oder Klick ins Bild: nächste Figur (erst, wenn die beobachtete Person raus ist)
