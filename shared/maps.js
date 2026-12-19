@@ -28,6 +28,8 @@ export const MAPS = {
     vehicles: { moto: 14 },
     // Zerstörbare Holzdeckung (1.42.0): Reihen aus Lattenzäunen, Bretterwände
     breakables: { fences: 55, planks: 40 },
+    // Seilrutschen, Sprungpads, Funktürme (1.47.0, shared/traversal.js)
+    traversal: { ziplines: 9, pads: 12, beacons: 6 },
     valley: {
       villageRings: [0.2, 0.42, 0.64, 0.86],
       villageCounts: [4, 7, 10, 13],
@@ -67,6 +69,7 @@ export const MAPS = {
     vehicles: null, // keine Fahrzeuge auf der kleinen Karte
     fast: { startWeapon: 'pistol', richLoot: true, lootChance: 1.25 },
     breakables: { fences: 16, planks: 14 },
+    traversal: { ziplines: 4, pads: 6, beacons: 3 },
     valley: {
       villageRings: [0.42, 0.82],
       villageCounts: [3, 6],
@@ -115,6 +118,7 @@ export const MAPS = {
     vehicles: { car: 11, sport: 5, moto: 14 },
     // Zerstörbare Holzdeckung (1.42.0): Bauzäune auf den Straßen, Holzzäune im Schreinpark
     breakables: { barriers: 70, fences: 10 },
+    traversal: { ziplines: 14, pads: 16, beacons: 8 },
     // Shinkansen rast ein paar Mal pro Runde über die Hochbahn (shared/shinkansen.js)
     shinkansen: true,
   },

@@ -46,6 +46,9 @@
 #char-desc {text-shadow:0 2px 12px #0f173a66}
 #char-desc h2 {font-size:calc(var(--card)*.205);line-height:1.05; margin:12px 0 4px; font-family:Arial,sans-serif}
 #char-desc span {font-weight:600;font-size:clamp(14px,1.3vw,20px)}
+#char-desc .char-ability {margin:8px 0 0;font-size:clamp(11px,.95vw,14px);font-weight:600;max-width:34em}
+#char-desc .char-ability i {font-style:normal;margin-right:5px}
+#char-desc .char-ability small {opacity:.75}
 #char-desc .char-traits {list-style:none;margin:10px 0 0;padding:0;display:flex;flex-wrap:wrap;gap:4px 12px;font-size:clamp(11px,.95vw,14px);font-weight:700}
 #char-desc .char-traits li {display:flex;align-items:center;gap:5px;white-space:nowrap}
 #char-desc .char-traits i {font-style:normal;display:inline-grid;place-items:center;width:15px;height:15px;border-radius:50%;font-size:12px;line-height:1;background:#6cf8c7;color:#0b1936}

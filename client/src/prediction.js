@@ -21,9 +21,11 @@ export const DISMOUNT_BLEND_RATE = 4; // Absprung vom Drachen: vom Sattel zur ec
 
 export class Predictor {
   // stats: Attribute der eigenen Figur (Tempo, Sprung, Klettern, Gleiten), wie auf dem Server
-  constructor(world, stats = null) {
+  // ability: Fähigkeit der eigenen Figur (shared/abilities.js), Dash und Himmelssprung werden vorhergesagt
+  constructor(world, stats = null, ability = null) {
     this.world = world;
     this.stats = stats;
+    this.ability = ability;
     this.timeScale = 1; // Siegeszeitlupe: Physik läuft wie auf dem Server verlangsamt
     this.vehicles = []; // bekannte Fahrzeuge aus dem letzten Snapshot (zu Fuß wird man aus ihnen geschoben)
     this.reset();
@@ -78,7 +80,7 @@ export class Predictor {
   // Rückgabe: true, wenn das der erste Zustand war.
   reconcile(me, replay = true) {
     if (!this.state) {
-      this.state = { x: me.x, y: me.y, z: me.z, vx: me.vx, vz: me.vz, vy: me.vy, onGround: !!me.g, gliding: !!me.gl, chute: me.gl === 2 ? false : undefined, stats: this.stats, drive: null };
+      this.state = { x: me.x, y: me.y, z: me.z, vx: me.vx, vz: me.vz, vy: me.vy, onGround: !!me.g, gliding: !!me.gl, chute: me.gl === 2 ? false : undefined, stats: this.stats, ability: this.ability, drive: null };
       applyStance(this.state, me);
       applyDrive(this.state, me);
       this.pending = this.pending.filter((p) => p.s > me.s);
@@ -234,4 +236,19 @@ function applyStance(L, me) {
   L.climbBase = mv[10] || 0;
   L.climbHold = mv[11] === 1; // oben angekommen, Sprungtaste noch gehalten: kein Sprung
   L.riding = me.rd === 1;
+  // Seilrutsche, Sprungpad, Dash (tv) und Abklingzeit der Fähigkeit (ab), seit 1.47.0
+  const tv = me.tv;
+  if (tv) {
+    L.zip = tv[0] || 0;
+    L.zipT = tv[1] || 0;
+    L.zipDir = tv[2] || 0;
+    L.zipCd = tv[3] || 0;
+    L.padSafe = tv[4] === 1;
+    L.useHeld = tv[5] === 1;
+    L.dashT = tv[6] || 0;
+    L.dashX = tv[7] || 0;
+    L.dashZ = tv[8] || 0;
+    L.abHeld = tv[9] === 1;
+  }
+  if (me.ab) L.abCd = me.ab[0] || 0;
 }

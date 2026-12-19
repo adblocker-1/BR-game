@@ -701,6 +701,107 @@ export class Sfx {
   }
 
   // Rutschen über Gras/Kies
+  // ---------- Seilrutsche, Sprungpad, Funkturm, Fähigkeiten (1.47.0) ----------
+
+  // Sprungpad: tiefer Schub mit aufsteigendem Zischen
+  padLaunch(spot = 1) {
+    const v = this.voice(spot, 0.7, 0.12);
+    if (!v) return;
+    const { out, t } = v;
+    this.layerTone(out, t, { f: 110, f2: 340, dur: 0.45, gain: 0.2, type: 'triangle', lp: 1400 });
+    this.layerNoise(out, t, { dur: 0.5, f: 400, f2: 2600, q: 0.7, gain: 0.32, attack: 0.02 });
+  }
+
+  // Seilrutsche greifen: metallisches Klacken der Rolle
+  zipGrab(spot = 1) {
+    const v = this.voice(spot, 0.4, 0.1);
+    if (!v) return;
+    const { out, t } = v;
+    this.layerNoise(out, t, { dur: 0.06, type: 'highpass', f: 2600, q: 0.6, gain: 0.4 });
+    this.layerTone(out, t, { f: 1850, dur: 0.12, gain: 0.07, type: 'square', lp: 4200 });
+    this.layerTone(out, t + 0.05, { f: 1320, dur: 0.18, gain: 0.05, type: 'triangle' });
+  }
+
+  // Surren am Seil (Lautstärke folgt dem Aufenthalt am Seil, wird pro Bild gesetzt)
+  zipHum(on) {
+    if (!this.ensure()) return;
+    const ctx = this.ctx;
+    if (on && !this.zipNode) {
+      const src = ctx.createBufferSource();
+      src.buffer = this.makeNoise(2, false);
+      src.loop = true;
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.value = 1300;
+      bp.Q.value = 2.2;
+      const g = ctx.createGain();
+      g.gain.value = 0;
+      g.gain.setTargetAtTime(0.09, ctx.currentTime, 0.08);
+      src.connect(bp).connect(g).connect(this.sfxBus || this.master);
+      src.start();
+      this.zipNode = { src, g };
+    } else if (!on && this.zipNode) {
+      const z = this.zipNode;
+      this.zipNode = null;
+      z.g.gain.setTargetAtTime(0, ctx.currentTime, 0.06);
+      z.src.stop(ctx.currentTime + 0.4);
+    }
+  }
+
+  // Fähigkeit (Index wie ABILITY_IDS: dash, veil, dome, lift, rally, scan)
+  ability(kind, spot = 1) {
+    const v = this.voice(spot, 1.2, 0.18);
+    if (!v) return;
+    const { out, t } = v;
+    if (kind === 'dash') {
+      this.layerNoise(out, t, { dur: 0.3, f: 900, f2: 3200, q: 0.6, gain: 0.42, attack: 0.01 });
+      this.layerTone(out, t, { f: 520, f2: 1400, dur: 0.18, gain: 0.06, type: 'sawtooth', lp: 2400 });
+    } else if (kind === 'veil') {
+      this.layerTone(out, t, { f: 880, f2: 220, dur: 0.7, gain: 0.08, type: 'sine' });
+      this.layerTone(out, t + 0.04, { f: 1320, f2: 330, dur: 0.6, gain: 0.04, type: 'triangle' });
+      this.layerNoise(out, t, { dur: 0.6, f: 3000, f2: 800, q: 1.2, gain: 0.12, attack: 0.05 });
+    } else if (kind === 'dome') {
+      this.layerTone(out, t, { f: 180, f2: 420, dur: 0.5, gain: 0.16, type: 'sawtooth', lp: 1600 });
+      this.layerTone(out, t + 0.1, { f: 660, dur: 0.5, gain: 0.06, type: 'triangle' });
+      this.layerNoise(out, t, { dur: 0.35, type: 'highpass', f: 3500, q: 0.7, gain: 0.18 });
+    } else if (kind === 'lift') {
+      this.layerNoise(out, t, { dur: 0.55, f: 300, f2: 2400, q: 0.7, gain: 0.4, attack: 0.02 });
+      this.layerTone(out, t, { f: 300, f2: 900, dur: 0.4, gain: 0.07, type: 'triangle' });
+    } else if (kind === 'rally') {
+      [[392, 0], [523.3, 0.08], [659.3, 0.16], [784, 0.24]].forEach(([f, d]) => this.layerTone(out, t + d, { f, dur: 0.3, gain: 0.08, type: 'triangle' }));
+    } else if (kind === 'scan') {
+      for (let i = 0; i < 3; i++) this.layerTone(out, t + i * 0.18, { f: 1400 - i * 200, dur: 0.16, gain: 0.07, type: 'sine' });
+      this.layerNoise(out, t, { dur: 0.6, f: 2000, f2: 600, q: 3, gain: 0.08 });
+    }
+  }
+
+  // Kugel prallt an der Kuppel ab
+  domeHit(spot = 1) {
+    const v = this.voice(spot, 0.3, 0.1);
+    if (!v) return;
+    const { out, t } = v;
+    this.layerTone(out, t, { f: vary(1500, 0.1), f2: 900, dur: 0.12, gain: 0.06, type: 'triangle' });
+    this.layerNoise(out, t, { dur: 0.08, type: 'highpass', f: 3000, q: 0.6, gain: 0.15 });
+  }
+
+  // Funkturm: Funkzeichen beim Start, Signal beim Zurückholen
+  beaconStart(spot = 1) {
+    const v = this.voice(spot, 1, 0.12);
+    if (!v) return;
+    const { out, t } = v;
+    for (let i = 0; i < 4; i++) this.layerTone(out, t + i * 0.12, { f: i % 2 ? 1200 : 900, dur: 0.08, gain: 0.07, type: 'square', lp: 3000 });
+  }
+
+  beaconDone(spot = 1) {
+    const v = this.voice(spot, 1.4, 0.2);
+    if (!v) return;
+    const { out, t } = v;
+    [[523.3, 0], [784, 0.12], [1046.5, 0.24]].forEach(([f, d]) => {
+      this.layerTone(out, t + d, { f, dur: 0.4, gain: 0.1, type: 'triangle' });
+      this.layerTone(out, t + d, { f: f * 1.5, dur: 0.25, gain: 0.025, type: 'square', lp: 3000 });
+    });
+  }
+
   slide() {
     const v = this.voice(1, 0.6, 0.05);
     if (!v) return;

@@ -42,6 +42,9 @@ import { MATE_COLORS, zoneGuide } from './ui.js';
 import { riverZ, CROSSING } from '../../shared/city.js';
 import { shinkansenSchedule, shinkansenAt, inShinkansenLane } from '../../shared/shinkansen.js';
 import { ShinkansenModel } from './scene/shinkansen.js';
+import { TraversalView, DomeView } from './scene/traversal.js';
+import { ABILITIES, ABILITY_IDS, abilityOf, rayDome } from '../../shared/abilities.js';
+import { zipInReach, beaconInReach, BEACON } from '../../shared/traversal.js';
 
 // Richtung zur Sonne bzw. zum Mond (Tageszeit, siehe setSunDirection) und Achsen der Schattenkarte
 const sunOffset = new THREE.Vector3(-60,48,-50);
@@ -631,6 +634,17 @@ export class Game {
     this.breakables = new BreakablesView(this.world, this.scene);
     this.airdrops = new AirdropView(this.scene, this.world, { effects: this.effects, sfx: this.sfx });
     this.airdrops.onNew = (d) => this.onAirdrop(d);
+    // Seilrutschen, Sprungpads, Funktürme und Schildkuppeln (1.47.0)
+    this.traversal = new TraversalView(this.world, this.scene);
+    this.domes = new DomeView(this.scene);
+    this.domeList = [];
+    this.beaconsUsed = new Set();
+    this.scanned = new Set();
+    this.scanMarks = new Map();
+    this.recalledIds = new Set();
+    this.padSeen = false;
+    this.zipSeen = 0;
+    this.zipHum = false;
     this.healShown = null;
     // Fahrzeuge der Karte (Tokio: Autos und Motorräder, Bergtal: Motorräder)
     this.vehicles = new Map();
@@ -648,7 +662,8 @@ export class Game {
     this.clock.reset();
     const mine = data.players.find((p) => p.id === this.myId);
     this.myStats = characterStats(mine?.character);
-    this.prediction = new Predictor(this.world, this.myStats);
+    this.myAbility = abilityOf(mine?.character);
+    this.prediction = new Predictor(this.world, this.myStats, this.myAbility?.id || null);
     this.seq = 0;
     this.inputAcc = 0;
     this.me = null;
@@ -749,6 +764,14 @@ export class Game {
     this.breakables = null;
     this.airdrops?.dispose();
     this.airdrops = null;
+    this.traversal?.dispose();
+    this.traversal = null;
+    this.domes?.dispose();
+    this.domes = null;
+    if (this.scanMarks) for (const m of this.scanMarks.values()) m.removeFromParent();
+    this.scanMarks = null;
+    if (this.zipHum) this.sfx.zipHum(false);
+    this.zipHum = false;
     if (this.worldGroup) this.disposeWorldGroup(this.worldGroup);
     if (this.zoneMesh) this.zoneMesh.wall.removeFromParent();
     if (this.dragon) this.dragon.dispose();
@@ -861,6 +884,11 @@ export class Game {
     if (common.lr) for (const id of common.lr) this.removeLoot(id);
     if (common.ad) this.airdrops.sync(common.ad);
     if (common.bk) for (const id of common.bk) this.breakWood(id);
+    // Schildkuppeln, benutzte Funktürme, von der Aufklärung gezeigte Gegner (1.47.0)
+    this.domeList = (common.dm || []).map((d) => ({ id: d[0], x: d[1], y: d[2], z: d[3], r: d[4] }));
+    this.domes?.sync(common.dm || []);
+    if (common.bu) this.beaconsUsed = new Set(common.bu);
+    this.scanned = new Set(me?.sc || []);
     if (common.fx) for (const f of common.fx) this.handleFx(f);
     if (me) this.reconcile(me);
   }
@@ -1119,6 +1147,10 @@ export class Game {
       this.handleGearFx(f);
       return;
     }
+    if (f.k === 'ab' || f.k === 'ah' || f.k === 'jp' || f.k === 'zg' || f.k === 'bs' || f.k === 'bd') {
+      this.handleTraversalFx(f);
+      return;
+    }
     if (f.k === 'vd') {
       // Treffer auf eine Karosserie
       const at = this.tmpV.set(f.x, f.y, f.z);
@@ -1140,6 +1172,11 @@ export class Game {
         this.effects.impact(to, '#c99a5e', 5);
         this.effects.dust(to, 2, '#e0c9a6', 0.5);
         this.sfx.woodHit(this.sfx.spot(to.x, to.z, 45, 1, to.y));
+      } else if (f.h === 5) {
+        // Schildkuppel hält die Kugel auf: Funken, Kuppel leuchtet kurz
+        this.effects.impact(to, '#ffb347', 4);
+        this.domes?.hitNear(to.x, to.y, to.z);
+        this.sfx.domeHit(this.sfx.spot(to.x, to.z, 50, 1, to.y));
       }
       // Eigene Schüsse lokal dargestellt; unsichtbare Schützen ohne Leuchtspur. Killcam: alles aus der Aufnahme
       if (!p || (!this.replaying && (f.s === this.myId || !p.inView)) || (this.replaying && !p.model.root.visible && this.specFp !== p)) return;
@@ -1432,6 +1469,168 @@ export class Game {
     }
   }
 
+  // ---------- Seilrutschen, Sprungpads, Funktürme, Fähigkeiten (1.47.0) ----------
+
+  handleTraversalFx(f) {
+    const p = this.players.get(f.s);
+    const self = f.s === this.myId;
+    const seen = p && (self || p.inView);
+    const spot = self ? 1 : p ? this.sfx.spot(p.pos.x, p.pos.z, 60, 1, p.pos.y) : 0;
+    if (f.k === 'ab') {
+      const kind = ABILITY_IDS[f.a];
+      const A = ABILITIES[kind];
+      if (spot) this.sfx.ability(kind, spot);
+      if (seen) {
+        const at = this.tmpV.copy(p.pos).setY(p.pos.y + 1.1);
+        if (kind === 'dash') {
+          this.effects.dust(p.pos, 8, '#dff3ff', 0.9);
+          this.effects.impact(at, '#9fdcff', 6);
+        } else if (kind === 'veil') {
+          this.effects.star(at, '#cfd8ff', 1.4);
+          this.effects.impact(at, '#b9c4ff', 8);
+        } else if (kind === 'dome') {
+          this.effects.impact(at, '#ffb347', 10);
+        } else if (kind === 'lift') {
+          this.effects.dust(p.pos, 10, '#ffffff', 1.2);
+          this.effects.impact(this.tmpV.copy(p.pos).setY(p.pos.y + 0.2), '#bff3ff', 8);
+        } else if (kind === 'rally') {
+          this.effects.star(at, '#7dff9a', 1.6);
+        } else if (kind === 'scan') {
+          this.effects.star(at, '#ff9b9b', 1.8);
+        }
+      }
+      if (self) {
+        if (kind === 'dash' || kind === 'lift') this.trauma = Math.min(1, this.trauma + 0.15);
+        if (kind === 'scan') this.hud.toast(f.n ? `${A.name}: ${f.n} ${f.n === 1 ? 'enemy' : 'enemies'} revealed` : `${A.name}: no enemies nearby`, 2200);
+        if (kind === 'veil') this.hud.toast(`${A.name}: hidden for ${A.duration} s, attacking ends it`, 2000);
+      } else if (this.mates.has(f.s) && kind === 'scan' && f.n) {
+        this.hud.toast(`${p?.name || 'Teammate'}’s recon: ${f.n} ${f.n === 1 ? 'enemy' : 'enemies'} revealed`, 2200);
+      }
+    } else if (f.k === 'ah') {
+      if (seen) this.effects.star(this.tmpV.copy(p.pos).setY(p.pos.y + 1.2), '#7dff9a', 1.2);
+      if (self) this.hud.toast(`+${ABILITIES.rally.heal} health (Rally)`, 1600);
+    } else if (f.k === 'jp') {
+      if (spot && !self) this.sfx.padLaunch(spot);
+      if (seen && !self) this.effects.dust(p.pos, 8, '#bff3ff', 1);
+    } else if (f.k === 'zg') {
+      if (spot && !self) this.sfx.zipGrab(spot);
+    } else if (f.k === 'bs' || f.k === 'bd') {
+      const b = this.world.beacons?.[f.b];
+      const bspot = b ? (self ? 1 : this.sfx.spot(b.x, b.z, 80, 1, b.y + 2)) : spot;
+      if (f.k === 'bs') {
+        if (bspot) this.sfx.beaconStart(bspot);
+        if (!self && this.mates.has(f.s)) this.hud.toast(`${p?.name || 'A teammate'} is calling the team back at a radio tower`, 2600);
+      } else {
+        if (bspot) this.sfx.beaconDone(bspot);
+        if (b) this.effects.star(this.tmpV.set(b.x, b.y + BEACON.height + 0.6, b.z), '#7dff9a', 2.2);
+      }
+    }
+  }
+
+  // Lokal vorhergesagte Ereignisse (Sprungpad, Seil greifen) sofort zeigen
+  localTraversalFx() {
+    const L = this.local;
+    if (!L || !this.myAlive) return;
+    const p = this.players.get(this.myId);
+    if (L.padUsed && !this.padSeen) {
+      this.sfx.padLaunch(1);
+      this.trauma = Math.min(1, this.trauma + 0.2);
+      if (p) this.effects.dust(p.pos, 8, '#bff3ff', 1);
+    }
+    this.padSeen = !!L.padUsed;
+    const zip = L.zip || 0;
+    if (zip && !this.zipSeen) this.sfx.zipGrab(1);
+    this.zipSeen = zip;
+  }
+
+  // Funkturm in Reichweite, an dem das eigene Team gerade jemanden zurückholen kann: { b, names } oder null
+  usableBeacon() {
+    if (this.teamSize <= 1 || !this.local || !this.world?.beacons?.length) return null;
+    const names = this.outMates();
+    if (!names.length) return null;
+    const b = beaconInReach(this.world, this.local, this.beaconsUsed);
+    return b ? { b, names } : null;
+  }
+
+  // Ausgeschiedene Teammitglieder, die noch zurückgeholt werden können (Namen)
+  outMates() {
+    const out = [];
+    for (const id of this.mates) {
+      const q = this.players.get(id);
+      if (q && !q.alive && !this.recalledIds?.has(id)) out.push(q.name);
+    }
+    return out;
+  }
+
+  // Am Funkturm zurückgeholt (Server-Ereignis recalled)
+  onRecalled(d) {
+    if (!this.active) return;
+    this.recalledIds ??= new Set();
+    for (const id of d.ids) {
+      this.recalledIds.add(id);
+      const q = this.players.get(id);
+      if (q) {
+        q.alive = true;
+        q.deadAt = 0;
+      }
+    }
+    if (d.ids.includes(this.myId)) {
+      this.endKillcam();
+      this.myAlive = true;
+      this.spectateId = null;
+      this.prediction.reset();
+      this.localReload = null;
+      this.hud.center('Back in the fight!', `${d.by} brought you back at a radio tower`, 3200);
+      this.sfx.revived();
+    } else if (d.team === this.myTeam && this.teamSize > 1) {
+      this.sfx.revived();
+      this.hud.toast(`${d.names.join(', ')} ${d.names.length === 1 ? 'is' : 'are'} back in the fight!`, 3000);
+    }
+  }
+
+  // Je Bild: Ansichten, Surren am Seil, Markierungen der Aufklärung
+  updateTraversal(dt) {
+    if (!this.traversal) return;
+    this.localTraversalFx();
+    let active = null;
+    if (this.teamSize > 1 && this.myAlive && this.outMates().length) {
+      active = new Set();
+      for (const b of this.world.beacons || []) if (!this.beaconsUsed.has(b.id)) active.add(b.id);
+    }
+    this.traversal.update(dt, this.beaconsUsed, active);
+    this.domes?.update(dt);
+    const hum = !!(this.myAlive && !this.ended && this.local?.zip);
+    if (hum !== this.zipHum) {
+      this.zipHum = hum;
+      this.sfx.zipHum(hum);
+    }
+    // Aufklärung: rote Rauten über den gezeigten Gegnern (durch Wände sichtbar)
+    const marks = this.scanMarks;
+    if (!marks) return;
+    for (const [id, m] of marks) {
+      if (!this.scanned.has(id)) {
+        m.removeFromParent();
+        m.material.dispose();
+        marks.delete(id);
+      }
+    }
+    for (const id of this.scanned) {
+      const q = this.players.get(id);
+      if (!q || !q.alive || !q.seen) continue;
+      let m = marks.get(id);
+      if (!m) {
+        m = new THREE.Sprite(new THREE.SpriteMaterial({ map: scanTexture(), depthTest: false, depthWrite: false, transparent: true }));
+        m.renderOrder = 20;
+        this.scene.add(m);
+        marks.set(id, m);
+      }
+      const d = q.pos.distanceTo(this.camera.position);
+      m.position.set(q.pos.x, q.pos.y + 2.35, q.pos.z);
+      m.scale.setScalar(Math.max(0.5, d * 0.028));
+      m.material.opacity = 0.75 + Math.sin(this.time * 8) * 0.2;
+    }
+  }
+
   // Wird dieses Teammitglied gerade wiederbelebt? (eigene Hilfe aus dem Snapshot, sonst Flag REVIVE eines Teammitglieds daneben)
   reviveOf(id) {
     const rv = this.me?.rv;
@@ -1499,6 +1698,14 @@ export class Game {
       if (second !== this.reviveSecond) {
         this.reviveSecond = second;
         this.sfx.reviveTick(rv[0]);
+      }
+    } else if (this.myAlive && !this.ended && me?.bc) {
+      const names = this.outMates();
+      info = { text: `Calling back ${names.join(', ') || 'your team'} … don’t move`, progress: me.bc[0] };
+      const second = Math.floor(me.bc[0] * BEACON.seconds);
+      if (second !== this.reviveSecond) {
+        this.reviveSecond = second;
+        this.sfx.reviveTick(me.bc[0]);
       }
     } else {
       this.reviveSecond = -1;
@@ -1662,7 +1869,9 @@ export class Game {
     this.net.sendInput(inp);
     this.lastKeys = keys;
     if (this.local && this.myAlive && !this.ended) {
-      this.prediction.predict(inp.s, keys, yaw);
+      // E bei einer niedergeschlagenen Person oder am Funkturm greift keine Seilrutsche (wie auf dem Server)
+      const useOther = (keys & KEY.USE) && !this.local.gliding && !this.local.downed && (this.nearestDownedMate() || this.usableBeacon());
+      this.prediction.predict(inp.s, useOther ? keys & ~KEY.USE : keys, yaw);
       if (keys & KEY.RELOAD) this.startLocalReload();
       this.predictFire(keys);
     }
@@ -1736,6 +1945,10 @@ export class Game {
       const tv = rayVehicle({ type: v.type, x: v.pos.x, y: v.pos.y, z: v.pos.z, h: v.h }, piv.x, piv.y, piv.z, dir.x, dir.y, dir.z);
       if (tv < t) t = tv;
     }
+    for (const d of this.domeList || []) {
+      const td = rayDome(piv.x, piv.y, piv.z, dir.x, dir.y, dir.z, d);
+      if (td < t) t = td;
+    }
     const to = new THREE.Vector3(piv.x + dir.x * t, piv.y + dir.y * t, piv.z + dir.z * t);
     if (me) {
       // In der Ich-Sicht kommt der Schuss aus der Mündung der Waffe vor der Kamera
@@ -1803,6 +2016,7 @@ export class Game {
     this.updateWorldFx(sdt);
     this.breakables?.update(sdt);
     this.airdrops?.update(sdt, this.serverNow(), this.time);
+    this.updateTraversal(sdt);
     this.updateVehicleBreaks();
     this.updateHud(dt);
     this.paperFigures();
@@ -2132,6 +2346,8 @@ export class Game {
       let lean = false; // Mitfahrer lehnt sich zum Schießen aus dem Autofenster
       let twist = 0; // Oberkörperdrehung gegenüber der Sitzrichtung
       let downed = false;
+      let zip = false; // hängt an einer Seilrutsche
+      let cloak = false; // Phantomschleier (Ren)
       let alive = p.alive; // in der Killcam: Stand in der Aufnahme
       if (p.marker) p.marker.sprite.visible = false;
       if (p.id === this.myId && this.local && this.myAlive) {
@@ -2168,6 +2384,8 @@ export class Game {
         slide = !!this.local.sliding;
         climb = !!this.local.climbing;
         downed = !!this.local.downed;
+        zip = !!this.local.zip;
+        cloak = !!(this.me?.ab && this.me.ab[1] > 0);
         // Doppelsprung sofort zeigen (nicht erst mit dem Serverecho)
         const aj = this.local.airJumps || 0;
         if (aj > (p.airJumpsSeen || 0)) {
@@ -2226,6 +2444,8 @@ export class Game {
         slide = (s.flags & FLAG.SLIDE) !== 0;
         climb = (s.flags & FLAG.CLIMB) !== 0;
         downed = (s.flags & FLAG.DOWN) !== 0;
+        zip = (s.flags & FLAG.ZIP) !== 0;
+        cloak = (s.flags & FLAG.CLOAK) !== 0;
         p.onFoot = !gliding && !car;
         p.sprinting = sprint;
         p.crouching = crouch;
@@ -2298,7 +2518,7 @@ export class Game {
           }
         }
       }
-      p.airTime = grounded || gliding ? 0 : p.airTime + dt;
+      p.airTime = grounded || gliding || zip ? 0 : p.airTime + dt;
       m.root.visible = alive || this.time - p.deadAt < 6;
       m.root.position.copy(p.pos);
       // Das Pflaster im Zentrum liegt 5 cm über dem Gelände.
@@ -2347,13 +2567,16 @@ export class Game {
       if (culled) m.root.visible = false;
       p.idleDt = (p.idleDt || 0) + dt;
       if (!culled || p.idleDt >= 0.1) {
-        m.update(Math.min(p.idleDt, 0.25), { distant, heightAt:this.world.heightAt, speed: riding ? 0 : p.speed, moveF: p.moveF, moveR: p.moveR, vy: riding ? 0 : p.vy, grounded: grounded || riding, gliding, freefall, alive: alive, pitch: p.pitch, sprint, crouch, slide, riding, climb, downed: downed && alive, twist, seated: !!car && hasCabin(car.type) && (car.type === 'sport' ? 'low' : true), bars: !!car && car.type === 'moto' && seat === 0, grips: car && seat === 0 ? (p.grips = car.model.driverGrips(p.grips)) : null });
+        m.update(Math.min(p.idleDt, 0.25), { distant, heightAt:this.world.heightAt, speed: riding ? 0 : p.speed, moveF: p.moveF, moveR: p.moveR, vy: riding ? 0 : p.vy, grounded: grounded || riding, gliding, freefall, alive: alive, pitch: p.pitch, sprint, crouch, slide, riding, climb, zip: zip && alive, downed: downed && alive, twist, seated: !!car && hasCabin(car.type) && (car.type === 'sport' ? 'low' : true), bars: !!car && car.type === 'moto' && seat === 0, grips: car && seat === 0 ? (p.grips = car.model.driverGrips(p.grips)) : null });
         p.idleDt = 0;
       }
       p.downed = downed && alive;
+      p.zip = zip && alive;
+      // Phantomschleier: Figur fast durchsichtig (eigenes Team und man selbst sehen sie etwas deutlicher)
+      m.setVeil(cloak && alive, p.id === this.myId || this.mates.has(p.id));
       if (m.nameTag) {
         const d = p.pos.distanceTo(this.camera.position);
-        m.nameTag.visible = alive && d < 45 && !this.inSmoke(p.pos) && this.headCamId !== p.id;
+        m.nameTag.visible = alive && d < 45 && !this.inSmoke(p.pos) && this.headCamId !== p.id && !cloak;
       }
       if (p.marker && alive) {
         // Teammitglied: Markierung über dem Kopf (am Boden tiefer und rot), nicht direkt vor der Kamera
@@ -2903,6 +3126,11 @@ export class Game {
       if (me.hp < this.lastHp && me.out) hud.damageFlash(0.35);
       this.lastHp = me.hp;
       hud.setNavigation(this.zone, this.myAlive ? this.local : null, this.input.yaw, !!me.out);
+      // Fähigkeit (Abklingzeit aus der Vorhersage, damit sie sofort nach dem Druck läuft)
+      const A = this.myAbility;
+      if (A && this.myAlive && !this.ended && this.local) {
+        hud.setAbility({ icon: A.icon, name: A.name, key: this.input.binds.label('ability'), cd: this.local.abCd || 0, total: A.cooldown, active: !!(me.ab && me.ab[1] > 0) });
+      } else hud.setAbility(null);
     }
     // Fadenkreuz zeigt die aktuelle Streuung (Grundstreuung + Dauerfeuer)
     const held = me?.sl[this.activeSlot];
@@ -2932,10 +3160,23 @@ export class Game {
     // Hinweis zum Aufnehmen von Waffen
     let prompt = null;
     const reviveMate = this.myAlive && !this.ended && this.local && !downed && !drive && !this.local.gliding && !me?.rv ? this.nearestDownedMate() : null;
+    const onFoot = this.myAlive && !this.ended && this.local && !downed && !drive && !this.local.gliding && !this.riding;
+    const beacon = onFoot && !me?.rv && !me?.bc ? this.usableBeacon() : null;
     if (reviveMate) {
       // Wiederbeleben hat Vorrang vor dem Aufnehmen (gleiche Taste)
       prompt = `[${this.input.binds.label('use')}] Revive: ${reviveMate.name}`;
       hud.setPromptColor('#5ff2a0');
+    } else if (beacon) {
+      // Funkturm: ausgeschiedene Teammitglieder zurückholen
+      prompt = `[${this.input.binds.label('use')}] Radio tower: bring back ${beacon.names.join(', ')}`;
+      hud.setPromptColor('#7dff9a');
+    } else if (onFoot && this.local.zip) {
+      prompt = `[${this.input.binds.label('jump')}] jump off · [${this.input.binds.label('crouch')}] let go`;
+      hud.setPromptColor('#ffd36b');
+    } else if (onFoot && !(this.local.zipCd > 0) && zipInReach(this.world, this.local)) {
+      // Seilrutsche greifen (gleiche Taste wie Aufnehmen, hat Vorrang)
+      prompt = `[${this.input.binds.label('use')}] Zipline`;
+      hud.setPromptColor('#ffd36b');
     } else if (this.myAlive && this.local && !this.local.gliding && !drive && !downed && me && this.airdrops?.nearest(this.local)) {
       // Versorgungskiste öffnen (gleiche Taste wie Aufnehmen)
       prompt = `[${this.input.binds.label('use')}] Open supply drop`;
@@ -3021,6 +3262,10 @@ export class Game {
       if (p && p.alive && p.seen) markers.push({ x: p.pos.x, z: p.pos.z, color: p.downed ? '#c4392f' : this.mateColors.get(id), r: 4.5, ring: true });
     }
     if (this.airdrops) markers.push(...this.airdrops.markers());
+    // Funktürme (Duo/Squad), Seilrutschen und Sprungpads
+    if (this.teamSize > 1) for (const b of this.world.beacons || []) markers.push({ x: b.x, z: b.z, color: this.beaconsUsed.has(b.id) ? '#7a7f88' : '#3fd27a', r: 3.5, ring: true });
+    for (const z of this.world.ziplines || []) markers.push({ x: z.bx, z: z.bz, color: '#e0b440', r: 2 });
+    for (const pd of this.world.pads || []) markers.push({ x: pd.x, z: pd.z, color: '#59e3ff', r: 2 });
     // Markierungen (Pings): im Bild und als Raute auf den Karten
     if (this.marks) {
       this.camera.updateMatrixWorld();
@@ -3070,4 +3315,25 @@ export class Game {
     }
     return best;
   }
+}
+
+// Raute für Gegner, die die Aufklärung zeigt (einmal gezeichnet)
+let scanTex = null;
+function scanTexture() {
+  if (scanTex) return scanTex;
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const g = c.getContext('2d');
+  g.translate(32, 32);
+  g.rotate(Math.PI / 4);
+  g.fillStyle = '#ff4d5e';
+  g.strokeStyle = '#2a1118';
+  g.lineWidth = 5;
+  g.fillRect(-15, -15, 30, 30);
+  g.strokeRect(-15, -15, 30, 30);
+  g.fillStyle = '#ffd2d7';
+  g.fillRect(-5, -5, 10, 10);
+  scanTex = new THREE.CanvasTexture(c);
+  scanTex.colorSpace = THREE.SRGBColorSpace;
+  return scanTex;
 }
