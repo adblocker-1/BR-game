@@ -92,3 +92,32 @@ export function rankedOutcome({ rating, entry = null, place, total, kills = 0 })
     kills: counted, killPoints: counted * KILL_POINTS, after, delta: after - rating,
   };
 }
+
+// ---------- Platzierungsspiele (1.50.0) ----------
+// Die ersten 5 Ranked-Partien einer Saison bestimmen den Startrang: kein Einsatz, die Stufe bleibt verborgen
+// („Unranked“), und jedes Ergebnis zählt stärker. Ausgangswert ist der weich zurückgesetzte Wert der letzten
+// Saison (neu: 1000). Je Partie: (Punkte für Platz + Ausschaltungen − 35) × 1,5. Nach oben endet die Einstufung
+// bei Diamant (1400); wer aus der letzten Saison höher startet, kann durch die Einstufung nur fallen.
+export const PLACEMENT_GAMES = 5;
+export const PLACEMENT_PAR = 35;
+export const PLACEMENT_FACTOR = 1.5;
+export const PLACEMENT_CAP = 1400;
+
+export function inPlacement(games) {
+  return (games | 0) < PLACEMENT_GAMES;
+}
+
+// Ergebnis einer Platzierungspartie. game = wievielte Platzierungspartie (1…5)
+export function placementOutcome({ rating, place, total, kills = 0, game = 1 }) {
+  const placement = placementPoints(place, total);
+  const counted = Math.max(0, Math.min(MAX_KILLS, kills | 0));
+  const gain = placement.points + counted * KILL_POINTS;
+  const change = Math.round((gain - PLACEMENT_PAR) * PLACEMENT_FACTOR);
+  let after = Math.max(MIN_RATING, rating + change);
+  if (change > 0) after = Math.min(after, Math.max(rating, PLACEMENT_CAP));
+  return {
+    before: rating, entry: 0, placement: placement.points, placementId: placement.id, cutoff: placement.cutoff,
+    kills: counted, killPoints: counted * KILL_POINTS, after, delta: after - rating,
+    placementGame: game, placementGames: PLACEMENT_GAMES, placed: game >= PLACEMENT_GAMES,
+  };
+}

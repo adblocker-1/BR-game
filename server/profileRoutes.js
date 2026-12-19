@@ -1,7 +1,8 @@
 // HTTP-Schnittstelle für Fortschritt und Statistikseite:
 //   GET  /api/profile          eigenes Profil (angemeldet)
 //   GET  /api/player/:name     Profil einer Person (öffentlich: Level, Statistik, Erfolge, Ranked)
-//   POST /api/profile/skins    gewählte Skins speichern { character, weapon }
+//   POST /api/profile/skins    gewählte Skins, Rahmen und Titel speichern { character, weapon, frame, title }
+//   POST /api/profile/rewards/seen  neue Saison-Belohnungen als gesehen markieren
 //   GET  /api/ranked           Ranked-Rangliste der laufenden Saison
 //   GET  /api/quests           tägliche und wöchentliche Aufgaben (angemeldet)
 //   GET  /api/events           laufendes und nächstes Wochenend-Event (öffentlich)
@@ -44,9 +45,19 @@ export function createProfileRouter({ db, allowedOrigins = [] }) {
     const wanted = {};
     if (typeof b.character === 'string') wanted.character = b.character.slice(0, 32);
     if (typeof b.weapon === 'string') wanted.weapon = b.weapon.slice(0, 32);
+    if (typeof b.frame === 'string') wanted.frame = b.frame.slice(0, 32);
+    if (typeof b.title === 'string') wanted.title = b.title.slice(0, 32);
     const skins = db.setSkins(account.id, account.name, wanted);
     if (!skins) return res.status(500).json({ ok: false, error: 'Could not save your skins.' });
     res.json({ ok: true, skins });
+  });
+
+  router.post('/profile/rewards/seen', body, (req, res) => {
+    if (!originAllowed(req.headers, allowedOrigins)) return res.status(403).json({ ok: false, error: 'Request from another site rejected.' });
+    const account = sessionOf(req);
+    if (!account) return res.status(401).json({ ok: false, error: 'Not signed in.' });
+    db.seenRewards(account.id);
+    res.json({ ok: true });
   });
 
   router.get('/ranked', (req, res) => {

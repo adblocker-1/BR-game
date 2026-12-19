@@ -1,6 +1,7 @@
 // Skins für Figuren (Kleidungsfarben) und Waffen (Lackierung). Freigeschaltet über Level oder Erfolge.
 // Der Server prüft beim Beitritt, ob die gewählten Skins freigeschaltet sind; alle sehen sie im Spiel.
 import { ACHIEVEMENTS } from './progression.js';
+import { seasonItem, seasonUnlockText } from './season.js';
 
 // Figuren: ersetzt Oberteil, Hose, Akzent und Schuhe (Haut, Augen und Haare bleiben die der Figur)
 export const CHARACTER_SKINS = [
@@ -41,22 +42,27 @@ export const DEFAULT_WEAPON_SKIN = 'w-default';
 
 const byId = new Map([...CHARACTER_SKINS, ...WEAPON_SKINS].map((s) => [s.id, s]));
 
+// Feste Skins oder Saison-Skins (Battle Pass, Saison-Belohnungen; IDs wie c-s1-p10, w-s1-diamond)
 export function skinById(id) {
-  return byId.get(id) || null;
+  const s = byId.get(id);
+  if (s) return s;
+  const it = seasonItem(id);
+  return it && (it.kind === 'character' || it.kind === 'weapon') ? it : null;
 }
 
 export function characterSkin(id) {
-  const s = byId.get(id);
+  const s = skinById(id);
   return s && id.startsWith('c-') ? s : CHARACTER_SKINS[0];
 }
 
 export function weaponSkin(id) {
-  const s = byId.get(id);
+  const s = skinById(id);
   return s && id.startsWith('w-') ? s : WEAPON_SKINS[0];
 }
 
 // Wie wird der Skin freigeschaltet? (Text für das Menü)
 export function unlockText(skin) {
+  if (skin.source) return seasonUnlockText(skin);
   if (skin.achievement) {
     const a = ACHIEVEMENTS.find((x) => x.id === skin.achievement);
     return `Achievement “${a ? a.name : skin.achievement}”`;
@@ -64,9 +70,14 @@ export function unlockText(skin) {
   return skin.level > 1 ? `Level ${skin.level}` : 'Always available';
 }
 
-// Freigeschaltet bei diesem Level und diesen Erfolgen?
+// Freigeschaltet bei diesem Level und diesen Erfolgen? achievements enthält auch die IDs
+// freigeschalteter Saison-Gegenstände (Battle Pass, Saison-Belohnungen).
 export function skinUnlocked(skin, level, achievements) {
   if (!skin) return false;
+  if (skin.source) {
+    const owned = achievements instanceof Set ? achievements : new Set(achievements || []);
+    return owned.has(skin.id);
+  }
   if (skin.achievement) {
     const owned = achievements instanceof Set ? achievements : new Set(achievements || []);
     return owned.has(skin.achievement);

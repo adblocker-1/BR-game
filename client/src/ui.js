@@ -6,7 +6,7 @@ import { MAX_HP, MAX_ARMOR, TEAM_SIZES, DOWN_HP } from '../../shared/constants.j
 import { MAPS, getMap } from '../../shared/maps.js';
 import { sanitizeTeamSize, teamModeName, teamPlayerCount } from '../../shared/teams.js';
 import { mountSettingsTabs, mountGraphicsPanel } from './settingsUi.js';
-import { tierBadge } from './profile.js';
+import { tierBadge, frameAttrs, titleText } from './profile.js';
 import { HEAL_KINDS, HEALS, TIER_COLORS, vestShield, healMax } from '../../shared/gear.js';
 import { ATTACHMENTS, attachList } from '../../shared/attachments.js';
 import { EVENTS, EVENT_IDS, TDM, eventById } from '../../shared/events.js';
@@ -446,7 +446,7 @@ export class Hud {
     const ch = getCharacter(k.character);
     $('kc-portrait').src = `${import.meta.env.BASE_URL}portraits/${ch.id}.webp`;
     $('kc-name').textContent = k.name;
-    $('kc-level').textContent = k.bot ? 'AI' : k.lvl ? `Lv ${k.lvl}` : 'Guest';
+    $('kc-level').textContent = k.bot ? 'AI' : `${k.lvl ? `Lv ${k.lvl}` : 'Guest'}${titleText(k.title) ? ` · ${titleText(k.title)}` : ''}`;
     const weapon = WEAPONS[k.weapon] ? WEAPONS[k.weapon].name : CAUSE_TEXT[k.weapon] || k.weapon || '';
     $('kc-weapon').textContent = `${weapon} · ${k.dist} m`;
     $('kc-hp').style.width = `${Math.max(0, Math.min(100, (k.hp / (k.maxHp || MAX_HP)) * 100))}%`;
@@ -863,7 +863,7 @@ export class LobbyView {
 
     const players = info.players.map((p) => `<li>${team > 1 && p.team ? `<span class="team-tag">Team ${p.team}</span> ` : ''}`
       + `${p.party ? `<span class="party-tag" title="Party ${p.party}">Party ${p.party}</span> ` : ''}`
-      + `${p.lvl ? `<span class="lvl-tag">Lv ${p.lvl}</span> ` : ''}${escapeHtml(p.name)}${p.id === myId ? ' (you)' : ''}${p.id === info.hostId ? ' ★' : ''}</li>`);
+      + `${p.lvl ? `<span class="lvl-tag"${frameAttrs(p.frame)}>Lv ${p.lvl}</span> ` : ''}${escapeHtml(p.name)}${titleText(p.title) ? ` <small class="player-title">${escapeHtml(titleText(p.title))}</small>` : ''}${p.id === myId ? ' (you)' : ''}${p.id === info.hostId ? ' ★' : ''}</li>`);
     // Viele KI-Plätze (bis zu 99) als eine Kachel zusammenfassen statt die Lobby zu fluten
     if (info.bots > 6) players.push(`<li class="bot">+ ${info.bots} AI opponents</li>`);
     else for (let i = 0; i < info.bots; i++) players.push('<li class="bot">AI opponent</li>');

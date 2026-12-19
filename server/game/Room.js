@@ -14,6 +14,7 @@ import { sanitizeView } from '../../shared/view.js';
 import { CHARACTER_IDS, BOT_NAMES, characterStats } from '../../shared/characters.js';
 import { DEFAULT_CHARACTER_SKIN, DEFAULT_WEAPON_SKIN, randomBotSkins } from '../../shared/skins.js';
 import { matchXp, levelFromXp } from '../../shared/progression.js';
+import { DEFAULT_FRAME, DEFAULT_TITLE } from '../../shared/season.js';
 import { WEAPON_IDS, weaponIndex, weaponStats, clampRarity, BASE_WEAPONS, damageAtDistance, addBloom, decayBloom, spreadFactor, aimSpreadFactor, ammoFromBox, capAmmo, magOf, canReload, reloadCount, reloadTime, RARITY_MOD } from '../../shared/weapons.js';
 import { ATTACH_IDS, ATTACHMENTS, attachByKind, attachFits, attachAt, attachList, withAttach, cleanAttach, attachKind } from '../../shared/attachments.js';
 import { ROCKET, createRocket, rocketStep, rocketWorldHit, rocketAdvance, impactPoint, splashFactor } from '../../shared/rocket.js';
@@ -80,6 +81,13 @@ const REVIVE_CANCEL_KEYS = KEY.FWD | KEY.BACK | KEY.LEFT | KEY.RIGHT | KEY.JUMP 
 // Granatentasten je Art (Index wie GRENADE_KINDS)
 const GRENADE_KEYS = [KEY.FRAG, KEY.SMOKE];
 
+// Rahmen und Titel (Battle Pass, Saison-Belohnungen; 1.50.0) nur mitschicken, wenn getragen
+const cosmetics = (p) => {
+  const out = {};
+  if (p.skins?.frame && p.skins.frame !== DEFAULT_FRAME) out.frame = p.skins.frame;
+  if (p.skins?.title && p.skins.title !== DEFAULT_TITLE) out.title = p.skins.title;
+  return out;
+};
 const r2 = (v) => Math.round(v * 100) / 100;
 const r3 = (v) => Math.round(v * 1000) / 1000;
 // Absprungschutz: wer vom Drachen abspringt, ist bis zur Landung nicht treffbar und nimmt keinen Zonen-
@@ -401,7 +409,7 @@ export class Room {
       humans: humans.length,
       bots: this.fillBots ? Math.max(0, this.maxPlayers - humans.length) : 0,
       // Menschen bilden in Beitrittsreihenfolge die ersten Teams (Partys zusammen), KI füllt den Rest
-      players: humans.map((p, i) => ({ id: p.id, name: p.name, character: p.character, team: teams[i], party: partyIndex(p), lvl: p.level || 0 })),
+      players: humans.map((p, i) => ({ id: p.id, name: p.name, character: p.character, team: teams[i], party: partyIndex(p), lvl: p.level || 0, ...cosmetics(p) })),
     };
   }
 
@@ -661,7 +669,7 @@ export class Room {
 
     const roster = [...this.players.values()].map((p) => ({
       id: p.id, name: p.name, character: p.character, bot: p.isBot, team: p.team,
-      skin: [p.skins.character, p.skins.weapon], lvl: p.level || 0,
+      skin: [p.skins.character, p.skins.weapon], lvl: p.level || 0, ...cosmetics(p),
     }));
     const loot = [...this.loot.values()].map(serializeLoot);
     const humanCount = this.humans.length;
@@ -2504,7 +2512,7 @@ export class Room {
         id: killer.id, name: killer.name, character: killer.character, bot: killer.isBot,
         hp: Math.max(0, Math.ceil(killer.hp)), maxHp: killer.maxHp, armor: Math.ceil(killer.armor),
         weapon: cause, dist: Math.round(Math.hypot(killer.x - v.x, killer.y - v.y, killer.z - v.z)),
-        lvl: killer.level || 0, skin: [killer.skins.character, killer.skins.weapon],
+        lvl: killer.level || 0, skin: [killer.skins.character, killer.skins.weapon], ...cosmetics(killer),
       };
     } else v.killer = null;
     v.killedBy = killer ? killer.name : null;
