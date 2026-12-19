@@ -1,0 +1,97 @@
+/* Clans, Custom Games, Live zuschauen und Highlight-Clips (1.53.0). Papier-Look wie social.css. */
+
+/* ---------- Clan-Kürzel (Lobby, Übersicht, Ranglisten) ---------- */
+.clan-tag {
+  display: inline-block; font: 800 1rem var(--type, monospace); letter-spacing: .08em; color: #fff; background: var(--indigo, #2e4a7d);
+  padding: 2px 8px; border: 1.5px solid var(--ink, #2a2118); box-shadow: 2px 2px 0 #2a211840; transform: rotate(-1.5deg);
+}
+.clan-tag.small, #menu .leaderboard li span.clan-tag, body.paper #menu .leaderboard li span.clan-tag { color: #fff; }
+.clan-tag.small { font-size: .68rem; padding: 0 4px; border-width: 1px; box-shadow: none; transform: none; vertical-align: 1px; }
+#scoreboard .clan-tag.small { background: #2e4a7dcc; }
+#menu .studio-bar button.clan-open { position: relative; }
+
+/* ---------- Clan-Dialog ---------- */
+#menu dialog.clan-dialog { width: min(94vw, 900px); }
+.clan-head { display: flex; gap: 14px; align-items: center; margin: 4px 0 10px; }
+.clan-head .clan-tag { font-size: 1.5rem; padding: 4px 12px; }
+.clan-head b { font: italic 800 1.35rem var(--serif, serif); }
+.clan-head small { display: block; font: 600 .78rem var(--type, monospace); margin-top: 2px; }
+.clan-create { display: grid; grid-template-columns: 110px 1fr auto; gap: 8px; align-items: end; margin: 10px 0 16px; }
+.clan-create label { display: grid; gap: 3px; font: 700 .72rem var(--type, monospace); text-transform: uppercase; }
+.clan-create input {
+  min-width: 0; padding: 7px 9px; font: 700 .9rem var(--type, monospace); color: var(--ink, #2a2118);
+  background: #fffdf4; border: 1.5px solid var(--ink, #2a2118); border-radius: 1px;
+}
+#clan-tag-input { text-transform: uppercase; letter-spacing: .12em; }
+.clan-members li em { color: var(--stamp, #c4392f); font-style: normal; font-size: .72rem; font-weight: 800; text-transform: uppercase; }
+.clan-members li.role-owner { border-left: 4px solid var(--stamp, #c4392f); }
+.clan-members li.role-officer { border-left: 4px solid var(--indigo, #2e4a7d); }
+.clan-members { max-height: 270px; overflow-y: auto; }
+#clan-leave { margin-top: 8px; }
+.clan-chat .chat-log { height: 11em; }
+.chat .chat-log li.ch-clan b { color: #7a3fa0; }
+.chat .chat-log li.ch-clan .chat-tag { color: #7a3fa0; }
+.clan-board { margin: 4px 0 0; padding-left: 1.6em; font: 600 .85rem/1.6 var(--type, monospace); }
+.clan-board li.me { font-weight: 800; }
+.clan-board li > span:not(.clan-tag) { color: var(--ink-2, #5b4a36); }
+.clan-board li.muted { list-style: none; margin-left: -1.6em; }
+.clan-members li { flex-wrap: wrap; }
+.clan-acts { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 4px 10px; padding-left: 17px; }
+.clan-acts .small-btn { padding: 2px 6px; font-size: .7rem; }
+#clan-box h3.set-sub + .clan-board, #clan-chat + h3.set-sub { margin-top: 14px; }
+.rp-clan { margin: 6px 0; font: 700 .85rem var(--type, monospace); }
+
+/* ---------- Lobby: eigene Regeln und Turnier ---------- */
+.lobby-rules { margin-top: 10px; }
+.lobby-rules > summary { cursor: pointer; font: 800 .82rem var(--type, monospace); text-transform: uppercase; }
+.lobby-rules > summary span { text-transform: none; font-weight: 600; }
+.lobby-rules .lobby-options { margin-top: 8px; }
+.lobby-rules label.check, .rule-weapons label.check { text-transform: none; font-weight: 700; display: inline-flex; gap: 5px; align-items: center; }
+.rule-weapons { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 10px 0 0; padding: 6px 10px 8px; border: 1px dashed #2a211855; }
+.rule-weapons legend { font: 800 .72rem var(--type, monospace); text-transform: uppercase; padding: 0 4px; }
+.rule-weapons label { font: 700 .8rem var(--type, monospace); }
+.rule-weapons:disabled { opacity: .6; }
+#lobby-rules-note { margin: 8px 0 0; }
+.lobby-series, .results-series { margin: 10px 0; padding: 8px 12px; background: var(--note, #fbe9a3); border-left: 5px solid var(--stamp, #c4392f); box-shadow: 2px 3px 0 #2a211833; }
+.lobby-series[hidden], .results-series[hidden] { display: none; }
+.results-series h3 { margin: 0 0 6px; font: italic 800 1.05rem var(--serif, serif); }
+.series-table { width: 100%; margin-top: 4px; font-size: .82rem; }
+.series-table td, .series-table th { padding: 2px 6px; }
+
+/* ---------- Siegesbild und Ergebnis: Highlight ---------- */
+.v-clip { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 10px 0 4px; font: 700 .88rem var(--type, monospace); }
+.v-clip[hidden] { display: none; }
+.v-clip span { flex: 1 1 100%; }
+.v-clip .small-btn { width: auto; padding: 6px 12px; font-size: .78rem; cursor: pointer; }
+.results-replay .small-btn[hidden] { display: none; }
+
+/* ---------- Replays-Dialog: letzte Siegpartie ---------- */
+.replay-clip {
+  display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; margin: 6px 0 10px; padding: 8px 10px;
+  background: var(--note, #fbe9a3); border-left: 5px solid var(--stamp, #c4392f); box-shadow: 2px 3px 0 #2a211833;
+}
+.replay-clip[hidden] { display: none; }
+
+/* ---------- Replay-Leiste im Highlight-Modus ---------- */
+.replay-badge.clip { background: #f3a712; color: #1d1530; }
+.replay-ticks .clip-range { position: absolute; top: -2px; height: 10px; background: #f3a71266; border: 1px solid #f3a712; border-radius: 3px; }
+.replay-clipline { display: flex; gap: 8px; align-items: center; margin-top: 6px; }
+.replay-clipline[hidden] { display: none; }
+.replay-clipline span { margin-right: auto; opacity: .9; }
+/* Video-Aufnahme: nur das Bild, keine Leisten */
+body.clip-recording #replay-bar, body.clip-recording #scoreboard { display: none !important; }
+.clip-rec {
+  position: fixed; top: 14px; right: 14px; z-index: 70; display: flex; gap: 10px; align-items: center; padding: 8px 12px;
+  background: #101a33ee; color: #fff; border-radius: 10px; font: 700 .85rem system-ui, sans-serif;
+}
+.clip-rec.hidden { display: none; }
+.clip-rec i { width: 11px; height: 11px; border-radius: 50%; background: #ff3b3b; animation: rec-blink 1s steps(2) infinite; }
+.clip-rec .small-btn { padding: 4px 9px; font-size: .78rem; background: #ffffff14; border: 1px solid #ffffff44; border-radius: 6px; color: inherit; cursor: pointer; }
+@keyframes rec-blink { 50% { opacity: .2; } }
+
+/* ---------- Live zuschauen ---------- */
+.watch-bar { bottom: auto; top: 12px; width: min(760px, 92vw); padding: 7px 12px; }
+.watch-bar .replay-top { margin: 0; align-items: center; }
+.replay-badge.live { background: #e0263c; animation: rec-blink 1.6s steps(2) infinite; }
+.watch-bar .small-btn { margin-left: 8px; }
+body.watching #scoreboard { z-index: 41; }

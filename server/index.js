@@ -8,6 +8,7 @@ import { config } from './config.js';
 import { openDatabase } from './db.js';
 import { RoomManager } from './game/RoomManager.js';
 import { Social } from './social.js';
+import { ClanService } from './clanService.js';
 import { sanitizeInput, sanitizeInputBatch, sanitizeName, defaultName } from './game/validation.js';
 import { createAuthRouter } from './authRoutes.js';
 import { createProfileRouter } from './profileRoutes.js';
@@ -61,7 +62,7 @@ app.get('/api/health', (req, res) => {
 });
 
 app.get('/api/leaderboard', (req, res) => {
-  res.json({ db: db.available, leaderboard: db.leaderboard(10), recent: db.recentMatches(5), ranked: db.rankedLeaderboard(10) });
+  res.json({ db: db.available, leaderboard: db.leaderboard(10), recent: db.recentMatches(5), ranked: db.rankedLeaderboard(10), clans: db.topClans(10) });
 });
 
 app.get('/api/stats/:name', (req, res) => {
@@ -104,6 +105,9 @@ const manager = new RoomManager({ io, db, log, config, replays });
 manager.start();
 // Freundesliste, Party und Einladungen
 const social = new Social({ db, manager, log, send: (sid, ev, data) => io.to(sid).emit(ev, data) });
+// Clans (1.53.0): Mitgliederliste zeigt, wer online ist bzw. spielt
+const clans = new ClanService({ db, social, log });
+social.onPresence = (accountId) => clans.touchAccount(accountId);
 manager.onRoomState = (room, before) => {
   // Nur Beginn und Ende der Partie sind für andere interessant (Lobby → Partie → Ergebnis)
   if (room.state !== 'playing' && before !== 'playing') return;
@@ -137,6 +141,7 @@ io.on('connection', (socket) => {
   const account = db.sessionAccount(socket.data.sessionHash);
   socket.emit('session', { account: account ? { name: account.name } : null, guestName: socket.data.guestName });
   social.connect(socket, account);
+  if (account) clans.push(account.id);
 
   // Einfache Flutbegrenzung: max. 90 Nachrichten pro Sekunde und Verbindung
   let windowStart = Date.now();
@@ -192,7 +197,11 @@ io.on('connection', (socket) => {
         });
         reply(results[0]);
         social.pushParty(party);
-        for (const c of members) if (c.account) social.notifyFriends(c.account.id);
+        for (const c of members) {
+          if (!c.account) continue;
+          social.notifyFriends(c.account.id);
+          social.presence(c.account.id);
+        }
         return;
       }
       reply(manager.join(socket, payload));
@@ -266,6 +275,7 @@ io.on('connection', (socket) => {
   });
 
   social.attach(socket);
+  clans.attach(socket);
 
   socket.on('leave', () => {
     try {

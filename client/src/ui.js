@@ -10,6 +10,8 @@ import { tierBadge } from './profile.js';
 import { HEAL_KINDS, HEALS, TIER_COLORS, vestShield, healMax } from '../../shared/gear.js';
 import { ATTACHMENTS, attachList } from '../../shared/attachments.js';
 import { EVENTS, EVENT_IDS, TDM, eventById } from '../../shared/events.js';
+import { ZONE_SPEEDS, WEAPON_GROUPS, ROUND_OPTIONS, sanitizeRules, rulesSummary, isCustomRules } from '../../shared/custom.js';
+import { withTag } from '../../shared/clans.js';
 
 // Kleine Symbole für Weste und Helm (Stempel neben dem Namen)
 const VEST_SVG = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 1h2l1 1.5L7 1h2l2 2v8H1V3z"/></svg>';
@@ -532,7 +534,7 @@ export class Hud {
     const columns = Array.from({ length: count }, (_, i) => rows.slice(i * per, (i + 1) * per));
     const compact = count > 2;
     const table = (list) => `<table><thead><tr><th>Name</th>${compact ? '' : '<th>Status</th>'}<th>Kills</th></tr></thead><tbody>${list
-      .map((r) => `<tr class="${r.alive ? '' : 'dead'} ${r.id === myId ? 'me' : ''} ${teamMode && r.team === myTeam ? 'mine' : ''}"><td>${teamMode ? `<span class="team-tag">T${r.team}</span> ` : ''}${escapeHtml(r.name)}${r.bot ? ` <span class="muted">${compact ? 'AI' : '(AI)'}</span>` : ''}</td>${compact ? '' : `<td>${r.alive ? (r.down ? 'down' : 'alive') : 'out'}</td>`}<td>${r.kills}</td></tr>`)
+      .map((r) => `<tr class="${r.alive ? '' : 'dead'} ${r.id === myId ? 'me' : ''} ${teamMode && r.team === myTeam ? 'mine' : ''}"><td>${teamMode ? `<span class="team-tag">T${r.team}</span> ` : ''}${r.clan ? `<span class="clan-tag small">${escapeHtml(r.clan)}</span> ` : ''}${escapeHtml(r.name)}${r.bot ? ` <span class="muted">${compact ? 'AI' : '(AI)'}</span>` : ''}</td>${compact ? '' : `<td>${r.alive ? (r.down ? 'down' : 'alive') : 'out'}</td>`}<td>${r.kills}</td></tr>`)
       .join('')}</tbody></table>`;
     const alive = rows.filter((r) => r.alive).length;
     const html = `<h2>Players <span class="muted">${alive} of ${rows.length} alive</span></h2><div class="score-cols">${columns.map(table).join('')}</div>`;
@@ -793,6 +795,13 @@ export class Menu {
         : rk.players.length
           ? rk.players.map((r) => `<li><button type="button" class="name-link" data-player="${escapeHtml(r.name)}">${escapeHtml(r.name)}</button> ${tierBadge(r.rating, { small: true })} <span>· ${r.games} ${r.games === 1 ? 'match' : 'matches'} · ${r.wins} ${r.wins === 1 ? 'win' : 'wins'}</span></li>`).join('')
           : '<li class="muted">No ranked matches this season yet.</li>';
+      // Clan-Rangliste (1.53.0)
+      const clans = data.clans || [];
+      $('clan-board').innerHTML = !data.db
+        ? '<li class="muted">Database unavailable.</li>'
+        : clans.length
+          ? clans.map((c) => `<li><span class="clan-tag small">${escapeHtml(c.tag)}</span> <b>${escapeHtml(c.name)}</b> <span>· ${c.points} pts · ${c.members} ${c.members === 1 ? 'member' : 'members'} · ${c.wins} ${c.wins === 1 ? 'win' : 'wins'}</span></li>`).join('')
+          : '<li class="muted">No clans yet. Found the first one in the Clan menu!</li>';
       const name = this.accountName;
       if (name) {
         const s = await (await fetch(`/api/stats/${encodeURIComponent(name)}`, { cache: 'no-store' })).json();
@@ -816,10 +825,27 @@ export class LobbyView {
     // Event-Modi: in privaten Lobbys jederzeit wählbar
     $('lobby-event').add(new Option('Battle Royale', ''));
     for (const id of EVENT_IDS) $('lobby-event').add(new Option(EVENTS[id].name, id));
-    const change = () => onOptions?.({ map: $('lobby-map').value, team: Number($('lobby-team').value), event: $('lobby-event').value || null });
+    // Custom Game (1.53.0): Zonentempo, Turnier, KI, Kisten, Waffengruppen
+    for (const z of ZONE_SPEEDS) $('rule-zone').add(new Option(z.name, z.id));
+    for (const n of ROUND_OPTIONS) $('rule-rounds').add(new Option(n === 1 ? 'Off (1 match)' : `${n} rounds`, String(n)));
+    $('rule-weapons').insertAdjacentHTML('beforeend', WEAPON_GROUPS.map((g) => `<label class="check"><input type="checkbox" value="${g.id}" /> ${g.name}</label>`).join(''));
+    const rules = () => sanitizeRules({
+      zone: $('rule-zone').value,
+      rounds: Number($('rule-rounds').value),
+      bots: $('rule-bots').checked,
+      airdrops: $('rule-airdrops').checked,
+      weapons: [...$('rule-weapons').querySelectorAll('input:checked')].map((i) => i.value),
+    });
+    const change = () => onOptions?.({ map: $('lobby-map').value, team: Number($('lobby-team').value), event: $('lobby-event').value || null, rules: rules() });
     $('lobby-map').addEventListener('change', change);
     $('lobby-team').addEventListener('change', change);
     $('lobby-event').addEventListener('change', change);
+    for (const id of ['rule-zone', 'rule-rounds', 'rule-bots', 'rule-airdrops']) $(id).addEventListener('change', change);
+    $('rule-weapons').addEventListener('change', (e) => {
+      // Mindestens eine Waffengruppe bleibt an
+      if (!$('rule-weapons').querySelector('input:checked')) e.target.checked = true;
+      change();
+    });
     $('lobby-copy').addEventListener('click', () => {
       const code = $('lobby-code').textContent;
       if (!code) return;
@@ -841,7 +867,8 @@ export class LobbyView {
     const modeName = tdm ? '8 vs 8' : teamModeName(team);
     $('lobby-title').textContent = training ? `${where} · shooting range` : `${where} · ${ev ? `${ev.name} · ` : ''}${getMap(info.map).name} · ${modeName}`;
     let status;
-    const count = `${info.humans} ${info.humans === 1 ? 'human' : 'humans'} + ${info.bots} AI = ${info.max} players${tdm ? ' in 2 teams' : team > 1 ? ` in ${info.max / team} teams` : ''}`;
+    const noAi = isPrivate && info.rules && info.rules.bots === false; // eigene Regel: ohne KI (1.53.0)
+    const count = noAi ? `${info.humans} ${info.humans === 1 ? 'human' : 'humans'} · no AI (max. ${info.max})` : `${info.humans} ${info.humans === 1 ? 'human' : 'humans'} + ${info.bots} AI = ${info.max} players${tdm ? ' in 2 teams' : team > 1 ? ` in ${info.max / team} teams` : ''}`;
     if (info.state === 'countdown') status = `Match starts in ${info.countdown} …`;
     else if (single) status = 'Preparing match …';
     else if (isPrivate) status = `${count} · ${host ? 'start when everyone is here' : 'the host starts the match'}`;
@@ -859,18 +886,22 @@ export class LobbyView {
       $('lobby-team').disabled = !editable;
       $('lobby-team').closest('label').hidden = tdm; // Team Deathmatch: immer 8 gegen 8
       $('lobby-event').disabled = !editable;
+      this.renderRules(info, editable);
     }
+    this.renderSeries(info.series, isPrivate);
 
     const players = info.players.map((p) => `<li>${team > 1 && p.team ? `<span class="team-tag">Team ${p.team}</span> ` : ''}`
       + `${p.party ? `<span class="party-tag" title="Party ${p.party}">Party ${p.party}</span> ` : ''}`
-      + `${p.lvl ? `<span class="lvl-tag">Lv ${p.lvl}</span> ` : ''}${escapeHtml(p.name)}${p.id === myId ? ' (you)' : ''}${p.id === info.hostId ? ' ★' : ''}</li>`);
+      + `${p.lvl ? `<span class="lvl-tag">Lv ${p.lvl}</span> ` : ''}${p.clan ? `<span class="clan-tag small">${escapeHtml(p.clan)}</span> ` : ''}${escapeHtml(p.name)}${p.id === myId ? ' (you)' : ''}${p.id === info.hostId ? ' ★' : ''}</li>`);
     // Viele KI-Plätze (bis zu 99) als eine Kachel zusammenfassen statt die Lobby zu fluten
     if (info.bots > 6) players.push(`<li class="bot">+ ${info.bots} AI opponents</li>`);
     else for (let i = 0; i < info.bots; i++) players.push('<li class="bot">AI opponent</li>');
     $('lobby-players').innerHTML = players.join('');
     const teamNote = (team > 1 ? ` Teams of ${team}: parties stay together, everyone else is grouped in the order they join, AI takes the free team slots.` : '')
       + (ev ? ` ${ev.name}: ${ev.desc}` : '');
-    $('lobby-notice').textContent = (info.humans <= 1
+    $('lobby-notice').textContent = noAi
+      ? (info.humans <= 1 ? 'No AI opponents: at least 2 human players are needed to start.' : `${info.humans} human players connected. No AI opponents in this match.`) + teamNote
+      : (info.humans <= 1
       ? (training ? 'Targets instead of opponents: they do not shoot back and stand up again.' : single
         ? `Single player: all ${info.bots} opponents are AI-controlled.`
         : `No other human players connected yet. All ${info.bots} free slots will be filled with AI opponents at the start.`)
@@ -883,10 +914,59 @@ export class LobbyView {
     $('btn-start-now').classList.toggle('hidden', single || !host || info.state !== 'lobby');
   }
 
+  // Custom Game: Regeln anzeigen (gastgebende Person kann sie ändern)
+  renderRules(info, editable) {
+    const r = sanitizeRules(info.rules);
+    const box = $('lobby-rules');
+    if (document.activeElement?.closest?.('#lobby-rules') && editable) {
+      // nicht umbauen, während die gastgebende Person gerade wählt
+    } else {
+      $('rule-zone').value = r.zone;
+      $('rule-rounds').value = String(r.rounds);
+      $('rule-bots').checked = r.bots;
+      $('rule-airdrops').checked = r.airdrops;
+      for (const i of $('rule-weapons').querySelectorAll('input')) i.checked = r.weapons.includes(i.value);
+    }
+    for (const el of box.querySelectorAll('select, input')) el.disabled = !editable;
+    const ev = info.event;
+    $('rule-weapons').disabled = !editable || !!ev;
+    $('rule-zone').disabled = !editable || ev === 'tdm';
+    const sum = rulesSummary(r);
+    $('lobby-rules-sum').textContent = sum ? `· ${sum}` : '· standard';
+    const custom = isCustomRules(r);
+    if (custom && !this.rulesOpened) {
+      this.rulesOpened = true;
+      box.open = true;
+    }
+    $('lobby-rules-note').textContent = [
+      custom ? 'Custom rules: this match gives no XP, quests, leaderboard or clan points.' : 'Standard rules: the match counts like any other (never Ranked).',
+      ev ? 'Event modes bring their own weapons.' : '',
+      r.rounds > 1 ? `Tournament: ${r.rounds} matches with this code, points for placement (12, 9, 7, 5, 4, 2, 1) plus 1 per elimination. “Play again” starts the next round.` : '',
+      editable ? '' : 'Only the host can change the rules.',
+    ].filter(Boolean).join(' ');
+  }
+
+  // Turnier: Runde und Tabelle in der Lobby
+  renderSeries(series, isPrivate) {
+    const el = $('lobby-series');
+    el.hidden = !isPrivate || !series;
+    if (el.hidden) return;
+    const rows = series.table || [];
+    el.innerHTML = `<b>Tournament · round ${series.round} of ${series.rounds}</b>`
+      + (rows.length ? seriesTable(rows) : '<p class="muted small">The table starts after the first round.</p>');
+  }
+
   // Fehlermeldung beim Ändern der privaten Lobby
   error(text) {
     $('lobby-error').textContent = text || '';
   }
+}
+
+// Turniertabelle (Lobby und Ergebnis)
+export function seriesTable(rows, highlight = null) {
+  return `<table class="standings series-table"><thead><tr><th>#</th><th>Player</th><th>Points</th><th>Wins</th><th>Elim.</th></tr></thead><tbody>${
+    rows.map((r, i) => `<tr class="${highlight && r.name === highlight ? 'me' : ''}"><td>${i + 1}</td><td>${escapeHtml(r.name)}</td><td><b>${r.points}</b>${r.last != null ? ` <small class="muted">+${r.last}</small>` : ''}</td><td>${r.wins}</td><td>${r.kills}</td></tr>`).join('')
+  }</tbody></table>`;
 }
 
 export function showScreen(id) {
@@ -917,6 +997,19 @@ export function renderResults(data, myId, myPlace) {
     $('results-sub').textContent = `Your placement: #${myPlace || '–'} of ${data.standings.length} · Duration ${fmtTime(data.duration)}`;
   }
   if (ev && data.event !== 'tdm') $('results-sub').textContent = `${ev.name} · ${$('results-sub').textContent}`;
+  if (data.custom) $('results-sub').textContent = `Custom game (${data.custom}) · ${$('results-sub').textContent}`;
+  // Turnier (Custom Game mit mehreren Runden)
+  const sr = data.series;
+  const box = $('results-series');
+  box.hidden = !sr;
+  if (sr) {
+    const me = data.standings.find((s) => s.id === myId)?.name;
+    const done = sr.played >= sr.rounds;
+    const lead = sr.table[0];
+    box.innerHTML = `<h3>${done ? `🏆 Tournament over · ${lead ? `${escapeHtml(lead.name)} wins with ${lead.points} points` : ''}` : `Tournament · after round ${sr.played} of ${sr.rounds}`}</h3>`
+      + seriesTable(sr.table, me)
+      + (done ? '' : '<p class="muted small">“Play again” brings everyone back to the lobby for the next round.</p>');
+  }
   $('results-body').innerHTML = data.standings
     .map((s) => `<tr class="${s.id === myId ? 'me' : teamMode && mine && s.team === mine.team ? 'mine' : ''}"><td>#${s.place}</td><td>${teamMode ? `<span class="team-tag">T${s.team}</span> ` : ''}${escapeHtml(s.name)}${s.bot ? ' <span class="muted">(AI)</span>' : ''}</td><td>${s.kills}</td><td>${s.damage}</td></tr>`)
     .join('');

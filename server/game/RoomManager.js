@@ -8,6 +8,7 @@ import { sanitizeView } from '../../shared/view.js';
 import { getMap } from '../../shared/maps.js';
 import { partyFitsMode, randomCode } from '../../shared/social.js';
 import { TDM, EVENTS, sanitizeEvent, eventLive, eventSchedule, eventTimeLabel } from '../../shared/events.js';
+import { SERIES_KEEP_MINUTES } from '../../shared/custom.js';
 
 export class RoomManager {
   constructor({ io, db, log, config, clock, replays = null }) {
@@ -19,6 +20,10 @@ export class RoomManager {
     this.clock = clock || (() => Date.now()); // Uhr für das Wochenend-Event (Tests)
     this.rooms = new Map();
     this.socketRoom = new Map(); // socketId -> roomId
+    this.watchRoom = new Map(); // socketId -> roomId (Freunden live zuschauen, 1.53.0)
+    // Private Lobbys (1.53.0): Einstellungen, Regeln und Turnier je Code, damit „Play again“ und die nächste
+    // Turnierrunde sie behalten. Verfällt SERIES_KEEP_MINUTES nach der letzten Nutzung.
+    this.memos = new Map(); // Code -> { map, team, event, rules, series, at }
     this.timer = null;
     this.accumulator = 0;
     this.lastTime = 0;
@@ -106,8 +111,31 @@ export class RoomManager {
     return null;
   }
 
+  // Gemerkte Einstellungen eines Codes (abgelaufene vorher entfernen)
+  memoFor(code) {
+    const now = Date.now();
+    for (const [k, m] of this.memos) {
+      const inUse = [...this.rooms.values()].some((r) => r.code === k && r.state !== 'closed');
+      if (!inUse && now - m.at > SERIES_KEEP_MINUTES * 60e3) this.memos.delete(k);
+    }
+    let memo = this.memos.get(code);
+    if (!memo) {
+      memo = { map: null, team: null, event: null, rules: null, series: null, at: now };
+      this.memos.set(code, memo);
+    }
+    memo.at = now;
+    return memo;
+  }
+
   createRoom(mode, code, ip = null, mapId = undefined, teamSize = 1, view = 'third', ranked = false, event = null) {
     const id = `${mode === 'single' ? 'S' : mode === 'training' ? 'T' : 'M'}-${randomBytes(4).toString('hex')}`;
+    // Private Lobby: zuletzt in der Lobby gewählte Karte, Modus, Event und Regeln dieses Codes übernehmen
+    const memo = mode === 'multi' && code ? this.memoFor(code) : null;
+    if (memo?.map) {
+      mapId = memo.map;
+      teamSize = memo.team;
+      event = memo.event;
+    }
     // Trainingsplatz: eigene Karte, allein, keine KI (nur Zielfiguren)
     const training = mode === 'training';
     const map = getMap(training ? 'training' : mapId);
@@ -135,7 +163,11 @@ export class RoomManager {
       fillBots: !training,
       anticheat: this.config.anticheat,
       replays: this.replays,
+      memo,
     });
+    room.onWatchersGone = (r) => {
+      for (const [sid, rid] of this.watchRoom) if (rid === r.id) this.watchRoom.delete(sid);
+    };
     room.creatorIp = ip;
     this.rooms.set(id, room);
     this.log.info(`[Raum ${id}] erstellt (${mode}${ranked ? ' Ranked' : ''}${ev ? ` Event ${ev}` : ''}, ${map.name}, ${tdm ? '8 gegen 8' : teamModeName(team)}${code ? `, Code ${code}` : ''})`);
@@ -224,7 +256,8 @@ export class RoomManager {
       if (refused) return fail(refused);
       room = this.createRoom(mode, null, ip, mapId, mode === 'training' ? 1 : teamSize, view, false, event);
     } else if (code) {
-      room = [...this.rooms.values()].find((r) => r.mode === 'multi' && r.code === code && r.state !== 'closed');
+      // Eine beendete Partie mit diesem Code (Ergebnis noch offen) blockiert die nächste Runde nicht
+      room = [...this.rooms.values()].find((r) => r.mode === 'multi' && r.code === code && r.state !== 'closed' && r.state !== 'ended');
       if (room && !room.canJoin(n, key)) {
         if (room.state === 'playing' || room.state === 'ended') {
           return fail(`A match is already running in room ${code}. Please wait or choose another code.`);
@@ -261,7 +294,9 @@ export class RoomManager {
       const { account, name } = this.identity(m.socket);
       // Level und Skins des Kontos (geprüft: nur freigeschaltete Skins)
       const loadout = account ? this.db?.loadout?.(account.id, account.name) || null : null;
-      const player = room.addHuman(m.socket.id, name, sanitizeCharacter(m.character), account ? { id: account.id, name: account.name } : null, key, loadout);
+      // Clan-Kürzel (1.53.0) erscheint in Lobby, Namensschild und Übersicht
+      const clan = account ? this.db?.clanTag?.(account.id) || null : null;
+      const player = room.addHuman(m.socket.id, name, sanitizeCharacter(m.character), account ? { id: account.id, name: account.name } : null, key, clan ? { ...(loadout || {}), clan } : loadout);
       m.socket.join(room.id);
       this.socketRoom.set(m.socket.id, room.id);
       this.log.info(`[Raum ${room.id}] ${player.name} beigetreten (${room.humans.length}/${room.maxPlayers})${key ? ' mit Party' : ''}`);
@@ -293,6 +328,7 @@ export class RoomManager {
   }
 
   leave(socket, reason = 'leave') {
+    this.unwatch(socket);
     const room = this.roomOf(socket);
     this.socketRoom.delete(socket.id);
     if (!room) return;
@@ -330,8 +366,37 @@ export class RoomManager {
     return room ? room.mark(socket.id, data) : null;
   }
 
+  // ---------- Freunden live zuschauen (1.53.0) ----------
+
+  // In welcher laufenden Partie ist diese Verbindung als Spieler? { room, player } oder null
+  matchOf(socket) {
+    const room = this.roomOf(socket);
+    const p = room?.bySocket.get(socket.id);
+    if (!room || !p || room.state !== 'playing' || room.mode === 'training') return null;
+    return { room, player: p };
+  }
+
+  watch(socket, room, targetId) {
+    this.leave(socket, 'watch');
+    const res = room.addWatcher(socket.id, targetId);
+    if (res.ok) {
+      this.watchRoom.set(socket.id, room.id);
+      this.log.info(`[Raum ${room.id}] Zuschauer:in dazu (${room.watchers.size})`);
+    }
+    return res;
+  }
+
+  unwatch(socket) {
+    const id = this.watchRoom.get(socket.id);
+    if (!id) return false;
+    this.watchRoom.delete(socket.id);
+    this.rooms.get(id)?.removeWatcher(socket.id);
+    return true;
+  }
+
   // Wo ist diese Verbindung gerade? 'menu' | 'lobby' | 'match' | 'watching' (Zuschauen oder Ergebnis)
   statusOf(socket) {
+    if (this.watchRoom.has(socket.id)) return 'watching';
     const room = this.roomOf(socket);
     if (!room) return 'menu';
     if (room.state === 'lobby' || room.state === 'countdown') return 'lobby';
