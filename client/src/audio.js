@@ -8,6 +8,7 @@
 // Stelle bekommen über spot()/shotAt() Lautstärke, links/rechts und mit der Entfernung
 // weniger Höhen und mehr Hall. Jedes Geräusch variiert leicht in Tonhöhe und Klang.
 import { renderMenuTheme } from './music.js';
+import { SUPPRESSED_RANGE } from '../../shared/attachments.js';
 
 const STORE = { master: 'kumo.vol.master', sfx: 'kumo.vol.sfx', music: 'kumo.vol.music' };
 export const DEFAULT_VOLUME = { master: 0.8, sfx: 0.85, music: 0.6 };
@@ -280,8 +281,10 @@ export class Sfx {
   }
 
   // Schuss einer anderen Figur bei (x, z)
-  shotAt(weaponId, x, z, volume = 1) {
-    this.shot(weaponId, this.spot(x, z, SHOT_RANGE[weaponId] || 90, volume));
+  // quiet: Schalldämpfer (1.46.0): viel kürzere Hörweite und gedämpfter Klang
+  shotAt(weaponId, x, z, volume = 1, quiet = false) {
+    const range = (SHOT_RANGE[weaponId] || 90) * (quiet ? SUPPRESSED_RANGE : 1);
+    this.shot(weaponId, this.spot(x, z, range, volume), quiet);
   }
 
   // Ausgang für ein Geräusch. spot: Zahl (Lautstärke) oder { gain, pan, far } aus spot().
@@ -384,7 +387,7 @@ export class Sfx {
 
   // ---------- Waffen ----------
 
-  shot(weaponId, spot = 1) {
+  shot(weaponId, spot = 1, quiet = false) {
     if (weaponId === 'blade') {
       this.swing(spot);
       return;
@@ -394,6 +397,10 @@ export class Sfx {
       return;
     }
     const G = GUNS[weaponId] || GUNS.pistol;
+    if (quiet) {
+      this.suppressedShot(G, spot);
+      return;
+    }
     const v = this.voice(spot, G.tail[0] + 0.2, 0.18);
     if (!v) return;
     const { out, t } = v;
@@ -1044,6 +1051,41 @@ export class Sfx {
     const base = n === 2 ? 660 : 523;
     [0, 4, 7, 12].forEach((st, i) => this.layerTone(out, t + i * 0.06, { f: base * 2 ** (st / 12), dur: 0.3, gain: 0.08, type: 'triangle' }));
     if (n === 2) this.layerNoise(out, t, { dur: 0.4, f: 5200, q: 1.2, gain: 0.05, attack: 0.05 });
+  }
+
+  // Schuss mit Schalldämpfer: dumpfes „Plopp“, Verschluss klackt hörbar, kaum Hall. Mechanik (Repetieren,
+  // Pumpen) wie beim normalen Schuss.
+  suppressedShot(G, spot = 1) {
+    const v = this.voice(spot, 0.5, 0.05);
+    if (!v) return;
+    const { out, t } = v;
+    if (G.level) out.gain.value *= G.level;
+    const p = vary(1, 0.06);
+    this.layerNoise(out, t, { dur: 0.06, type: 'lowpass', f: 900 * p, f2: 260, q: 0.6, gain: 0.42, attack: 0.001 });
+    this.layerTone(out, t, { f: 210 * p, f2: 90, dur: 0.07, gain: 0.16 });
+    this.layerNoise(out, t + 0.004, { dur: 0.025, f: 2600 * p, q: 3, gain: 0.12 }); // Verschluss
+    this.layerNoise(out, t + 0.012, { dur: 0.12, type: 'lowpass', f: 500, f2: 120, q: 0.4, gain: 0.08, attack: 0.01, brown: true });
+    if (G.mech) {
+      this.layerNoise(out, t + G.mech, { dur: 0.04, f: 2600, q: 4, gain: 0.16 });
+      this.layerNoise(out, t + G.mech + 0.11, { dur: 0.05, f: 1900, q: 4, gain: 0.2 });
+    }
+    if (G.bolt) {
+      const [up, back, fwd, lock] = G.bolt;
+      this.layerNoise(out, t + up, { dur: 0.035, f: 3000, q: 5, gain: 0.12 });
+      this.layerNoise(out, t + back, { dur: 0.07, f: 1500, f2: 2400, q: 2.5, gain: 0.2, attack: 0.01 });
+      this.layerNoise(out, t + fwd, { dur: 0.06, f: 2300, f2: 1400, q: 2.5, gain: 0.2, attack: 0.008 });
+      this.layerNoise(out, t + lock, { dur: 0.04, f: 2000, q: 5, gain: 0.2 });
+    }
+  }
+
+  // Aufsatz an die Waffe gebaut: Klick-Einrasten auf der Schiene, Gewinde beim Schalldämpfer
+  attach() {
+    const v = this.voice(1, 0.4, 0.05);
+    if (!v) return;
+    const { out, t } = v;
+    this.layerNoise(out, t, { dur: 0.05, f: 2400, f2: 1800, q: 3, gain: 0.16, attack: 0.004 });
+    this.layerNoise(out, t + 0.09, { dur: 0.03, f: 3400, q: 6, gain: 0.2 });
+    this.layerTone(out, t + 0.09, { f: 1900, f2: 1700, dur: 0.06, gain: 0.04, type: 'triangle' });
   }
 
   // Weste oder Helm angelegt: Stoff und Klettverschluss, Metall beim Helm

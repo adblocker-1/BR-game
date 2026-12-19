@@ -138,8 +138,9 @@ test('Werte: nur legendär, Rakete statt Sofort-Treffer, wenig Munition, eigenes
   assert.equal(W.ammoPickup, 3);
   assert.equal(ammoFromBox('rocket'), 0, 'Munitionskisten füllen keine Raketen');
   assert.equal(ammoFromBox('rifle'), Math.ceil(WEAPONS.rifle.ammoPickup / 2), 'andere Waffen wie bisher');
-  assert.equal(capAmmo('rocket', 9), 6);
-  assert.equal(capAmmo('rifle', 900), 900);
+  assert.equal(capAmmo('rocket', 9), 3, 'ohne Rucksack 3 Raketen');
+  assert.equal(capAmmo('rocket', 9, 3), 6, 'großer Rucksack: 6');
+  assert.equal(capAmmo('rifle', 900, 3), 30 + 75 * 3, 'Gewehr: Magazin + 3 Fundmengen');
   assert.equal(WEAPON_IDS.indexOf('rocket'), 10, 'neue Waffe hinten angehängt');
   // Flächenschaden: voll im Kern, fällt zum Rand, außerhalb nichts
   assert.equal(splashFactor(0), 1);
@@ -408,6 +409,7 @@ test('Munition: Kisten füllen keine Raketen, höchstens 6, gleiche Waffe legt R
   const { room, human } = rocketRoom();
   const spot = openSpot(room.world);
   place(room, human, spot.x, spot.z);
+  human.bp = 3; // großer Rucksack: bis zu 6 Raketen
   human.slots[1] = { w: 'rocket', r: 3, ammo: 1 };
   const box = room.addLoot({ t: 'ammo', x: human.x, z: human.z });
   send(room, human, 0, 2);

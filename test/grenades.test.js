@@ -387,13 +387,15 @@ test('KI: wirft Sprenggranaten auf Gegner, läuft vor liegenden Granaten weg', (
   place(room, human, s.x, s.z);
   place(room, bot, s.x + 18, s.z);
   bot.gren = [4, 0];
-  bot.slots[1] = { w: 'pistol', r: 0, ammo: 0 };
+  // Mit Munition (sonst sucht die KI erst Beute und läuft je nach Welt weg); beide bleiben auf ihrem Platz
+  bot.slots[1] = { w: 'pistol', r: 0, ammo: 999 };
   human.hp = human.maxHp = 5000;
   let thrown = false;
   for (let i = 0; i < 30 * 30 && !thrown; i++) {
     wait(room, human, 1);
     thrown = room.fxLog.some((f) => f.k === 'gt' && f.s === bot.id);
     place(room, human, s.x, s.z);
+    place(room, bot, s.x + 18, s.z);
   }
   assert.ok(thrown, 'KI hat geworfen');
   const g = room.grenades.find((x) => x.owner === bot);

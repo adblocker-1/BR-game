@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 import { matchConditions, sanitizeConditions, sightFactor, conditionsLabel, conditionsAnnouncement, TIMES, WEATHERS, CLEAR_DAY } from '../shared/conditions.js';
 import { MAP_IDS, getMap } from '../shared/maps.js';
 import { createWorld, raycastWorld, pointInsideCollider, hasLineOfSight } from '../shared/world.js';
-import { RANGE_TARGETS, RANGE_SPAWN, RANGE_LANE, rackSpots, targetSpot, TARGET_RESPAWN, RACK_RESPAWN } from '../shared/training.js';
+import { RANGE_TARGETS, RANGE_SPAWN, RANGE_LANE, rackSpots, attachSpots, targetSpot, TARGET_RESPAWN, RACK_RESPAWN } from '../shared/training.js';
+import { maxAmmo } from '../shared/weapons.js';
 import { Room } from '../server/game/Room.js';
 import { sanitizeMode } from '../server/game/validation.js';
 import { RoomManager } from '../server/game/RoomManager.js';
@@ -124,7 +125,8 @@ test('Trainingsplatz: kein Drache, keine KI-Gegner, Zielfiguren und Waffenständ
   assert.ok([...room.players.values()].every((p) => !p.brain), 'keine KI mit eigenem Willen');
   assert.ok(!me.riding && !me.gliding && me.onGround);
   assert.equal(me.z, RANGE_SPAWN.z);
-  assert.equal(room.loot.size, rackSpots().length);
+  assert.equal(room.loot.size, rackSpots().length + attachSpots().length, 'Waffen und eine Reihe Aufsätze');
+  assert.equal(me.bp, 3, 'großer Rucksack im Training');
   assert.ok(rackSpots().some((s) => s.w === 'sniper' && s.r === 3));
   assert.ok(!rackSpots().some((s) => s.w === 'rocket' && s.r < 3), 'Panzerfaust nur legendär');
 });
@@ -150,7 +152,7 @@ test('Trainingsplatz: Ziele fallen um und stehen wieder auf, Munition geht nie a
   const feed = events.find((e) => e.ev === 'feed');
   assert.equal(feed.data.training, 1);
   assert.equal(feed.data.victim, '25 m');
-  assert.ok(me.slots[1].ammo >= 900, 'Munition wird aufgefüllt');
+  assert.equal(me.slots[1].ammo, maxAmmo('rifle', 3), 'Munition wird aufgefüllt (so viel der große Rucksack fasst)');
   for (let i = 0; i < Math.ceil(TARGET_RESPAWN / TICK_DT) + 2; i++) step();
   assert.equal(target.alive, true, 'Ziel steht wieder');
   assert.equal(target.hp, target.maxHp);

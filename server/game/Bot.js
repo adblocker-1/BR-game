@@ -1,7 +1,8 @@
 // Einfache KI-Gegner. Sie erzeugen dieselben Eingaben wie menschliche Spieler
 // (Tasten, Blickrichtung, Waffenslot) und durchlaufen damit dieselbe Simulation.
 import { KEY, PICKUP_RANGE, REVIVE_RANGE, CHUTE_AUTO_HEIGHT, CHUTE_MIN_HEIGHT, FALL_SAFE_HEIGHT } from '../../shared/constants.js';
-import { BASE_WEAPONS, weaponStats, magOf, canReload } from '../../shared/weapons.js';
+import { BASE_WEAPONS, weaponStats, magOf, canReload, maxAmmo } from '../../shared/weapons.js';
+import { ATTACH_IDS, ATTACHMENTS, attachFits, attachAt } from '../../shared/attachments.js';
 import { ROCKET } from '../../shared/rocket.js';
 import { fireAt } from '../../shared/ruins.js';
 import { ENTER_RANGE, vehicleDistance } from '../../shared/vehicles.js';
@@ -11,7 +12,7 @@ import { SHINKANSEN, inShinkansenLane } from '../../shared/shinkansen.js';
 // Wert einer Waffe für Bots: Grundstärke plus Seltenheit
 const worth = (w, r) => BASE_WEAPONS[w].tier + (r || 0) * 0.8;
 import { aimPivot, hasLineOfSight, pointInsideCollider, groundHeight, climbWall } from '../../shared/world.js';
-import { vestBetter, vestShield, pickHeal, AIRDROP } from '../../shared/gear.js';
+import { vestBetter, vestShield, pickHeal, healMax, AIRDROP } from '../../shared/gear.js';
 
 // Heilen: nach so vielen Sekunden ohne Gegner in Sicht, wenn LP oder Schild unter diesen Anteilen liegen
 const HEAL_CALM = 1.6;
@@ -445,7 +446,7 @@ export class BotBrain {
       return;
     }
     const held = p.slots[p.active] || p.slots[0];
-    const weapon = weaponStats(held.w, held.r);
+    const weapon = weaponStats(held.w, held.r, held.att);
     const piv = aimPivot(p, this.aimYaw);
     const dx = t.x - piv.x;
     const dz = t.z - piv.z;
@@ -717,8 +718,8 @@ export class BotBrain {
     // Ohne Gegner in Sicht ein halb leeres Magazin nachladen (Taste nur jeden zweiten Schritt: Flanke)
     const held = p.slots[p.active];
     if (!this.target && held && !p.reload && !p.gliding && !intent.fire) {
-      const W = BASE_WEAPONS[held.w];
-      if (W.type === 'gun' && magOf(held) < W.mag * 0.5 && canReload(held.w, magOf(held), held.ammo)) {
+      const W = weaponStats(held.w, held.r, held.att);
+      if (W.type === 'gun' && magOf(held) < W.mag * 0.5 && canReload(held.w, magOf(held), held.ammo, held.att)) {
         this.reloadToggle = !this.reloadToggle;
         if (this.reloadToggle) keys |= KEY.RELOAD;
       }
@@ -847,7 +848,14 @@ export class BotBrain {
     let item = null;
     if (guns.length === 0) item = this.nearestLoot((it) => it.t === 'weapon', 80);
     if (!item && guns.length && totalAmmo < 15) item = this.nearestLoot((it) => it.t === 'ammo' || it.t === 'weapon', 60);
-    if (!item && p.heals[0] + p.heals[1] < 3) item = this.nearestLoot((it) => (it.t === 'bandage' && p.heals[0] < 8) || (it.t === 'medkit' && p.heals[1] < 3), p.hp < p.maxHp * 0.7 ? 55 : 35);
+    if (!item && p.heals[0] + p.heals[1] < 3) item = this.nearestLoot((it) => (it.t === 'bandage' && p.heals[0] < healMax(0, p.bp)) || (it.t === 'medkit' && p.heals[1] < healMax(1, p.bp)), p.hp < p.maxHp * 0.7 ? 55 : 35);
+    // Rucksack (mehr Munition und Heilung) und Aufsätze, die an eine eigene Waffe mit freiem Platz passen
+    if (!item && p.bp < 3) item = this.nearestLoot((it) => it.t === 'backpack' && it.r > p.bp, 35);
+    if (!item && guns.length) {
+      item = this.nearestLoot((it) => it.t === 'attach' && guns.some((g) => attachFits(ATTACH_IDS[it.r], g.w) && !attachAt(g.att | 0, ATTACHMENTS[ATTACH_IDS[it.r]].slot)), 25);
+    }
+    // Wenig Reserve gemessen am Rucksack: Munition mitnehmen, wenn sie nah liegt
+    if (!item && guns.some((g) => g.w !== 'rocket' && g.ammo < maxAmmo(g.w, p.bp, g.att) * 0.35)) item = this.nearestLoot((it) => it.t === 'ammo', 20);
     if (!item && p.vest < 3) item = this.nearestLoot((it) => it.t === 'vest' && vestBetter(p.vest, p.armor, it.r, it.a), 45);
     if (!item && p.helmet < 3) item = this.nearestLoot((it) => it.t === 'helmet' && it.r > p.helmet, 40);
     if (!item && p.vest > 0 && p.heals[2] < 2) item = this.nearestLoot((it) => it.t === 'potion', 30);

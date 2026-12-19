@@ -6,10 +6,15 @@ import { raycastWorld } from '../../shared/world.js';
 import { rayVehicle, vehicleStats } from '../../shared/vehicles.js';
 import { weaponLabel, RARITY_COLORS } from '../../shared/weapons.js';
 import { PING_KINDS, PING_RANGE, PING_SECONDS } from '../../shared/social.js';
+import { ATTACH_IDS, ATTACHMENTS } from '../../shared/attachments.js';
+import { TIER_NAMES } from '../../shared/gear.js';
 
 export const PING_COLORS = { enemy: '#e0483e', vehicle: '#5fc8ff' };
 const MAX_PINGS = 12;
-const LOOT_NAMES = { ammo: 'Ammo', medkit: 'Medkit', armor: 'Shield', frag: 'Frag grenade', smoke: 'Smoke grenade' };
+const LOOT_NAMES = {
+  ammo: 'Ammo', medkit: 'Medkit', armor: 'Shield', frag: 'Frag grenade', smoke: 'Smoke grenade',
+  vest: 'Vest', helmet: 'Helmet', backpack: 'Backpack', bandage: 'Bandages', potion: 'Shield potion',
+};
 const ICONS = {
   go: '<path d="M12 2C7 2 4 6 4 10c0 6 8 12 8 12s8-6 8-12c0-4-3-8-8-8Zm0 5a3 3 0 1 1 0 6 3 3 0 0 1 0-6Z"/>',
   enemy: '<path d="M12 2 22 20H2ZM11 9h2v6h-2Zm0 7.5h2v2h-2Z"/>',
@@ -21,6 +26,8 @@ const ICONS = {
 export function lootName(it) {
   if (!it) return 'Loot';
   if (it.t === 'weapon') return weaponLabel(it.w, it.r);
+  if (it.t === 'attach') return ATTACHMENTS[ATTACH_IDS[it.r]]?.name || 'Attachment';
+  if (it.t === 'backpack' || it.t === 'vest' || it.t === 'helmet') return `${LOOT_NAMES[it.t]} ${TIER_NAMES[it.r] || ''}`.trim();
   return LOOT_NAMES[it.t] || 'Loot';
 }
 

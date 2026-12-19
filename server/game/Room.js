@@ -15,6 +15,7 @@ import { CHARACTER_IDS, BOT_NAMES, characterStats } from '../../shared/character
 import { DEFAULT_CHARACTER_SKIN, DEFAULT_WEAPON_SKIN, randomBotSkins } from '../../shared/skins.js';
 import { matchXp, levelFromXp } from '../../shared/progression.js';
 import { WEAPON_IDS, weaponIndex, weaponStats, clampRarity, BASE_WEAPONS, damageAtDistance, addBloom, decayBloom, spreadFactor, aimSpreadFactor, ammoFromBox, capAmmo, magOf, canReload, reloadCount, reloadTime, RARITY_MOD } from '../../shared/weapons.js';
+import { ATTACH_IDS, ATTACHMENTS, attachByKind, attachFits, attachAt, attachList, withAttach, cleanAttach, attachKind } from '../../shared/attachments.js';
 import { ROCKET, createRocket, rocketStep, rocketWorldHit, rocketAdvance, impactPoint, splashFactor } from '../../shared/rocket.js';
 import {
   GRENADE_KINDS, GRENADE_MAX, GRENADE_PICKUP, THROW, FRAG, SMOKE,
@@ -27,7 +28,7 @@ import {
   addCollider, breakBreakable, pointInsideCollider, groundHeight,
 } from '../../shared/world.js';
 import {
-  GEAR_TIERS, vestShield, helmetFactor, vestBetter, HEAL_KINDS, HEALS, healStats, healUseful, applyHeal,
+  GEAR_TIERS, vestShield, helmetFactor, vestBetter, HEAL_KINDS, HEALS, healStats, healUseful, applyHeal, healMax,
   AIRDROP, airdropCount, airdropLandTime, AIRDROP_WEAPONS, AIRDROP_ROCKET_CHANCE,
   BREAK_MELEE_FACTOR, BREAK_SPLASH_FACTOR, BREAK_VEHICLE_SPEED,
 } from '../../shared/gear.js';
@@ -88,8 +89,12 @@ const ROCKET_WEIGHT_RICH = 3;
 // Bodenbeute je Fundort: Waffe, Munition, Westen, Helme, Heil-Items, Granaten (Annahme)
 const LOOT_WEIGHTS = [
   ['weapon', 42], ['ammo', 24], ['vest', 9], ['helmet', 8], ['bandage', 12], ['medkit', 5], ['potion', 9],
-  ['frag', 14], ['smoke', 9],
+  ['frag', 14], ['smoke', 9], ['backpack', 7], ['attach', 13],
 ];
+// Rucksäcke am Boden (Stufe) und Waffenaufsätze (Art, Index in ATTACH_IDS; 1.46.0, Annahme)
+const BACKPACK_WEIGHTS = [[1, 55], [2, 32], [3, 13]];
+const BACKPACK_WEIGHTS_RICH = [[1, 28], [2, 45], [3, 27]];
+const ATTACH_WEIGHTS = [[1, 22], [2, 20], [3, 12], [4, 18], [5, 28]];
 // Stufe von Westen und Helmen am Boden (besondere Orte liefern Besseres)
 const TIER_WEIGHTS = [[1, 58], [2, 31], [3, 11]];
 const TIER_WEIGHTS_RICH = [[1, 30], [2, 44], [3, 26]];
@@ -226,6 +231,7 @@ export class Room {
       gren: [0, 0], grenHold: 0, grenHoldT: 0, grenLet: 0, throwCd: 0, reload: null,
       // Ausrüstung: Weste und Helm (Stufe 0–3), Heil-Items [Verband, Medikit, Schildtrank], laufende Heilung
       vest: 0, helmet: 0, heals: [0, 0, 0], heal: null,
+      bp: 0, // Rucksack (Stufe 0–3): wie viel Munition und Heilung man tragen kann
       queue: [], tokens: 3, lastSeq: -1, lastQueuedSeq: -1, lastInputAt: 0, prevKeys: 0,
       kills: 0, damage: 0, place: 0, killedBy: null, zoneAcc: 0, fireAcc: 0, brain: null,
       hist: [], viewT: null, vehicle: null, seat: 0, leanUntil: 0,
@@ -667,6 +673,11 @@ export class Room {
       } else if (type === 'vest' || type === 'helmet') {
         const rich = spot.kind === 'center' || spot.kind === 'tower' || (fast?.richLoot && this.rand() < 0.5);
         this.addLoot({ t: type, r: pickWeighted(this.rand, rich ? TIER_WEIGHTS_RICH : TIER_WEIGHTS), x: spot.x, z: spot.z }, false);
+      } else if (type === 'backpack') {
+        const rich = spot.kind === 'center' || spot.kind === 'tower' || (fast?.richLoot && this.rand() < 0.5);
+        this.addLoot({ t: type, r: pickWeighted(this.rand, rich ? BACKPACK_WEIGHTS_RICH : BACKPACK_WEIGHTS), x: spot.x, y: spot.y, z: spot.z }, false);
+      } else if (type === 'attach') {
+        this.addLoot({ t: type, r: pickWeighted(this.rand, ATTACH_WEIGHTS), x: spot.x, y: spot.y, z: spot.z }, false);
       } else {
         this.addLoot({ t: type, x: spot.x, y: spot.y, z: spot.z }, false);
       }
@@ -733,13 +744,19 @@ export class Room {
     const id = this.nextLootId++;
     // Immer dieselbe Objektform mit Kommazahl-Feldern: autoPickups läuft je Tick über alle Beute,
     // wechselnde Formen (ganze/gebrochene Höhen, fehlende Felder) bremsen es sonst stark aus.
-    const it = { id, t: item.t, w: null, r: 0, a: 0, x: 0.5, y: 0.5, z: 0.5 };
+    // m: Aufsätze einer Waffe (Bitfeld, shared/attachments.js)
+    const it = { id, t: item.t, w: null, r: 0, a: 0, m: 0, x: 0.5, y: 0.5, z: 0.5 };
     it.x = item.x;
     it.z = item.z;
     if (it.t === 'weapon') {
       it.w = item.w;
       it.r = clampRarity(item.w, item.r);
       it.a = typeof item.a === 'number' ? item.a : BASE_WEAPONS[item.w].ammoPickup;
+      it.m = cleanAttach(item.w, item.m | 0);
+    } else if (it.t === 'backpack') {
+      it.r = Math.max(1, Math.min(GEAR_TIERS, item.r | 0));
+    } else if (it.t === 'attach') {
+      it.r = Math.max(1, Math.min(ATTACH_IDS.length - 1, item.r | 0));
     } else if (it.t === 'frag' || it.t === 'smoke') {
       it.a = typeof item.a === 'number' ? item.a : GRENADE_PICKUP[GRENADE_KINDS.indexOf(it.t)];
     } else if (it.t === 'vest' || it.t === 'helmet') {
@@ -976,11 +993,11 @@ export class Room {
   startReload(p) {
     const slot = p.slots[p.active];
     if (!slot || p.reload || p.gliding || p.downed || p.grenHold || (p.vehicle && p.seat === 0)) return false;
-    const W = weaponStats(slot.w, slot.r);
+    const W = weaponStats(slot.w, slot.r, slot.att);
     if (W.type !== 'gun') return false;
     const mag = magOf(slot);
-    if (!canReload(slot.w, mag, slot.ammo)) return false;
-    const n = reloadCount(slot.w, mag, slot.ammo);
+    if (!canReload(slot.w, mag, slot.ammo, slot.att)) return false;
+    const n = reloadCount(slot.w, mag, slot.ammo, slot.att);
     const empty = mag === 0;
     const k = RARITY_MOD.reload[W.rarity];
     const shell = W.reloadStyle === 'shell';
@@ -1591,7 +1608,7 @@ export class Room {
       p.active = 0;
       return;
     }
-    const W = weaponStats(slot.w, slot.r);
+    const W = weaponStats(slot.w, slot.r, slot.att);
     if (W.type === 'melee') {
       p.cooldown = W.cooldown;
       this.melee(p, W);
@@ -1789,9 +1806,10 @@ export class Room {
     const rand = this.airdropRand;
     const w = pickWeighted(rand, AIRDROP_WEAPONS);
     const items = [
-      { t: 'weapon', w, r: clampRarity(w, 3) },
+      { t: 'weapon', w, r: clampRarity(w, 3), m: bestAttachments(w) },
       { t: 'vest', r: 3 },
       { t: 'helmet', r: 3 },
+      { t: 'backpack', r: 3 },
       { t: 'medkit', a: 1 },
       { t: 'potion', a: 2 },
     ];
@@ -1933,7 +1951,10 @@ export class Room {
     const ey = piv.y + dy * best;
     const ez = piv.z + dz * best;
     const woodHit = !victim && !car && wood && best === worldT;
-    this.fx.push({ k: 't', s: p.id, w: weaponIndex(W.id), r: W.rarity, b: [r2(ex), r2(ey), r2(ez)], h: victim ? 1 : car ? 3 : woodHit ? 4 : worldT !== Infinity ? 2 : 0 });
+    const shot = { k: 't', s: p.id, w: weaponIndex(W.id), r: W.rarity, b: [r2(ex), r2(ey), r2(ez)], h: victim ? 1 : car ? 3 : woodHit ? 4 : worldT !== Infinity ? 2 : 0 };
+    // Schalldämpfer: leiser Schuss, ohne Mündungsfeuer und Leuchtspur
+    if (W.suppressed) shot.q = 1;
+    this.fx.push(shot);
     if (woodHit) {
       this.damageBreakable(wood.brk, damageAtDistance(W, best));
       return;
@@ -2133,8 +2154,9 @@ export class Room {
     for (const slot of v.slots) {
       if (!slot || slot.w === 'blade') continue;
       const a = (i++ / 2) * Math.PI + this.rand();
-      this.addLoot({ t: 'weapon', w: slot.w, r: slot.r, a: Math.max(slot.ammo, Math.ceil(BASE_WEAPONS[slot.w].ammoPickup / 3)), x: v.x + Math.cos(a) * 1.2, z: v.z + Math.sin(a) * 1.2 });
+      this.addLoot({ t: 'weapon', w: slot.w, r: slot.r, m: slot.att | 0, a: Math.max(slot.ammo, Math.ceil(BASE_WEAPONS[slot.w].ammoPickup / 3)), x: v.x + Math.cos(a) * 1.2, z: v.z + Math.sin(a) * 1.2 });
     }
+    if (v.bp) this.addLoot({ t: 'backpack', r: v.bp, x: v.x + 0.9, z: v.z - 0.9 });
     // Ausrüstung: Weste (mit Rest-Schild), Helm und alle Heil-Items; wer keine hatte, lässt manchmal Verbände fallen
     if (v.vest) this.addLoot({ t: 'vest', r: v.vest, a: Math.max(0, v.armor), x: v.x - 0.9, z: v.z - 0.5 });
     if (v.helmet) this.addLoot({ t: 'helmet', r: v.helmet, x: v.x - 0.5, z: v.z + 0.9 });
@@ -2146,7 +2168,7 @@ export class Room {
       heals++;
     }
     if (!heals && this.rand() < 0.5) this.addLoot({ t: 'bandage', a: 2, x: v.x, z: v.z });
-    v.vest = v.helmet = 0;
+    v.vest = v.helmet = v.bp = 0;
     v.armor = 0;
     v.heals = [0, 0, 0];
     v.heal = null;
@@ -2180,16 +2202,21 @@ export class Room {
         if (it.t === 'weapon') {
           const same = p.slots.find((s) => s && s.w === it.w);
           if (same) {
-            // Gleiche Waffe: Munition übernehmen, bessere Seltenheit ersetzt die schlechtere
-            // (bei voller Panzerfaust bleibt die Beute liegen)
-            if (capAmmo(same.w, same.ammo + 1) <= same.ammo && it.r <= same.r) continue;
-            same.ammo = capAmmo(same.w, same.ammo + it.a);
-            if (it.r > same.r) same.r = it.r;
-            this.removeLoot(it.id);
+            // Gleiche Waffe: Munition übernehmen (so viel der Rucksack fasst; der Rest bleibt liegen), bessere
+            // Seltenheit ersetzt die schlechtere. Aufsätze der Beute füllen freie Plätze, der Rest fällt daneben.
+            const room = capAmmo(same.w, same.ammo + it.a, p.bp, same.att) - same.ammo;
+            if (room <= 0 && it.r <= same.r) continue;
+            same.ammo += Math.max(0, room);
+            it.a -= Math.max(0, room);
+            if (it.r > same.r || it.a <= 0) {
+              if (it.r > same.r) same.r = it.r;
+              this.mergeAttachments(same, it.m, it);
+              this.removeLoot(it.id);
+            }
           } else {
             const empty = p.slots.indexOf(null, 1);
             if (empty > 0) {
-              p.slots[empty] = { w: it.w, r: it.r, ammo: capAmmo(it.w, it.a) };
+              p.slots[empty] = this.slotFromLoot(p, it);
               if (p.active === 0) p.active = empty;
               this.removeLoot(it.id);
             }
@@ -2198,8 +2225,9 @@ export class Room {
           let any = false;
           for (const s of p.slots) {
             const n = s ? ammoFromBox(s.w) : 0; // Panzerfaust: keine Raketen aus Munitionskisten
-            if (n > 0) {
-              s.ammo = capAmmo(s.w, s.ammo + n);
+            // Nur Waffen, deren Reserve noch nicht voll ist (sonst bleibt die Kiste liegen)
+            if (n > 0 && capAmmo(s.w, s.ammo + n, p.bp, s.att) > s.ammo) {
+              s.ammo = capAmmo(s.w, s.ammo + n, p.bp, s.att);
               any = true;
             }
           }
@@ -2224,12 +2252,27 @@ export class Room {
         } else if (HEALS[it.t]) {
           // Heil-Items in den Rucksack, so viele Platz haben; der Rest bleibt liegen
           const k = HEAL_KINDS.indexOf(it.t);
-          const take = Math.min(HEALS[it.t].max - p.heals[k], it.a);
+          const take = Math.min(healMax(k, p.bp) - p.heals[k], it.a);
           if (take > 0) {
             p.heals[k] += take;
             it.a -= take;
             if (it.a <= 0) this.removeLoot(it.id);
           }
+        } else if (it.t === 'backpack') {
+          // Besserer Rucksack: anziehen, der alte fällt hinter die Figur (Inhalt bleibt, er passt in den neuen)
+          if (it.r <= p.bp) continue;
+          const old = p.bp;
+          p.bp = it.r;
+          this.removeLoot(it.id);
+          if (old) this.dropGear(p, 'backpack', old, 0);
+          this.fx.push({ k: 'eq', s: p.id, t: 2, r: p.bp });
+        } else if (it.t === 'attach') {
+          // Aufsatz an eine passende Waffe mit freiem Platz (gehaltene zuerst); sonst bleibt er liegen
+          const s = this.attachTarget(p, ATTACH_IDS[it.r]);
+          if (!s) continue;
+          s.att = withAttach(s.att | 0, ATTACH_IDS[it.r]);
+          this.removeLoot(it.id);
+          this.fx.push({ k: 'at', s: p.id, n: it.r, w: weaponIndex(s.w) });
         } else if (it.t === 'frag' || it.t === 'smoke') {
           // Granaten: so viele mitnehmen, wie Platz ist; der Rest bleibt liegen
           const k = it.t === 'frag' ? 0 : 1;
@@ -2244,12 +2287,53 @@ export class Room {
     }
   }
 
+  // Waffenplatz aus einer Waffe am Boden (Munition nach Rucksack begrenzt, Aufsätze kommen mit)
+  slotFromLoot(p, it) {
+    const att = cleanAttach(it.w, it.m | 0);
+    return { w: it.w, r: it.r, ammo: capAmmo(it.w, it.a, p.bp, att), att };
+  }
+
+  // Aufsätze m (Bitfeld) an die Waffe slot: freie Plätze füllen, belegte Plätze bleiben; was nicht passt oder
+  // keinen Platz hat, fällt als eigene Beute neben at
+  mergeAttachments(slot, m, at) {
+    for (const id of attachList(m | 0)) {
+      if (attachFits(id, slot.w) && !attachAt(slot.att | 0, ATTACHMENTS[id].slot)) slot.att = withAttach(slot.att | 0, id);
+      else this.addLoot({ t: 'attach', r: attachKind(id), x: at.x + (this.rand() - 0.5), z: at.z + (this.rand() - 0.5) });
+    }
+  }
+
+  // Waffe für einen Aufsatz beim automatischen Aufnehmen: passend und Platz frei, gehaltene Waffe zuerst
+  attachTarget(p, id) {
+    const A = ATTACHMENTS[id];
+    if (!A) return null;
+    const order = [p.slots[p.active], ...p.slots];
+    for (const s of order) {
+      if (s && attachFits(id, s.w) && !attachAt(s.att | 0, A.slot)) return s;
+    }
+    return null;
+  }
+
+  // Taste E bei einem Aufsatz: an die gehaltene Waffe tauschen (der alte fällt auf den Boden). true = getauscht
+  swapAttachment(p, it) {
+    const s = p.slots[p.active];
+    const id = ATTACH_IDS[it.r];
+    if (!s || !attachFits(id, s.w)) return false;
+    const old = attachAt(s.att | 0, ATTACHMENTS[id].slot);
+    if (old === id) return false;
+    s.att = withAttach(s.att | 0, id);
+    magOf(s); // kleineres Magazin: überzählige Schuss bleiben in der Reserve
+    this.removeLoot(it.id);
+    if (old) this.addLoot({ t: 'attach', r: attachKind(old), x: p.x + Math.sin(p.yaw) * 0.6, z: p.z + Math.cos(p.yaw) * 0.6 });
+    this.fx.push({ k: 'at', s: p.id, n: it.r, w: weaponIndex(s.w) });
+    return true;
+  }
+
   tryPickupWeapon(p) {
     const R2 = PICKUP_RANGE * PICKUP_RANGE;
     let best = null;
     let bestD = Infinity;
     for (const it of this.loot.values()) {
-      if (it.t !== 'weapon') continue;
+      if (it.t !== 'weapon' && !(it.t === 'attach' && p.slots[p.active] && attachFits(ATTACH_IDS[it.r], p.slots[p.active].w))) continue;
       const dx = it.x - p.x;
       const dz = it.z - p.z;
       const d = dx * dx + dz * dz;
@@ -2259,21 +2343,27 @@ export class Room {
       }
     }
     if (!best) return;
+    if (best.t === 'attach') {
+      this.swapAttachment(p, best);
+      return;
+    }
     const same = p.slots.findIndex((s) => s && s.w === best.w);
     if (same >= 0) {
-      p.slots[same].ammo = capAmmo(best.w, p.slots[same].ammo + best.a);
-      if (best.r > p.slots[same].r) p.slots[same].r = best.r;
+      const s = p.slots[same];
+      s.ammo = Math.max(s.ammo, capAmmo(best.w, s.ammo + best.a, p.bp, s.att));
+      if (best.r > s.r) s.r = best.r;
       p.active = same;
+      this.mergeAttachments(s, best.m, best);
       this.removeLoot(best.id);
       return;
     }
     const free = p.slots.indexOf(null, 1);
     const target = free > 0 ? free : p.active >= 1 ? p.active : 1;
     const old = p.slots[target];
-    p.slots[target] = { w: best.w, r: best.r, ammo: capAmmo(best.w, best.a) };
+    p.slots[target] = this.slotFromLoot(p, best);
     p.active = target;
     this.removeLoot(best.id);
-    if (old) this.addLoot({ t: 'weapon', w: old.w, r: old.r, a: old.ammo, x: p.x + Math.sin(p.yaw) * 0.8, z: p.z + Math.cos(p.yaw) * 0.8 });
+    if (old) this.addLoot({ t: 'weapon', w: old.w, r: old.r, m: old.att | 0, a: old.ammo, x: p.x + Math.sin(p.yaw) * 0.8, z: p.z + Math.cos(p.yaw) * 0.8 });
   }
 
   // ---------- Matchende ----------
@@ -2470,7 +2560,7 @@ export class Room {
       if (p.reviving) flags |= FLAG.REVIVE;
       if (p.gliding && p.chute === false && !p.riding) flags |= FLAG.FREEFALL;
       const slot = p.slots[p.active];
-      entries.set(p.id, [p.id, r2(p.x), r2(p.y), r2(p.z), r3(p.yaw), r3(p.pitch), Math.max(0, Math.ceil(p.hp)), Math.ceil(p.armor), flags, weaponIndex(slot ? slot.w : 'blade'), p.kills, slot ? slot.r : 0, p.vest * 4 + p.helmet, p.heal ? p.heal.i + 1 : 0]);
+      entries.set(p.id, [p.id, r2(p.x), r2(p.y), r2(p.z), r3(p.yaw), r3(p.pitch), Math.max(0, Math.ceil(p.hp)), Math.ceil(p.armor), flags, weaponIndex(slot ? slot.w : 'blade'), p.kills, slot ? slot.r : 0, p.vest * 4 + p.helmet, p.heal ? p.heal.i + 1 : 0, slot ? slot.att | 0 : 0, p.bp]);
       // Für alle Spieler: nur Status und Eliminierungen (für Übersicht und Killfeed), keine Position
       roster.push([p.id, p.alive ? 1 : 0, p.kills]);
     }
@@ -2525,12 +2615,13 @@ export class Room {
         // Als Mitfahrer: [Fahrzeug-ID, Platz]
         vs: viewer.vehicle && viewer.seat > 0 ? [viewer.vehicle.id, viewer.seat] : 0,
         // Waffen: [Index, alle Schuss, Seltenheit, davon im Magazin]
-        sl: viewer.slots.map((sl) => (sl ? [WEAPON_IDS.indexOf(sl.w), sl.ammo, sl.r, magOf(sl)] : null)),
+        // Index 4: Aufsätze (Bitfeld, shared/attachments.js)
+        sl: viewer.slots.map((sl) => (sl ? [WEAPON_IDS.indexOf(sl.w), sl.ammo, sl.r, magOf(sl), sl.att | 0] : null)),
         // Nachladen: [vergangene Zeit, Dauer] oder 0
         rl: viewer.reload ? [r2(viewer.reload.t), r2(viewer.reload.time)] : 0,
         ac: viewer.active,
         gr: [viewer.gren[0], viewer.gren[1]], // Granaten [Spreng, Rauch]
-        eq: [viewer.vest, viewer.helmet], // Weste und Helm (Stufe 0–3)
+        eq: [viewer.vest, viewer.helmet, viewer.bp], // Weste, Helm und Rucksack (Stufe 0–3)
         hi: viewer.heals.slice(), // Heil-Items [Verband, Medikit, Schildtrank]
         hl: viewer.heal ? [viewer.heal.i, r2(viewer.heal.t), viewer.heal.time] : 0, // laufende Heilung
         gh: viewer.grenHold,
@@ -2594,6 +2685,13 @@ function serializeDrive(v) {
 }
 
 // Feld 0: Energieklinge, danach so viele Waffenplätze, wie die Figur tragen kann
+// Alle passenden Aufsätze (Versorgungskiste): bestes Visier (das letzte passende in ATTACH_IDS), Schalldämpfer, Magazin
+function bestAttachments(w) {
+  let m = 0;
+  for (const id of ATTACH_IDS) if (id && attachFits(id, w)) m = withAttach(m, id);
+  return m;
+}
+
 function emptySlots(stats) {
   return [{ w: 'blade', r: 0, ammo: 0 }, ...Array(stats.slots).fill(null)];
 }
@@ -2604,6 +2702,9 @@ export function serializeLoot(it) {
     o.w = it.w;
     o.r = it.r;
     o.a = it.a;
+    if (it.m) o.m = it.m;
+  } else if (it.t === 'backpack' || it.t === 'attach') {
+    o.r = it.r;
   } else if (it.t === 'vest' || it.t === 'helmet') {
     o.r = it.r;
     if (it.t === 'vest') o.a = it.a;
