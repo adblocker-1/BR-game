@@ -6,6 +6,14 @@
 
 export const CHANGELOG = [
   {
+    version: '1.49.1',
+    date: '2026-12-19',
+    title: 'Replays show shield domes and radio towers',
+    changes: [
+      { type: 'fix', text: 'Replays now show shield domes and used radio towers, like in the live match.' },
+    ],
+  },
+  {
     version: '1.49.0',
     date: '2026-12-19',
     title: 'Replays, anti-cheat, controller support and free key bindings',
