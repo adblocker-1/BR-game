@@ -552,7 +552,8 @@ export class Hud {
 }
 
 export class Menu {
-  constructor({ onPlay, onCharacterChange, onInspect, onSensitivity, getGraphics, onGraphics, onPrefs, onPlayer }) {
+  constructor({ onPlay, onCharacterChange, onInspect, onSensitivity, getGraphics, onGraphics, onPrefs, onPlayer, onMapChange }) {
+    this.onMapChange = onMapChange; // Hintergrund im Menü wechselt zur gewählten Karte
     this.onPlay = onPlay;
     this.onPlayer = onPlayer;
     this.onPrefs = onPrefs; // Auswahl geändert (für die Party)
@@ -576,6 +577,29 @@ export class Menu {
       b.addEventListener('click', () => this.selectMap(m.id));
       $('map-list').append(b);
     }
+    // Es steht immer nur die gewählte Karte da; das Kartensymbol (oder ein Klick aufs Foto) klappt die Auswahl auf
+    const pick = document.querySelector('.map-pick');
+    const switchBtn = $('map-switch');
+    const setPicking = (on) => {
+      pick.classList.toggle('open', on);
+      switchBtn.setAttribute('aria-expanded', String(on));
+      if (on) pick.querySelector('.map-card[aria-checked="true"]')?.focus();
+    };
+    switchBtn.addEventListener('click', () => setPicking(!pick.classList.contains('open')));
+    $('map-list').addEventListener('click', (e) => {
+      if (!e.target.closest('.map-card')) return;
+      setPicking(!pick.classList.contains('open') ? true : false);
+    });
+    document.addEventListener('pointerdown', (e) => {
+      if (pick.classList.contains('open') && !pick.contains(e.target)) setPicking(false);
+    });
+    pick.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && pick.classList.contains('open')) {
+        e.stopPropagation();
+        setPicking(false);
+        switchBtn.focus();
+      }
+    });
     // Modus: Solo, Duo (2er-Teams) oder Squad (4er-Teams); freie Teamplätze bekommen KI-Teammitglieder
     this.team = sanitizeTeamSize(Number(localStorage.getItem('kumo.team')) || 1);
     const sub = { 1: 'Every player for themselves', 2: 'Teams of 2', 4: 'Teams of 4' };
@@ -586,10 +610,25 @@ export class Menu {
       b.className = 'map-card team-card';
       b.dataset.team = String(size);
       b.setAttribute('role', 'radio');
-      b.innerHTML = `<img src="${import.meta.env.BASE_URL}menu/modus-${photo[size]}.webp" alt="" loading="lazy"><b>${teamModeName(size)}</b><small>${sub[size]}</small>`;
-      b.addEventListener('click', () => this.selectTeam(size));
+      // Ein Knopf zeigt den gewählten Modus mit 1, 2 oder 4 Figuren; jeder Klick schaltet weiter
+      const person = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="7.5" r="4.2"/><path d="M3.5 22C3.5 15.5 7.5 13.2 12 13.2S20.5 15.5 20.5 22Z"/></svg>';
+      const next = '<svg class="team-next" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12A8 8 0 0 1 18 6.5M20 12A8 8 0 0 1 6 17.5M18 2.5V6.5H14M6 21.5V17.5H10"/></svg>';
+      b.innerHTML = `<span class="team-icons team-${photo[size]}">${person.repeat(size)}</span><b>${teamModeName(size)}</b><small>${sub[size]}</small>${next}`;
+      b.title = 'Click to switch between Solo, Duo and Squad';
+      b.addEventListener('click', () => {
+        const i = TEAM_SIZES.indexOf(this.team);
+        this.selectTeam(TEAM_SIZES[(i + 1) % TEAM_SIZES.length]);
+        $('team-list').querySelector('[aria-checked="true"]')?.focus({ focusVisible: false });
+      });
       $('team-list').append(b);
     }
+    $('team-list').addEventListener('keydown', (e) => {
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+      e.preventDefault();
+      const i = TEAM_SIZES.indexOf(this.team) + (e.key === 'ArrowRight' ? 1 : -1);
+      this.selectTeam(TEAM_SIZES[Math.max(0, Math.min(TEAM_SIZES.length - 1, i))]);
+      $('team-list').querySelector('[aria-checked="true"]')?.focus();
+    });
     localStorage.removeItem('kumo.view'); // alte Wahl „3./1. Person“ (gibt es seit 1.35.0 nicht mehr)
     this.selectMap(this.map);
     this.selectTeam(this.team);
@@ -681,6 +720,7 @@ export class Menu {
     $('map-tagline').textContent = m.tagline;
     $('map-stage').style.setProperty('--map-img', `url('${import.meta.env.BASE_URL}${m.preview}')`);
     $('map-stage').dataset.map = m.id;
+    this.onMapChange?.(m.id);
     this.updateHints();
     this.onPrefs?.();
   }

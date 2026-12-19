@@ -1,4 +1,5 @@
 // Einstiegspunkt des Browser-Clients: verbindet Menüs, Netzwerk und Spielansicht.
+import { setupMainNav } from './mainnav.js';
 import { isSoftwareRenderer } from './graphics.js';
 import './styles.css';
 import './showcase.css';
@@ -8,6 +9,7 @@ import './victory.css';
 import './squad.css';
 import './auth.css';
 import './social.css';
+import './mainnav.css';
 import { Net } from './net.js';
 import { Input } from './input.js';
 import { Sfx } from './audio.js';
@@ -31,6 +33,7 @@ import { ChatBox } from './chat.js';
 import { SocialUi } from './social.js';
 import { LiveContent } from './live.js';
 import './live.css';
+import './playpanel.css';
 import { EVENTS } from '../../shared/events.js';
 import { ReplayUi, parseReplayRef, rememberReplay } from './replay.js';
 
@@ -52,6 +55,7 @@ const menu = new Menu({
   onPlay: (mode, values) => play(mode, values),
   onInspect: (delta, view) => game.inspectCharacter(delta, view),
   onCharacterChange: (id) => game.showMenuScene(id),
+  onMapChange: (id) => game.setMenuMap(id),
   onSensitivity: (v) => input.setSensitivity(v),
   getGraphics: () => game.graphics,
   onGraphics: (next) => game.setGraphics(next),
@@ -59,6 +63,7 @@ const menu = new Menu({
   onPrefs: () => social?.sendPrefs(),
 });
 setupChangelog(document.querySelector('[data-dialog="changelog"]'), $('changelog'));
+setupMainNav(document.querySelector('.main-nav'));
 showGpuInfo(game.gpu);
 
 // Welche Grafik nutzt der Browser? Im Grafikmenü anzeigen und im Hauptmenü warnen, wenn ohne
