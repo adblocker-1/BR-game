@@ -89,7 +89,7 @@ body.paper #menu .match-options .private-btn {
 .party-strip b { font-family: var(--serif, serif); font-style: italic; font-size: 1rem; }
 .party-strip small { color: var(--ink-2, #5b4a36); }
 /* Party-Mitglied (nicht die Führung): statt der Startknöpfe der Party-Zettel */
-#menu .launch.party-follower :is(#btn-single, #btn-multi, .room-row) { display: none; }
+#menu .launch.party-follower :is(#btn-single, #btn-multi, .room-row, .ranked-toggle) { display: none; }
 #menu .launch.party-follower .party-strip { padding: 14px 14px; font-size: .92rem; }
 #menu .launch.party-follower .party-strip small { color: var(--indigo, #2e4a7d); font-weight: 700; font-size: .9rem; }
 

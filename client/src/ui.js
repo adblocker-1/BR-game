@@ -5,6 +5,7 @@ import { MAX_HP, MAX_ARMOR, TEAM_SIZES, DOWN_HP } from '../../shared/constants.j
 import { MAPS, getMap } from '../../shared/maps.js';
 import { sanitizeTeamSize, teamModeName, teamPlayerCount } from '../../shared/teams.js';
 import { mountSettingsTabs, mountGraphicsPanel } from './settingsUi.js';
+import { tierBadge } from './profile.js';
 import { HEAL_KINDS, HEALS, TIER_COLORS, vestShield } from '../../shared/gear.js';
 
 // Kleine Symbole für Weste und Helm (Stempel neben dem Namen)
@@ -374,6 +375,23 @@ export class Hud {
     if (text) $('spectate-text').textContent = text;
   }
 
+  // Killcam: Leiste mit der Person, die ausgeschaltet hat (k = eliminated.killer), null = ausblenden
+  killcam(k) {
+    const el = $('killcam');
+    el.classList.toggle('hidden', !k);
+    document.body.classList.toggle('killcam', !!k);
+    if (!k) return;
+    const ch = getCharacter(k.character);
+    $('kc-portrait').src = `${import.meta.env.BASE_URL}portraits/${ch.id}.webp`;
+    $('kc-name').textContent = k.name;
+    $('kc-level').textContent = k.bot ? 'AI' : k.lvl ? `Lv ${k.lvl}` : 'Guest';
+    const weapon = WEAPONS[k.weapon] ? WEAPONS[k.weapon].name : CAUSE_TEXT[k.weapon] || k.weapon || '';
+    $('kc-weapon').textContent = `${weapon} · ${k.dist} m`;
+    $('kc-hp').style.width = `${Math.max(0, Math.min(100, (k.hp / (k.maxHp || MAX_HP)) * 100))}%`;
+    $('kc-armor').style.width = `${Math.max(0, Math.min(100, (k.armor / MAX_ARMOR) * 100))}%`;
+    $('kc-hptext').textContent = `${k.hp} HP${k.armor ? ` · ${k.armor} shield` : ''} left`;
+  }
+
   // mates: IDs des eigenen Teams (werden grün hervorgehoben)
   addFeed(feed, myId, mates = null) {
     const cls = (id) => (id === myId ? 'me' : mates?.has(id) ? 'mate' : '');
@@ -472,8 +490,9 @@ export class Hud {
 }
 
 export class Menu {
-  constructor({ onPlay, onCharacterChange, onInspect, onSensitivity, getGraphics, onGraphics, onPrefs }) {
+  constructor({ onPlay, onCharacterChange, onInspect, onSensitivity, getGraphics, onGraphics, onPrefs, onPlayer }) {
     this.onPlay = onPlay;
+    this.onPlayer = onPlayer;
     this.onPrefs = onPrefs; // Auswahl geändert (für die Party)
     this.partyLock = null; // Text, solange die Party-Führung startet (Knöpfe gesperrt)
     this.busy = false;
@@ -566,6 +585,18 @@ export class Menu {
     mountSettingsTabs($('settings'));
     mountGraphicsPanel({ root: $('gfx-options'), presets: document.querySelector('#settings .gfx-presets'), reset: $('gfx-reset'), get: getGraphics, onChange: onGraphics });
 
+    document.addEventListener('kumo:hints', () => this.updateHints());
+    // Rangliste: Reiter „Overall“ und „Ranked“; Klick auf einen Namen öffnet dessen Profil
+    for (const b of document.querySelectorAll('[data-lbtab]')) {
+      b.addEventListener('click', () => {
+        for (const t of document.querySelectorAll('[data-lbtab]')) t.setAttribute('aria-selected', String(t === b));
+        for (const p of document.querySelectorAll('[data-lbpanel]')) p.hidden = p.dataset.lbpanel !== b.dataset.lbtab;
+      });
+    }
+    $('scores').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-player]');
+      if (btn) this.onPlayer?.(btn.dataset.player);
+    });
     $('btn-single').addEventListener('click', () => this.play('single'));
     $('btn-multi').addEventListener('click', () => this.play('multi'));
     // Neue private Lobby mit zufälligem Code (Karte und Modus wie gewählt, in der Lobby änderbar)
@@ -602,6 +633,8 @@ export class Menu {
   // Untertitel der Startknöpfe passend zu Karte und Modus
   updateHints() {
     if (!this.team) return;
+    // Ranked eingeschaltet: Hinweis kommt von profile.js
+    if ($('ranked-input')?.checked && !$('ranked-input').disabled) return;
     const m = getMap(this.map);
     const n = teamPlayerCount(m.maxPlayers, this.team);
     $('multi-hint').textContent = this.team === 1 ? `Online with up to ${n} players` : `${n / this.team} teams of ${this.team} · AI fills up`;
@@ -679,9 +712,16 @@ export class Menu {
         list.innerHTML = '<li class="muted">No matches played yet.</li>';
       } else {
         list.innerHTML = data.leaderboard
-          .map((r) => `<li><b>${escapeHtml(r.name)}</b> <span>· ${r.wins} wins · ${r.kills} kills · ${r.matches} matches</span></li>`)
+          .map((r) => `<li><button type="button" class="name-link" data-player="${escapeHtml(r.name)}">${escapeHtml(r.name)}</button> <span>· ${r.wins} wins · ${r.kills} kills · ${r.matches} matches</span></li>`)
           .join('');
       }
+      const rk = data.ranked || { players: [] };
+      $('ranked-season').textContent = rk.season ? `Season ${rk.season} · highest Elo rating` : '';
+      $('ranked-board').innerHTML = !data.db
+        ? '<li class="muted">Database unavailable.</li>'
+        : rk.players.length
+          ? rk.players.map((r) => `<li><button type="button" class="name-link" data-player="${escapeHtml(r.name)}">${escapeHtml(r.name)}</button> ${tierBadge(r.rating, { small: true })} <span>· ${r.games} ${r.games === 1 ? 'match' : 'matches'} · ${r.wins} ${r.wins === 1 ? 'win' : 'wins'}</span></li>`).join('')
+          : '<li class="muted">No ranked matches this season yet.</li>';
       const name = this.accountName;
       if (name) {
         const s = await (await fetch(`/api/stats/${encodeURIComponent(name)}`, { cache: 'no-store' })).json();
@@ -718,7 +758,7 @@ export class LobbyView {
     const single = info.mode === 'single';
     const isPrivate = !!info.private;
     const host = info.hostId === myId;
-    const where = single ? 'Single player match' : isPrivate ? 'Private lobby' : info.code ? `Private room ${info.code}` : 'Public multiplayer lobby';
+    const where = single ? 'Single player match' : isPrivate ? 'Private lobby' : info.code ? `Private room ${info.code}` : info.ranked ? 'Ranked lobby' : 'Public multiplayer lobby';
     const team = sanitizeTeamSize(info.team);
     $('lobby-title').textContent = `${where} · ${getMap(info.map).name} · ${teamModeName(team)}`;
     let status;
@@ -741,7 +781,7 @@ export class LobbyView {
 
     const players = info.players.map((p) => `<li>${team > 1 && p.team ? `<span class="team-tag">Team ${p.team}</span> ` : ''}`
       + `${p.party ? `<span class="party-tag" title="Party ${p.party}">Party ${p.party}</span> ` : ''}`
-      + `${escapeHtml(p.name)}${p.id === myId ? ' (you)' : ''}${p.id === info.hostId ? ' ★' : ''}</li>`);
+      + `${p.lvl ? `<span class="lvl-tag">Lv ${p.lvl}</span> ` : ''}${escapeHtml(p.name)}${p.id === myId ? ' (you)' : ''}${p.id === info.hostId ? ' ★' : ''}</li>`);
     // Viele KI-Plätze (bis zu 99) als eine Kachel zusammenfassen statt die Lobby zu fluten
     if (info.bots > 6) players.push(`<li class="bot">+ ${info.bots} AI opponents</li>`);
     else for (let i = 0; i < info.bots; i++) players.push('<li class="bot">AI opponent</li>');

@@ -103,7 +103,7 @@ export class RoomManager {
     return null;
   }
 
-  createRoom(mode, code, ip = null, mapId = undefined, teamSize = 1, view = 'third') {
+  createRoom(mode, code, ip = null, mapId = undefined, teamSize = 1, view = 'third', ranked = false) {
     const id = `${mode === 'single' ? 'S' : 'M'}-${randomBytes(4).toString('hex')}`;
     const map = getMap(mapId);
     const team = sanitizeTeam(teamSize);
@@ -118,6 +118,7 @@ export class RoomManager {
       maxPlayers: teamPlayerCount(mode === 'single' ? map.singlePlayers : map.maxPlayers, team),
       teamSize: team,
       view: sanitizeView(view),
+      ranked: !!ranked,
       lobbyWait: this.config.lobbyWaitSeconds,
       transport: this.transport,
       db: this.db,
@@ -126,7 +127,7 @@ export class RoomManager {
     });
     room.creatorIp = ip;
     this.rooms.set(id, room);
-    this.log.info(`[Raum ${id}] erstellt (${mode}, ${map.name}, ${teamModeName(team)}${code ? `, Code ${code}` : ''})`);
+    this.log.info(`[Raum ${id}] erstellt (${mode}${ranked ? ' Ranked' : ''}, ${map.name}, ${teamModeName(team)}${code ? `, Code ${code}` : ''})`);
     return room;
   }
 
@@ -181,6 +182,16 @@ export class RoomManager {
       if (r && r.state === 'playing' && p?.alive) return fail(`${p.name} is still playing a match. Wait until it ends.`);
     }
 
+    // Ranked: nur Mehrspieler im öffentlichen Matchmaking, nur mit Konto (die Wertung gehört zum Konto)
+    const ranked = mode === 'multi' && data.ranked === true;
+    if (ranked) {
+      if (members.some((m) => !this.identity(m.socket).account)) {
+        return fail(n > 1 ? 'Ranked needs an account for everyone in the party. Sign in to play Ranked.' : 'Ranked needs an account. Sign in to play Ranked.');
+      }
+      if (code || data.private === true) return fail('Ranked uses public matchmaking. Clear the room code to play Ranked.');
+      if (this.db && this.db.available === false) return fail('Ranked is unavailable right now (no database).');
+    }
+
     const key = n > 1 ? partyKey ?? `group-${members[0].socket.id}` : null;
     const ip = members[0].socket.data?.ip || null;
     // Alte Räume verlassen, bevor ein neuer gesucht wird (zählt sonst als belegter Platz)
@@ -217,18 +228,20 @@ export class RoomManager {
       room = this.createRoom('multi', code, ip, mapId, teamSize, view);
     } else {
       // Öffentliches Matchmaking getrennt nach Karte und Teamgröße (alle Partien in der 1. Person)
-      room = [...this.rooms.values()].find((r) => r.mode === 'multi' && !r.code && r.map.id === mapId && r.teamSize === teamSize && r.canJoin(n, key));
+      room = [...this.rooms.values()].find((r) => r.mode === 'multi' && !r.code && r.ranked === ranked && r.map.id === mapId && r.teamSize === teamSize && r.canJoin(n, key));
       if (!room) {
         const refused = this.canCreateRoom(ip);
         if (refused) return fail(refused);
-        room = this.createRoom('multi', null, ip, mapId, teamSize, view);
+        room = this.createRoom('multi', null, ip, mapId, teamSize, view, ranked);
       }
     }
 
     const results = [];
     for (const m of members) {
       const { account, name } = this.identity(m.socket);
-      const player = room.addHuman(m.socket.id, name, sanitizeCharacter(m.character), account ? { id: account.id, name: account.name } : null, key);
+      // Level und Skins des Kontos (geprüft: nur freigeschaltete Skins)
+      const loadout = account ? this.db?.loadout?.(account.id, account.name) || null : null;
+      const player = room.addHuman(m.socket.id, name, sanitizeCharacter(m.character), account ? { id: account.id, name: account.name } : null, key, loadout);
       m.socket.join(room.id);
       this.socketRoom.set(m.socket.id, room.id);
       this.log.info(`[Raum ${room.id}] ${player.name} beigetreten (${room.humans.length}/${room.maxPlayers})${key ? ' mit Party' : ''}`);
@@ -244,6 +257,7 @@ export class RoomManager {
       map: room.map.id,
       team: room.teamSize,
       view: room.view,
+      ranked: room.ranked,
       playerId: player.id,
       name: player.name,
       guest,

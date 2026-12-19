@@ -23,6 +23,8 @@ import './hud.css';
 import { mountKeybindEditor, refreshKeyHints } from './keybinds.js';
 import { setupChangelog } from './changelog.js';
 import { setupAuth, fetchAccount, logout } from './auth.js';
+import { ProgressUi } from './profile.js';
+import './progress.css';
 import { ChatBox } from './chat.js';
 import { SocialUi } from './social.js';
 
@@ -47,6 +49,7 @@ const menu = new Menu({
   onSensitivity: (v) => input.setSensitivity(v),
   getGraphics: () => game.graphics,
   onGraphics: (next) => game.setGraphics(next),
+  onPlayer: (name) => progress.open('stats', name),
   onPrefs: () => social?.sendPrefs(),
 });
 setupChangelog(document.querySelector('[data-dialog="changelog"]'), $('changelog'));
@@ -74,6 +77,18 @@ function showGpuInfo(gpu) {
 function escapeHtml(t) {
   return String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 }
+// Level, Statistikseite, Skins und Ranked (profile.js)
+const progress = new ProgressUi({
+  getAccount: () => account,
+  getCharacter: () => menu.selected,
+  onLook: (look) => game.setMenuLook(look),
+  onSignIn: () => {
+    backToMenu();
+    showAuth('login');
+  },
+});
+$('btn-profile').addEventListener('click', () => progress.open('stats'));
+
 const lobby = new LobbyView({
   onStartNow: () => net.startNow(),
   onLeave: () => backToMenu(),
@@ -163,6 +178,8 @@ function setAccount(next) {
   $('account-name').textContent = account ? account.name : (guestName || 'random name');
   $('account-badge').hidden = !account;
   $('account-action').textContent = account ? 'Sign out' : 'Sign in';
+  // Level, Skins und Ranked-Wertung des Kontos laden (Gast: alles zurücksetzen)
+  progress.refresh();
 }
 
 // Nach An- oder Abmelden neu verbinden und warten, bis der Server die Sitzung bestätigt
@@ -219,6 +236,13 @@ net.on('session', (s) => {
   for (const fn of waiters) fn(s);
 });
 
+// Killcam an/aus (Einstellungen > General), gespeichert im Browser
+function killcamEnabled() {
+  return localStorage.getItem('kumo.killcam') !== 'off';
+}
+$('killcam-toggle').checked = killcamEnabled();
+$('killcam-toggle').addEventListener('change', (e) => localStorage.setItem('kumo.killcam', e.target.checked ? 'on' : 'off'));
+
 // ---------- Ablaufsteuerung ----------
 
 async function play(mode, values) {
@@ -230,8 +254,9 @@ async function play(mode, values) {
   menu.setBusy(true);
   // Während des Beitritts den Hauptthread für die Serverantwort freihalten.
   game.joining = true;
+  const ranked = mode === 'multi' && values.private !== true && progress.ranked();
   const res = await net.join({
-    mode, character: values.character, code: values.code, map: values.map, team: values.team, view: 'first', private: values.private === true,
+    mode, character: values.character, code: ranked ? '' : values.code, map: values.map, team: values.team, view: 'first', private: values.private === true, ranked,
   });
   game.joining = false;
   menu.setBusy(false);
@@ -280,6 +305,7 @@ function backToMenu(message, { leave = true } = {}) {
   game.showMenuScene(menu.selected);
   menu.error(message || '');
   menu.loadLeaderboard();
+  progress.refresh(); // neues Level und neue Skins nach der Partie
 }
 
 function updateLockOverlay() {
@@ -319,6 +345,7 @@ net.on('matchStart', (data) => {
   hud.reset();
   hudChat.clear();
   hud.show();
+  progress.renderResult(null);
   game.start(data);
   const bots = data.players.filter((p) => p.bot).length;
   const team = data.team || 1;
@@ -331,7 +358,7 @@ net.on('matchStart', (data) => {
   } else if (data.mode === 'single') notice = `Solo · ${bots} AI opponents`;
   else if (data.humans <= 1) notice = `AI opponents only · ${bots} bots`;
   else notice = `${data.humans} humans · ${bots} AI opponents`;
-  hud.setAiNotice(notice);
+  hud.setAiNotice(data.ranked ? `Ranked · ${notice}` : notice);
   updateLockOverlay();
 });
 
@@ -350,6 +377,8 @@ net.on('eliminated', (d) => {
   if (phase !== 'playing') return;
   myPlace = d.place;
   game.onEliminated();
+  // Killcam: die letzten Sekunden aus der Sicht der Person, die ausgeschaltet hat (abschaltbar in den Einstellungen)
+  const killcam = killcamEnabled() && game.startKillcam(d);
   const SELF_CAUSE = {
     zone: 'Caught by the zone', fall: 'Fell too far', bleed: 'Bled out', fire: 'Burned',
     rocket: 'Hit by your own rocket', frag: 'Hit by your own grenade', explosion: 'Caught in an explosion', crash: 'Caught in an accident',
@@ -358,11 +387,11 @@ net.on('eliminated', (d) => {
   const reason = d.by ? `Eliminated by ${d.by}` : SELF_CAUSE[d.cause] || 'You left the match';
   if (!d.place) {
     // Duo/Squad: Das Team spielt weiter, man schaut zu
-    hud.center('Eliminated, your team fights on', `${reason} · ${d.kills} eliminations · you are spectating your team`, 6000);
+    hud.center('Eliminated, your team fights on', `${reason} · ${d.kills} eliminations · you are spectating your team`, killcam ? 2500 : 6000);
     return;
   }
   const what = (d.team || 1) > 1 ? 'Your team is out' : 'Eliminated';
-  hud.center(`${what} · place ${d.place} of ${d.total}`, `${reason} · ${d.kills} eliminations`, 6000);
+  hud.center(`${what} · place ${d.place} of ${d.total}`, `${reason} · ${d.kills} eliminations`, killcam ? 2500 : 6000);
 });
 
 // Duo/Squad: Das restliche Team ist auch ausgeschieden (man war schon vorher raus)
@@ -414,6 +443,12 @@ net.on('matchEnd', (data) => {
   setTimeout(() => {
     if (phase === 'results') showScreen('results');
   }, 1800);
+});
+
+// Nach der Partie: XP, Level, Erfolge, neue Skins und Ranked-Wertung (kommt direkt nach matchEnd)
+net.on('progress', (d) => {
+  if (phase !== 'results' && phase !== 'playing') return;
+  progress.renderResult(d);
 });
 
 net.on('roomClosed', (d) => {
