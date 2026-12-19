@@ -287,6 +287,7 @@ function enterLobby(res) {
   lobbyChat.clear();
   lobby.error('');
   lobby.render(res.lobby, myId);
+  progress.renderLobby(res.lobby);
   social.renderLobbyInvites(!!res.lobby?.private);
   showScreen('lobby');
 }
@@ -335,6 +336,7 @@ net.on('serverError', (e) => hud.toast(e?.error || 'Server error'));
 net.on('lobby', (info) => {
   if (phase !== 'lobby') return;
   lobby.render(info, myId);
+  progress.renderLobby(info);
   social.renderLobbyInvites(!!info.private);
 });
 
@@ -364,10 +366,15 @@ net.on('matchStart', (data) => {
   else if (data.humans <= 1) notice = `AI opponents only · ${bots} bots`;
   else notice = `${data.humans} humans · ${bots} AI opponents`;
   hud.setAiNotice(data.ranked ? `Ranked · ${notice}` : notice);
+  // Ranked: Der Einsatz ist mit dem Start gezahlt
+  if (data.ranked && data.stake) {
+    hud.toast(data.stake.entry > 0 ? `Ranked entry paid: −${data.stake.entry} RP (${data.stake.before} → ${data.stake.after})` : 'Ranked: no entry in Bronze', 3500);
+    progress.refresh?.();
+  }
   // Tageszeit und Wetter der Partie kurz ansagen (nicht bei Tag und klarem Himmel)
   const cond = game.conditions;
   if (data.mode !== 'training' && cond && (cond.time !== 'day' || cond.weather !== 'clear')) {
-    setTimeout(() => { if (phase === 'playing') hud.toast(conditionsAnnouncement(cond), 4200); }, 1200);
+    setTimeout(() => { if (phase === 'playing') hud.toast(conditionsAnnouncement(cond), 4200); }, data.ranked && data.stake ? 4000 : 1200);
   }
   updateLockOverlay();
 });
@@ -390,6 +397,7 @@ net.on('feed', (feed) => {
 net.on('eliminated', (d) => {
   if (phase !== 'playing') return;
   myPlace = d.place;
+  if (d.place) game.rankedPlace = d.place; // Ranked-Anzeige: Platz steht fest
   game.onEliminated();
   // Killcam: die letzten Sekunden aus der Sicht der Person, die ausgeschaltet hat (abschaltbar in den Einstellungen)
   const killcam = killcamEnabled() && game.startKillcam(d);

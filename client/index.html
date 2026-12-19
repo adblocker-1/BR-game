@@ -295,7 +295,8 @@
           <section data-ppanel="ranked" role="tabpanel" hidden>
             <p id="pf-season" class="small"></p>
             <div id="pf-ranked-card" class="pf-ranked-card"></div>
-            <p class="muted small">Ranked matches are public multiplayer matches for signed-in players. Your placement is compared with every other player (bots count as rating 1000): beating higher-rated players gives more points. The first 5 matches of a season count double. A new season starts every 8 weeks, and your rating moves halfway back to 1000.</p>
+            <p class="muted small">Ranked matches are public multiplayer matches for signed-in players. Every match costs an entry in ranked points (RP) when it starts, and the higher your tier, the higher the entry. Leaving the match does not give it back. After the match you get points for your placement and for eliminations, so a bad match costs points and you can drop a tier. Placements are for 50 players and scale with the number of players or teams. A new season starts every 8 weeks, and your points move halfway back to 1000.</p>
+            <ul id="pf-points" class="pf-points"></ul>
             <ol id="pf-tiers" class="pf-tiers"></ol>
             <h3 class="set-sub">Earlier seasons</h3>
             <ul id="pf-history" class="pf-history"></ul>
@@ -347,6 +348,7 @@
       <div class="panel lobby-panel">
         <h2 id="lobby-title">Lobby</h2>
         <p id="lobby-status" class="lobby-status"></p>
+        <p id="lobby-ranked" class="lobby-ranked" hidden></p>
         <div id="lobby-private" class="lobby-private" hidden>
           <p class="lobby-code">Code <b id="lobby-code"></b> <button id="lobby-copy" type="button" class="small-btn">Copy</button></p>
           <div id="lobby-options" class="lobby-options">
@@ -396,6 +398,7 @@
       <!-- Oben rechts: Übrige, Teams, K. o., darunter die Abschussliste -->
       <div class="hud-tr">
         <div id="alive-info" class="hud-stats"></div>
+        <div id="ranked-live" class="ranked-live hidden" aria-live="off"></div>
         <ul id="killfeed" class="killfeed"></ul>
       </div>
       <!-- Höhenmesser nach dem Absprung vom Drachen: Höhe über dem Boden, Fallgeschwindigkeit, Schirmhöhe -->

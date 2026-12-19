@@ -1,5 +1,6 @@
 // Spielansicht: Three.js-Szene, Client-Vorhersage mit Server-Abgleich, Interpolation, Kamera, Effekte.
 import * as THREE from 'three';
+import { rankedOutcome } from '../../shared/ranked.js';
 import { createWorld, groundHeight, reachableLoot, aimPivot, aimDirection, raycastWorld, canOpenChute, eyeHeight, breakBreakable } from '../../shared/world.js';
 import { HEAL_KINDS, HEALS, pickHeal, healUseful, vestShield, TIER_NAMES, TIER_COLORS, AIRDROP } from '../../shared/gear.js';
 import { BreakablesView, AirdropView, HeldHeal } from './scene/gear.js';
@@ -554,7 +555,21 @@ export class Game {
 
   // ---------- Partie starten/beenden ----------
 
+  // Ranked: Punkte der laufenden Partie. Solange man (bzw. das Team) noch im Spiel ist, zählt der Platz,
+  // den man sicher hat (so viele sind noch übrig); nach dem Ausscheiden der feste Platz.
+  rankedLive(selfP) {
+    const stake = this.rankedStake;
+    if (!stake || this.training) return null;
+    const total = this.teamSize > 1 ? this.teamCount : this.total;
+    const place = this.rankedPlace || Math.max(1, this.teamSize > 1 ? this.aliveTeams : this.aliveCount);
+    const out = rankedOutcome({ rating: stake.before, entry: stake.entry, place, total, kills: selfP ? selfP.kills : 0 });
+    const names = { win: 'Victory', top3: 'Top 3', top10: 'Top 10', half: 'Top half' };
+    return { ...out, place, final: !!this.rankedPlace, placeName: out.placementId ? names[out.placementId] : 'Placement' };
+  }
+
   start(data) {
+    this.rankedStake = data.ranked && data.stake ? data.stake : null;
+    this.rankedPlace = null;
     // Markierungen (Pings) der letzten Partie entfernen
     this.marks ??= new Pings(document.getElementById('pings'));
     this.marks.clear();
@@ -2867,6 +2882,7 @@ export class Game {
     if (this.training) this.updateTrainingPanel();
     else hud.setZone(this.zone);
     hud.setAlive(this.aliveCount, this.total, selfP ? selfP.kills : 0, this.teamSize > 1 ? this.aliveTeams : null);
+    hud.setRankedLive(this.rankedLive(selfP));
     hud.setMe(selfP?.name || '', this.teamSize > 1 ? this.mateColors.get(this.myId) : null);
     this.updateTeamHud(me);
 

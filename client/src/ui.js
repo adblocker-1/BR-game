@@ -290,6 +290,24 @@ export class Hud {
       + stat('alive', 'Alive', `${alive}<i>/${total}</i>`) + stat('kills', 'Kills', kills));
   }
 
+  // Ranked: laufende Punkte der Partie (Einsatz, sicherer Platz, Ausschaltungen); null = aus
+  setRankedLive(r) {
+    const el = $('ranked-live');
+    if (!r) {
+      el.classList.add('hidden');
+      this.rankedKey = null;
+      return;
+    }
+    const key = `${r.entry}|${r.place}|${r.placement}|${r.kills}|${r.after}|${r.final}`;
+    if (key === this.rankedKey) return;
+    this.rankedKey = key;
+    const sign = (n) => (n > 0 ? `+${n}` : n < 0 ? `−${-n}` : '±0');
+    el.classList.remove('hidden');
+    el.innerHTML = `<small>Ranked${r.final ? '' : ' · now'}</small><b class="${r.delta >= 0 ? 'plus' : 'minus'}">${sign(r.delta)} RP</b>`
+      + `<span>Entry ${sign(-r.entry)} · ${r.placeName} ${sign(r.placement)} · Kills ${sign(r.killPoints)}</span>`
+      + `<span class="rl-total">${r.before} → <b>${r.after}</b> RP</span>`;
+  }
+
   // Leistungsanzeige oben (FPS, Ping, Schwankung); null = aus
   setPerf(text) {
     const el = $('fps');
@@ -720,7 +738,7 @@ export class Menu {
           .join('');
       }
       const rk = data.ranked || { players: [] };
-      $('ranked-season').textContent = rk.season ? `Season ${rk.season} · highest Elo rating` : '';
+      $('ranked-season').textContent = rk.season ? `Season ${rk.season} · most ranked points (RP)` : '';
       $('ranked-board').innerHTML = !data.db
         ? '<li class="muted">Database unavailable.</li>'
         : rk.players.length

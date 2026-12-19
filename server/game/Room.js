@@ -126,7 +126,7 @@ export class Room {
     this.fillBots = opts.fillBots !== false;
     this.teamSize = sanitizeTeamSize(opts.teamSize ?? 1);
     this.view = sanitizeView(opts.view);
-    // Ranked: nur angemeldete Spieler, Elo-Wertung nach der Partie (shared/ranked.js)
+    // Ranked: nur angemeldete Spieler, Einsatz beim Start und Punkte nach der Partie (shared/ranked.js)
     this.ranked = !!opts.ranked;
     this.teams = new Map(); // Team-Nummer -> Mitglieder (ab Partiestart)
     this.teamCount = 0;
@@ -558,6 +558,19 @@ export class Room {
     this.airdropRand = mulberry32(this.seed ^ 0xa1d409);
     this.state = 'playing';
 
+    // Ranked: Einsatz sofort zahlen (shared/ranked.js); wer jetzt geht, hat ihn verloren
+    if (this.ranked) {
+      for (const p of this.players.values()) {
+        if (p.isBot || !p.account) continue;
+        try {
+          p.stake = this.db?.rankedStake?.(p.account.id) || null;
+        } catch (err) {
+          this.log.error?.(`[Raum ${this.id}] Ranked-Einsatz fehlgeschlagen: ${err.message}`);
+          p.stake = null;
+        }
+      }
+    }
+
     const roster = [...this.players.values()].map((p) => ({
       id: p.id, name: p.name, character: p.character, bot: p.isBot, team: p.team,
       skin: [p.skins.character, p.skins.weapon], lvl: p.level || 0,
@@ -584,6 +597,7 @@ export class Room {
         view: this.view,
         cond: this.conditions,
         ranked: this.ranked,
+        stake: p.stake ? { entry: p.stake.entry, before: p.stake.before, after: p.stake.after, season: p.stake.season } : null,
       });
     }
     this.log.info?.(`[Raum ${this.id}] Partie gestartet: ${humanCount} Mensch(en), ${this.players.size - humanCount} KI`);
@@ -2363,7 +2377,7 @@ export class Room {
           return {
             ...s, isBot: s.bot, accountId: account?.id || null, accountName: account?.name || null,
             headshots: p?.headshots || 0, revives: p?.revives || 0, longestKill: p?.longestKill || 0,
-            weaponKills: p?.weaponKills || {}, seconds: this.survivalSeconds(p),
+            weaponKills: p?.weaponKills || {}, seconds: this.survivalSeconds(p), stake: p?.stake || null,
           };
         }),
       });
