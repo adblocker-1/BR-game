@@ -610,9 +610,20 @@ export class Menu {
       b.dataset.team = String(size);
       b.setAttribute('role', 'radio');
       b.innerHTML = `<img src="${import.meta.env.BASE_URL}menu/modus-${photo[size]}.webp" alt="" loading="lazy"><b>${teamModeName(size)}</b><small>${sub[size]}</small>`;
-      b.addEventListener('click', () => this.selectTeam(size));
+      // Schalter: Klick auf die schon gewählte Stellung schaltet zur nächsten weiter
+      b.addEventListener('click', () => {
+        const i = TEAM_SIZES.indexOf(size);
+        this.selectTeam(this.team === size ? TEAM_SIZES[(i + 1) % TEAM_SIZES.length] : size);
+      });
       $('team-list').append(b);
     }
+    $('team-list').addEventListener('keydown', (e) => {
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+      e.preventDefault();
+      const i = TEAM_SIZES.indexOf(this.team) + (e.key === 'ArrowRight' ? 1 : -1);
+      this.selectTeam(TEAM_SIZES[Math.max(0, Math.min(TEAM_SIZES.length - 1, i))]);
+      $('team-list').querySelector('[aria-checked="true"]')?.focus();
+    });
     localStorage.removeItem('kumo.view'); // alte Wahl „3./1. Person“ (gibt es seit 1.35.0 nicht mehr)
     this.selectMap(this.map);
     this.selectTeam(this.team);

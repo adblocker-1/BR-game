@@ -42,20 +42,38 @@ body.paper #menu .launch .match-options .map-pick.open #map-list .map-card small
 body.paper #menu .launch .match-options .map-pick.open #map-list .map-card[aria-checked="true"] { transform: rotate(-1deg) scale(1.03); box-shadow: 0 0 0 2px var(--stamp), 3px 5px 0 #2a211855; }
 body.paper #menu .launch .match-options .map-pick.open .map-switch { top: auto; bottom: 4px; }
 
-/* Modus: Reiter statt Fotos */
-body.paper #menu .launch .match-options #team-list { gap: 0; padding: 0; border: 1.5px solid var(--ink); background: #fffdf680; }
+/* Modus: Schiebeschalter Solo / Duo / Squad – der Knopf gleitet unter die gewählte Stellung */
+body.paper #menu .launch .match-options #team-list {
+  position: relative; display: grid; grid-template-columns: repeat(3, 1fr); gap: 0; padding: 4px;
+  border: 1.5px solid var(--ink); border-radius: 22px; background: #2a211814; box-shadow: inset 0 2px 4px #2a211830;
+}
+body.paper #menu .launch .match-options #team-list::after {
+  content: ''; position: absolute; top: 4px; bottom: 4px; left: 4px; width: calc((100% - 8px) / 3); z-index: 0;
+  border-radius: 18px; border: 1.5px solid var(--ink);
+  background: linear-gradient(180deg, #ffe58a, #ffd24a); box-shadow: 2px 3px 0 #2a211855;
+  transition: transform .22s cubic-bezier(.3, 1.4, .5, 1);
+}
+body.paper #menu .launch .match-options #team-list:has(.team-card:nth-child(2)[aria-checked="true"])::after { transform: translateX(100%); }
+body.paper #menu .launch .match-options #team-list:has(.team-card:nth-child(3)[aria-checked="true"])::after { transform: translateX(200%); }
 body.paper #menu .launch .match-options #team-list .team-card {
-  padding: 6px 0; background: none; box-shadow: none; transform: none; filter: none; text-align: center;
+  position: relative; z-index: 1; display: grid; justify-items: center; gap: 1px; padding: 5px 0 4px;
+  background: none; box-shadow: none; transform: none; filter: none; border-radius: 18px; text-align: center;
 }
-body.paper #menu .launch .match-options #team-list .team-card + .team-card { border-left: 1.5px solid var(--ink); }
 body.paper #menu .launch .match-options #team-list .team-card :is(img, small) { display: none; }
-body.paper #menu .launch .match-options #team-list .team-card b { padding: 0; font-size: 14px; color: var(--ink-2); }
-body.paper #menu .launch .match-options #team-list .team-card:hover { background: var(--note); }
-body.paper #menu .launch .match-options #team-list .team-card[aria-checked="true"] {
-  background: linear-gradient(transparent 12%, #ffd95ad9 12% 88%, transparent 88%); transform: none; box-shadow: none;
+body.paper #menu .launch .match-options #team-list .team-card b { padding: 0; font-size: 14px; color: var(--ink-2); transition: color .15s; }
+/* Punkte zeigen die Teamgröße */
+body.paper #menu .launch .match-options #team-list .team-card::after {
+  font: 700 8px/1 var(--type); letter-spacing: 2px; color: var(--ink-2); opacity: .6;
 }
+body.paper #menu .launch .match-options #team-list .team-card[data-team="1"]::after { content: '●'; }
+body.paper #menu .launch .match-options #team-list .team-card[data-team="2"]::after { content: '●●'; }
+body.paper #menu .launch .match-options #team-list .team-card[data-team="4"]::after { content: '●●●●'; }
+body.paper #menu .launch .match-options #team-list .team-card:hover b { color: var(--ink); }
+body.paper #menu .launch .match-options #team-list .team-card[aria-checked="true"] { background: none; transform: none; box-shadow: none; }
 body.paper #menu .launch .match-options #team-list .team-card[aria-checked="true"] b { color: var(--ink); }
+body.paper #menu .launch .match-options #team-list .team-card[aria-checked="true"]::after { opacity: 1; color: var(--stamp); }
 body.paper #menu .launch .match-options #team-list .team-card[aria-checked="true"]::before { display: none; }
+body.paper #menu .launch .match-options #team-list .team-card:focus-visible { outline: 2px dashed var(--stamp); outline-offset: -3px; }
 
 /* Ranked und Event: je eine Zeile, Hinweis direkt hinter dem Titel */
 #menu .launch .toggle-row { display: grid; gap: 4px; }
