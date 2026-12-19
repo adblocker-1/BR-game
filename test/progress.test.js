@@ -392,4 +392,15 @@ test('Ranked-Beitritt: nur mit Konto, ohne Raumcode, eigene Räume', () => {
   // Einzelspieler ist nie Ranked
   const single = manager.join(sock('d', 'h1'), { mode: 'single', ranked: true });
   assert.equal(manager.rooms.get(single.room).ranked, false);
+  // Private Lobby ist nie Ranked
+  const priv = manager.join(sock('e', 'h2'), { mode: 'multi', ranked: true, private: true });
+  assert.equal(priv.ok, false);
+  // Party: alle brauchen ein Konto; mit Konten kommen alle zusammen in einen Ranked-Raum (Duo, ein Team)
+  const mixed = manager.joinGroup([{ socket: sock('p1', 'h1'), character: 'aiko' }, { socket: sock('p2', null), character: 'aiko' }], { mode: 'multi', ranked: true, team: 2 }, 'P1');
+  assert.ok(mixed.every((r) => !r.ok && /everyone in the party/.test(r.error)));
+  const duo = manager.joinGroup([{ socket: sock('q1', 'h1'), character: 'aiko' }, { socket: sock('q2', 'h2'), character: 'aiko' }], { mode: 'multi', ranked: true, team: 2 }, 'P2');
+  assert.ok(duo.every((r) => r.ok && r.ranked));
+  assert.equal(duo[0].room, duo[1].room);
+  const duoRoom = manager.rooms.get(duo[0].room);
+  assert.equal(duoRoom.players.get(duo[1].playerId).level, 4);
 });
