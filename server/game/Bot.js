@@ -715,8 +715,13 @@ export class BotBrain {
       intent.fire = false;
       return;
     }
-    // Daneben: keinen Schritt aufs Gleis
-    if (intent.x > 0 && Math.abs(p.y - sched.y) < 2 && p.x < sched.x && p.x > west - 3) intent.x = 0;
+    // Daneben (auch oben auf einem abgestellten Zug): keinen Schritt aufs Gleis und kein Befreiungssprung,
+    // der die Figur in eine zufällige Richtung und womöglich zurück aufs Gleis wirft
+    if (p.y > sched.y - 2 && p.x < sched.x && p.x > west - 3) {
+      if (intent.x > 0) intent.x = 0;
+      this.unstickTimer = 0;
+      this.stuck.t = 0;
+    }
   }
 
   // Festhängen erkennen und mit Seitwärtssprung befreien
