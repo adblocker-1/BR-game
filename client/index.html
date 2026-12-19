@@ -61,6 +61,12 @@
           </div>
         </nav>
         <span id="conn-status" class="conn" role="status">Connecting …</span>
+        <div id="account-box" class="account-box" aria-live="polite">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21C4 15 20 15 20 21"/></svg>
+          <span class="acc-who"><span id="account-label">Guest:</span> <b id="account-name">…</b></span>
+          <span id="account-badge" class="account-badge" hidden>Account</span>
+          <button id="account-action" type="button" class="account-action">Sign in</button>
+        </div>
         <button data-dialog="changelog" type="button" class="nav-icon" aria-label="What's new" title="What's new">
           <svg viewBox="0 0 24 24"><path d="M5 3H15L19 7V21H5ZM15 3V7H19M8 11H16M8 15H16M8 18H13"/></svg>
         </button>
@@ -100,14 +106,15 @@
           </div>
           <div class="match-options">
             <span class="pick-label" aria-hidden="true">Map</span>
-            <div id="map-list" class="map-list" role="radiogroup" aria-label="Map"></div>
+            <div class="map-pick">
+              <div id="map-list" class="map-list" role="radiogroup" aria-label="Map"></div>
+              <button id="map-switch" type="button" class="map-switch" aria-expanded="false" aria-label="Change map" title="Change map">
+                <svg viewBox="0 0 24 24"><path d="M3 6 9 3 15 6 21 3V18L15 21 9 18 3 21ZM9 3V18M15 6V21"/></svg>
+                <span>Change</span>
+              </button>
+            </div>
             <span class="pick-label" aria-hidden="true">Mode</span>
             <div id="team-list" class="map-list team-list" role="radiogroup" aria-label="Mode: Solo, Duo or Squad"></div>
-            <div id="account-box" class="account-box" aria-live="polite">
-              <span id="account-label">Guest:</span> <b id="account-name">…</b>
-              <span id="account-badge" class="account-badge" hidden>Account</span>
-              <button id="account-action" type="button" class="account-action">Sign in</button>
-            </div>
             <div id="party-strip" class="party-strip" hidden aria-live="polite"></div>
             <div class="toggle-row">
               <label class="ranked-toggle">

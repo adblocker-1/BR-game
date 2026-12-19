@@ -15,11 +15,32 @@ body.paper #menu .launch { transform: rotate(-.6deg); }
 body.paper #menu .launch .pick-label { margin: 0 0 -3px 2px; font-size: 9px; }
 body.paper #menu .launch .pick-label:first-child { margin-top: 2px; }
 
-/* Karten: kleine Fotos ohne Untertitel */
-body.paper #menu .launch .match-options #map-list { gap: 8px; }
-body.paper #menu .launch .match-options #map-list .map-card img { aspect-ratio: 16 / 8; }
-body.paper #menu .launch .match-options #map-list .map-card b { font-size: 12px; padding: 2px 0 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-body.paper #menu .launch .match-options .map-list .map-card small { display: none; }
+/* Karte: nur die gewählte als breites Foto; Kartensymbol oder Klick aufs Foto klappt alle Karten auf */
+#menu .launch .map-pick { position: relative; }
+body.paper #menu .launch .match-options #map-list { display: block; padding: 2px 3px; }
+body.paper #menu .launch .match-options #map-list .map-card:not([aria-checked="true"]) { display: none; }
+body.paper #menu .launch .match-options #map-list .map-card[aria-checked="true"] {
+  width: 100%; transform: rotate(-.6deg); box-shadow: 2px 3px 0 #2a211840; padding: 5px 5px 0;
+}
+body.paper #menu .launch .match-options #map-list .map-card[aria-checked="true"]::before { display: none; }
+body.paper #menu .launch .match-options #map-list .map-card img { aspect-ratio: 16 / 6.2; }
+body.paper #menu .launch .match-options #map-list .map-card b { font-size: 17px; text-align: left; padding: 4px 2px 0; }
+body.paper #menu .launch .match-options #map-list .map-card small { display: block; text-align: left; font-size: 10px; padding: 0 2px 5px; }
+body.paper #menu .launch .match-options .map-switch {
+  -webkit-mask: none; mask: none; position: absolute; z-index: 3; right: 14px; top: 12px; height: 30px; padding: 0 10px; gap: 6px;
+  font: 700 11px var(--type); font-style: normal; text-transform: uppercase; letter-spacing: .04em;
+  background: var(--paper-bg); border: 1.5px solid var(--ink); box-shadow: 2px 3px 0 #2a211840;
+}
+body.paper #menu .launch .match-options .map-switch svg { width: 18px; height: 18px; }
+body.paper #menu .launch .match-options .map-switch[aria-expanded="true"] { background: var(--note); }
+/* aufgeklappt: alle Karten als kleine Fotos, das Blatt wächst nach oben */
+body.paper #menu .launch .match-options .map-pick.open #map-list { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding-bottom: 42px; }
+body.paper #menu .launch .match-options .map-pick.open #map-list .map-card { display: block; width: auto; padding: 4px 4px 0; }
+body.paper #menu .launch .match-options .map-pick.open #map-list .map-card img { aspect-ratio: 16 / 8; }
+body.paper #menu .launch .match-options .map-pick.open #map-list .map-card b { font-size: 13px; text-align: center; padding: 2px 0 0; }
+body.paper #menu .launch .match-options .map-pick.open #map-list .map-card small { text-align: center; font-size: 9px; padding: 0 0 4px; }
+body.paper #menu .launch .match-options .map-pick.open #map-list .map-card[aria-checked="true"] { transform: rotate(-1deg) scale(1.03); box-shadow: 0 0 0 2px var(--stamp), 3px 5px 0 #2a211855; }
+body.paper #menu .launch .match-options .map-pick.open .map-switch { top: auto; bottom: 4px; }
 
 /* Modus: Reiter statt Fotos */
 body.paper #menu .launch .match-options #team-list { gap: 0; padding: 0; border: 1.5px solid var(--ink); background: #fffdf680; }
@@ -27,7 +48,7 @@ body.paper #menu .launch .match-options #team-list .team-card {
   padding: 6px 0; background: none; box-shadow: none; transform: none; filter: none; text-align: center;
 }
 body.paper #menu .launch .match-options #team-list .team-card + .team-card { border-left: 1.5px solid var(--ink); }
-body.paper #menu .launch .match-options #team-list .team-card img { display: none; }
+body.paper #menu .launch .match-options #team-list .team-card :is(img, small) { display: none; }
 body.paper #menu .launch .match-options #team-list .team-card b { padding: 0; font-size: 14px; color: var(--ink-2); }
 body.paper #menu .launch .match-options #team-list .team-card:hover { background: var(--note); }
 body.paper #menu .launch .match-options #team-list .team-card[aria-checked="true"] {
@@ -35,10 +56,6 @@ body.paper #menu .launch .match-options #team-list .team-card[aria-checked="true
 }
 body.paper #menu .launch .match-options #team-list .team-card[aria-checked="true"] b { color: var(--ink); }
 body.paper #menu .launch .match-options #team-list .team-card[aria-checked="true"]::before { display: none; }
-
-/* Konto in einer Zeile */
-body.paper #menu .launch .account-box { margin: 0; padding: 4px 8px; flex-wrap: nowrap; min-width: 0; }
-body.paper #menu .launch .account-box b { font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 
 /* Ranked und Event: je eine Zeile, Hinweis direkt hinter dem Titel */
 #menu .launch .toggle-row { display: grid; gap: 4px; }

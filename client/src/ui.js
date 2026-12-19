@@ -576,6 +576,29 @@ export class Menu {
       b.addEventListener('click', () => this.selectMap(m.id));
       $('map-list').append(b);
     }
+    // Es steht immer nur die gewählte Karte da; das Kartensymbol (oder ein Klick aufs Foto) klappt die Auswahl auf
+    const pick = document.querySelector('.map-pick');
+    const switchBtn = $('map-switch');
+    const setPicking = (on) => {
+      pick.classList.toggle('open', on);
+      switchBtn.setAttribute('aria-expanded', String(on));
+      if (on) pick.querySelector('.map-card[aria-checked="true"]')?.focus();
+    };
+    switchBtn.addEventListener('click', () => setPicking(!pick.classList.contains('open')));
+    $('map-list').addEventListener('click', (e) => {
+      if (!e.target.closest('.map-card')) return;
+      setPicking(!pick.classList.contains('open') ? true : false);
+    });
+    document.addEventListener('pointerdown', (e) => {
+      if (pick.classList.contains('open') && !pick.contains(e.target)) setPicking(false);
+    });
+    pick.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && pick.classList.contains('open')) {
+        e.stopPropagation();
+        setPicking(false);
+        switchBtn.focus();
+      }
+    });
     // Modus: Solo, Duo (2er-Teams) oder Squad (4er-Teams); freie Teamplätze bekommen KI-Teammitglieder
     this.team = sanitizeTeamSize(Number(localStorage.getItem('kumo.team')) || 1);
     const sub = { 1: 'Every player for themselves', 2: 'Teams of 2', 4: 'Teams of 4' };

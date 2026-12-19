@@ -128,6 +128,11 @@ export class PadNav {
       if (top.dispatchEvent(ev)) top.close();
       return;
     }
+    // Aufgeklappte Kartenwahl zuklappen
+    if (document.querySelector('.map-pick.open')) {
+      document.getElementById('map-switch').click();
+      return;
+    }
     // Offenes Dropdown im Hauptmenü zuklappen
     const nav = document.querySelector('.nav-trigger[aria-expanded="true"]');
     if (nav) {

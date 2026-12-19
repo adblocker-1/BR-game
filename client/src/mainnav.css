@@ -40,7 +40,24 @@
 #menu .studio-bar .nav-icon svg { width: 22px; height: 22px; }
 #menu .studio-bar .conn { margin-left: auto; }
 
+/* Konto oben rechts: Name, Level, Anmelden/Abmelden */
+#menu .studio-bar .account-box {
+  display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 6px 0 10px; margin: 0; min-width: 0; max-width: 340px; flex-wrap: nowrap;
+  border: 1.5px solid currentColor; border-radius: 4px; font-size: 12px;
+}
+#menu .studio-bar .account-box > svg { width: 22px; height: 22px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; }
+#menu .studio-bar .acc-who { display: grid; line-height: 1.1; min-width: 0; }
+#menu .studio-bar .acc-who #account-label { font-size: 9px; text-transform: uppercase; letter-spacing: .08em; opacity: .75; }
+#menu .studio-bar .acc-who b { font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#menu .studio-bar .account-badge[hidden] { display: none; }
+#menu .studio-bar .account-box .account-action { height: 30px; padding: 0 10px; font-size: 11px; text-transform: uppercase; white-space: nowrap; }
+
 /* Papier-Look */
+body.paper #menu .studio-bar .account-box { color: var(--ink); background: #fffdf680; border: 1.5px solid var(--ink); border-radius: 2px; box-shadow: 2px 3px 0 #2a211840; font-family: var(--type); }
+body.paper #menu .studio-bar .acc-who #account-label { color: var(--ink-2); }
+body.paper #menu .studio-bar .acc-who b { font: italic 700 16px var(--serif); }
+body.paper #menu .studio-bar .account-box .account-action { box-shadow: none; border: 0; background: var(--ink); color: #fffdf6; }
+body.paper #menu .studio-bar .account-box .account-action:hover { background: var(--stamp); }
 body.paper .studio-bar { clip-path: none; background: none; }
 body.paper .studio-bar::before {
   content: ''; position: absolute; inset: 0; z-index: -1; background: var(--paper-bg); clip-path: var(--torn);
