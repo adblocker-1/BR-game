@@ -11,28 +11,49 @@ import { holdingArm } from './heldMap.js';
 
 // ---------- Westen, Helme, Heil-Items ----------
 
-// Schutzweste: Rumpf mit Platten, Farbe der Stufe
+// Schutzweste: Umriss einer Weste (Schultergurte, Halsausschnitt, Armlöcher) mit Platte vorn,
+// Farbe der Stufe
+let vestShape = null;
+function vestGeometry(depth) {
+  if (!vestShape) {
+    const s = new THREE.Shape();
+    s.moveTo(-0.27, -0.31);
+    s.lineTo(0.27, -0.31);
+    s.lineTo(0.28, 0.06);
+    s.quadraticCurveTo(0.17, 0.1, 0.16, 0.26); // Armloch rechts
+    s.lineTo(0.15, 0.33);
+    s.lineTo(0.07, 0.33);
+    s.quadraticCurveTo(0.0, 0.12, -0.07, 0.33); // Halsausschnitt
+    s.lineTo(-0.15, 0.33);
+    s.lineTo(-0.16, 0.26);
+    s.quadraticCurveTo(-0.17, 0.1, -0.28, 0.06); // Armloch links
+    s.closePath();
+    vestShape = s;
+  }
+  const geo = new THREE.ExtrudeGeometry(vestShape, { depth, bevelEnabled: true, bevelThickness: 0.025, bevelSize: 0.02, bevelSegments: 2, curveSegments: 8 });
+  geo.translate(0, 0, -depth / 2);
+  return geo;
+}
+
 export function createVestMesh(tier) {
   const g = new THREE.Group();
   const col = TIER_COLORS[tier] || '#9fb3c8';
   const cloth = tier >= 3 ? '#3d2f52' : tier === 2 ? '#2f4058' : '#55606b';
-  g.add(mesh(new THREE.BoxGeometry(0.56, 0.62, 0.26), cloth));
-  const plate = mesh(new THREE.BoxGeometry(0.42, 0.36, 0.06), col, { outline: 0.004 });
-  plate.position.set(0, 0.05, 0.15);
+  g.add(mesh(vestGeometry(0.16), cloth));
+  const plate = mesh(new THREE.BoxGeometry(0.3, 0.26, 0.04), col, { outline: 0.004 });
+  plate.position.set(0, 0.02, 0.12);
   g.add(plate);
-  for (const sx of [-1, 1]) {
-    const strap = mesh(new THREE.BoxGeometry(0.12, 0.14, 0.3), cloth, { outline: false });
-    strap.position.set(sx * 0.18, 0.36, 0);
-    g.add(strap);
-    const pouch = mesh(new THREE.BoxGeometry(0.12, 0.12, 0.08), '#c9b48a', { outline: false });
-    pouch.position.set(sx * 0.14, -0.2, 0.16);
+  // Taschenreihe unten
+  for (let i = -1; i <= 1; i++) {
+    const pouch = mesh(new THREE.BoxGeometry(0.13, 0.12, 0.06), '#c9b48a', { outline: false });
+    pouch.position.set(i * 0.16, -0.2, 0.13);
     g.add(pouch);
   }
-  // Stufe als Streifen (1–3)
+  // Stufe als Streifen (1–3) auf der Platte
   for (let i = 0; i < tier; i++) {
-    const s = mesh(new THREE.BoxGeometry(0.06, 0.06, 0.02), '#ffffff', { outline: false });
-    s.position.set(-0.12 + i * 0.12, 0.17, 0.19);
-    g.add(s);
+    const st = mesh(new THREE.BoxGeometry(0.05, 0.05, 0.02), '#ffffff', { outline: false });
+    st.position.set((i - (tier - 1) / 2) * 0.09, 0.1, 0.145);
+    g.add(st);
   }
   return g;
 }
@@ -116,7 +137,9 @@ export function buildGearLoot(item, holder) {
     return TIER_COLORS[item.r || 1];
   }
   if (item.t === 'bandage') {
-    holder.add(createBandageMesh());
+    const b = createBandageMesh();
+    b.scale.setScalar(1.5);
+    holder.add(b);
     return '#f2e6c9';
   }
   if (item.t === 'medkit') {
@@ -602,6 +625,7 @@ export class HeldHeal {
   constructor(camera) {
     this.group = new THREE.Group();
     this.group.visible = false;
+    this.group.layers.set(VIEW_LAYER); // die Pipeline zeichnet die Ich-Sicht nur, wenn ein Kind der Kamera darauf liegt
     camera.add(this.group);
     this.t = 0; // 0 = weg, 1 = im Bild
     this.kind = -1;
@@ -634,7 +658,7 @@ export class HeldHeal {
     if (n !== this.kind && heal) {
       if (this.item) this.item.removeFromParent();
       this.item = createHealHandMesh(n);
-      this.item.scale.setScalar(n === 1 ? 0.32 : 0.42);
+      this.item.scale.setScalar(n === 1 ? 0.22 : 0.42);
       this.group.add(this.item);
       this.kind = n;
       this.setLayer(this.item);
@@ -642,7 +666,7 @@ export class HeldHeal {
     const key = def ? def.id : '';
     if (key !== this.armsKey && def) {
       if (this.arms) for (const a of this.arms) a.removeFromParent();
-      const w = n === 1 ? 0.085 : 0.065;
+      const w = n === 1 ? 0.06 : 0.065;
       this.arms = [
         holdingArm(def, 1, new THREE.Vector3(w, -0.01, 0), new THREE.Vector3(-0.35, 0.55, -0.6)),
         holdingArm(def, -1, new THREE.Vector3(-w, -0.01, 0), new THREE.Vector3(0.35, 0.55, -0.6)),
@@ -669,7 +693,9 @@ export class HeldHeal {
       this.group.position.x = Math.sin(this.spin * 0.5) * 0.01;
     } else if (this.kind === 1) {
       // Medikit: aufklappen, kurz andrücken
-      this.item.rotation.x = -0.5 + Math.sin(p * Math.PI * 6) * 0.05;
+      this.group.position.y += 0.05;
+      this.group.position.z -= 0.06;
+      this.item.rotation.x = -0.35 + Math.sin(p * Math.PI * 6) * 0.05;
       this.group.position.y -= Math.max(0, Math.sin(p * Math.PI * 3)) * 0.02;
     } else {
       // Schildtrank: zum Schluss ansetzen und trinken
