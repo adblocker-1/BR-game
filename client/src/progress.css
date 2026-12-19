@@ -228,12 +228,6 @@ body.paper #menu #btn-multi.ranked { background: linear-gradient(transparent 10%
 .lobby-ranked { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 4px 0 8px; padding: 6px 10px; border: 2px dashed var(--stamp, #c4392f); background: #fff6e8; font: .8rem var(--type, monospace); }
 .lobby-ranked b { color: var(--stamp, #c4392f); }
 .lobby-ranked small { flex-basis: 100%; color: var(--ink-2, #5b4a36); }
-/* HUD: laufende Ranked-Punkte unter den Zählern oben rechts */
-.ranked-live { margin-top: 6px; margin-left: auto; width: max-content; max-width: 340px; display: grid; justify-items: end; gap: 1px; padding: 5px 9px;
-  background: #fffdf6ee; border: 2px solid var(--ink, #2a2118); box-shadow: 2px 3px 0 #2a211840; font: .68rem var(--type, monospace); color: var(--ink, #2a2118); }
-.ranked-live small { font-size: .6rem; letter-spacing: .1em; text-transform: uppercase; color: var(--ink-2, #5b4a36); }
-.ranked-live > b { font: italic 800 1.1rem var(--serif, serif); }
-.ranked-live .plus { color: #2f7a3c; }
-.ranked-live .minus { color: var(--stamp, #c4392f); }
-.ranked-live .rl-total b { color: inherit; }
-body.killcam #hud #ranked-live { display: none; }
+/* HUD: RP der laufenden Ranked-Partie als drittes Zählerfeld */
+#alive-info .stat.rp.plus b { color: #2f7a3c; }
+#alive-info .stat.rp.minus b { color: var(--stamp, #c4392f); }

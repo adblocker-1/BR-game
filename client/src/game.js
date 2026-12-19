@@ -555,16 +555,14 @@ export class Game {
 
   // ---------- Partie starten/beenden ----------
 
-  // Ranked: Punkte der laufenden Partie. Solange man (bzw. das Team) noch im Spiel ist, zählt der Platz,
+  // Ranked: RP dieser Partie (Einsatz eingerechnet). Solange man (bzw. das Team) noch im Spiel ist, zählt der Platz,
   // den man sicher hat (so viele sind noch übrig); nach dem Ausscheiden der feste Platz.
   rankedLive(selfP) {
     const stake = this.rankedStake;
     if (!stake || this.training) return null;
     const total = this.teamSize > 1 ? this.teamCount : this.total;
     const place = this.rankedPlace || Math.max(1, this.teamSize > 1 ? this.aliveTeams : this.aliveCount);
-    const out = rankedOutcome({ rating: stake.before, entry: stake.entry, place, total, kills: selfP ? selfP.kills : 0 });
-    const names = { win: 'Victory', top3: 'Top 3', top10: 'Top 10', half: 'Top half' };
-    return { ...out, place, final: !!this.rankedPlace, placeName: out.placementId ? names[out.placementId] : 'Placement' };
+    return rankedOutcome({ rating: stake.before, entry: stake.entry, place, total, kills: selfP ? selfP.kills : 0 }).delta;
   }
 
   start(data) {
@@ -2881,8 +2879,7 @@ export class Game {
     hud.setSpeedLines(this.graphics.speedlines && this.myAlive && !!this.local && (this.local.sprinting || this.local.gliding || this.local.sliding || (!!drive && Math.abs(drive.speed) > 18)));
     if (this.training) this.updateTrainingPanel();
     else hud.setZone(this.zone);
-    hud.setAlive(this.aliveCount, this.total, selfP ? selfP.kills : 0, this.teamSize > 1 ? this.aliveTeams : null);
-    hud.setRankedLive(this.rankedLive(selfP));
+    hud.setAlive(this.aliveCount, this.total, selfP ? selfP.kills : 0, this.teamSize > 1 ? this.aliveTeams : null, this.rankedLive(selfP));
     hud.setMe(selfP?.name || '', this.teamSize > 1 ? this.mateColors.get(this.myId) : null);
     this.updateTeamHud(me);
 

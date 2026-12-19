@@ -284,28 +284,13 @@ export class Hud {
   }
 
   // Oben rechts als kleine Zählerfelder; teams: lebende Teams (nur Duo/Squad, sonst null)
-  setAlive(alive, total, kills, teams = null) {
+  // rp: Ranked-Punkte der laufenden Partie (null = keine Ranked-Partie)
+  setAlive(alive, total, kills, teams = null, rp = null) {
     const stat = (cls, label, value) => `<span class="stat ${cls}" title="${label}"><small>${label}</small><b>${value}</b></span>`;
+    const rpText = rp === null ? '' : rp > 0 ? `+${rp}` : rp < 0 ? `−${-rp}` : '±0';
     this.set('alive-info', (teams === null ? '' : stat('teams', 'Teams', teams))
-      + stat('alive', 'Alive', `${alive}<i>/${total}</i>`) + stat('kills', 'Kills', kills));
-  }
-
-  // Ranked: laufende Punkte der Partie (Einsatz, sicherer Platz, Ausschaltungen); null = aus
-  setRankedLive(r) {
-    const el = $('ranked-live');
-    if (!r) {
-      el.classList.add('hidden');
-      this.rankedKey = null;
-      return;
-    }
-    const key = `${r.entry}|${r.place}|${r.placement}|${r.kills}|${r.after}|${r.final}`;
-    if (key === this.rankedKey) return;
-    this.rankedKey = key;
-    const sign = (n) => (n > 0 ? `+${n}` : n < 0 ? `−${-n}` : '±0');
-    el.classList.remove('hidden');
-    el.innerHTML = `<small>Ranked${r.final ? '' : ' · now'}</small><b class="${r.delta >= 0 ? 'plus' : 'minus'}">${sign(r.delta)} RP</b>`
-      + `<span>Entry ${sign(-r.entry)} · ${r.placeName} ${sign(r.placement)} · Kills ${sign(r.killPoints)}</span>`
-      + `<span class="rl-total">${r.before} → <b>${r.after}</b> RP</span>`;
+      + stat('alive', 'Alive', `${alive}<i>/${total}</i>`) + stat('kills', 'Kills', kills)
+      + (rp === null ? '' : stat(`rp ${rp >= 0 ? 'plus' : 'minus'}`, 'RP', rpText)));
   }
 
   // Leistungsanzeige oben (FPS, Ping, Schwankung); null = aus
