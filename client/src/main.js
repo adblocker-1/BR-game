@@ -108,7 +108,7 @@ social = new SocialUi({
   onJoinRoom: (code, invite) => {
     if (phase === 'playing' || phase === 'joining' || phase === 'auth') return;
     if (phase !== 'menu') backToMenu();
-    play('multi', { ...menu.values(), code, map: invite.map, team: invite.team });
+    play('multi', { ...menu.values(), code, map: invite.map, team: invite.team, fixedCode: true });
   },
   onPartyChange: () => updatePartyLock(),
   toast: (text) => hud.toast(text, 3500),
@@ -255,7 +255,8 @@ async function play(mode, values) {
   menu.setBusy(true);
   // Während des Beitritts den Hauptthread für die Serverantwort freihalten.
   game.joining = true;
-  const ranked = mode === 'multi' && values.private !== true && progress.ranked();
+  // Ranked nur im öffentlichen Matchmaking: nicht bei privater Lobby, Einladung oder „Nochmal“ mit festem Code
+  const ranked = mode === 'multi' && values.private !== true && !values.fixedCode && progress.ranked();
   const res = await net.join({
     mode, character: values.character, code: ranked ? '' : values.code, map: values.map, team: values.team, view: 'first', private: values.private === true, ranked,
   });
@@ -270,7 +271,7 @@ async function play(mode, values) {
     return;
   }
   // Neue private Lobby: „Nochmal spielen“ kommt mit demselben Code wieder zusammen
-  if (res.code) lastPlay = { mode, values: { ...values, code: res.code, private: false } };
+  if (res.code) lastPlay = { mode, values: { ...values, code: res.code, private: false, fixedCode: true } };
   enterLobby(res);
 }
 

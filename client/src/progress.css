@@ -199,3 +199,18 @@ body.paper #menu #btn-multi.ranked { background: linear-gradient(transparent 10%
 .v-xp:empty { display: none; }
 /* Mit XP-Kasten bleibt die Rangliste kürzer, damit die Knöpfe auch bei 720 px Höhe sichtbar sind */
 .results-panel:has(.results-progress:not(:empty)) .standings-scroll { max-height: min(32vh, 360px); }
+
+/* Ranked-Hinweis in einer Zeile („S1 · Gold 1144“), damit Ranked und Training zusammen nicht höher sind als der Knopf */
+#menu .ranked-toggle small { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+#menu .ranked-toggle .rt-text { gap: 2px; }
+/* Niedrige Fenster (bis ~940 px): engere Abstände, damit Raumcode und „Private lobby“ nicht unter den Rechtslinks landen */
+@media (max-height: 940px) {
+  #menu .match-options { gap: 10px; }
+}
+@media (max-height: 860px) and (min-width: 761px) {
+  #menu .match-options { gap: 8px; padding-top: 5%; padding-bottom: 5%; }
+  body.paper #menu .match-options .map-list .map-card img { aspect-ratio: 16 / 7; }
+  body.paper #menu .match-options .map-list .map-card small { display: none; }
+}
+/* Ranked-Spalte so breit wie ihr Inhalt (Stufenabzeichen nicht abschneiden), Training nimmt den Rest */
+#menu .match-options .extra-row { grid-template-columns: max-content minmax(0, 1fr); }

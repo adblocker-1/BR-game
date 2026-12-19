@@ -6,6 +6,15 @@
 
 export const CHANGELOG = [
   {
+    version: '1.44.1',
+    date: '2026-12-19',
+    title: 'Menu fits on smaller screens',
+    changes: [
+      { type: 'fix', text: 'On screens up to 900 pixels high the room code and the “+ Private lobby” button no longer slide under the links at the bottom. On low screens the map and mode cards get a bit smaller.' },
+      { type: 'fix', text: 'Ranked is switched off for private lobbies: the “+ Private lobby” button is greyed out while Ranked is on, and joining from an invite or playing again in a private lobby never counts for Ranked.' },
+    ],
+  },
+  {
     version: '1.44.0',
     date: '2026-12-19',
     title: 'Day and night, rain, snow, storm and a training ground',

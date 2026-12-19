@@ -250,6 +250,7 @@ export class Room {
   }
 
   // account = { id, name } bei angemeldeten Spielern (Rangliste), sonst null (Gast)
+  // account = { id, name } bei angemeldeten Spielern (Rangliste), sonst null (Gast)
   // party = Schlüssel der Party (gleiche Schlüssel kommen ins selbe Team), null = allein
   // loadout = { level, skins } aus der Datenbank (nur Konten; geprüft in server/progress.js)
   addHuman(socketId, name, character, account = null, party = null, loadout = null) {

@@ -125,10 +125,11 @@ export class ProgressUi {
     const season = seasonAt();
     const r = this.profile?.ranked;
     $('ranked-hint').innerHTML = signedIn
-      ? `Season ${season.number} · ${r ? tierBadge(r.rating, { small: true }) : tierBadge(START_RATING, { small: true })}`
+      ? `S${season.number} ${r ? tierBadge(r.rating, { small: true }) : tierBadge(START_RATING, { small: true })}`
       : 'Sign in to play Ranked';
     const on = this.ranked();
     $('code-input').disabled = on;
+    if ($('btn-private')) $('btn-private').disabled = on; // private Lobbys sind nie gewertet
     document.querySelector('#menu .room')?.classList.toggle('off', on);
     $('btn-multi').classList.toggle('ranked', on);
     $('btn-multi').querySelector('span').firstChild.textContent = on ? 'Ranked match' : 'Multiplayer';
