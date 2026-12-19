@@ -95,7 +95,9 @@ export class LiveContent {
       const ev = EVENTS[c.id];
       input.disabled = false;
       $('event-name').textContent = `Event: ${ev.name}`;
-      $('event-hint').textContent = `${ev.short} · until ${eventTimeLabel(c.end - 60000).replace(/\d\d:\d\d$/, '24:00')}`;
+      // Admin-Event (forced) endet zu beliebiger Zeit, das Wochenende um 24:00
+      const until = c.forced ? eventTimeLabel(c.end) : eventTimeLabel(c.end - 60000).replace(/\d\d:\d\d$/, '24:00');
+      $('event-hint').textContent = `${ev.short} · until ${until}`;
       strip.title = `${ev.desc} Ends in ${untilText(c.end - this.now())}.`;
     } else {
       input.disabled = true;

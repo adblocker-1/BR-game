@@ -1,0 +1,58 @@
+/* Region/Ping im Menü, Betreiberhinweis, Durchsagen (1.54.0) */
+#menu .studio-bar .region-chip, .region-chip {
+  display: inline-flex; gap: 6px; align-items: baseline; margin-right: 14px; padding: 3px 9px; min-height: 0; height: auto;
+  border: 1px solid #ffffff2e; border-radius: 99px; background: #0b162b99; color: inherit;
+  font-weight: 600; font-size: 12px; line-height: 1.2; cursor: default; white-space: nowrap; flex: none; box-shadow: none; text-transform: none; letter-spacing: 0;
+}
+.region-chip span { max-width: 150px; overflow: hidden; text-overflow: ellipsis; }
+body.paper #menu .studio-bar .region-chip {
+  background: transparent; border: 1px dashed var(--ink-2, #5b4a36); border-radius: 2px; color: var(--ink, #2a2118);
+  font-family: var(--type, monospace); transform: none;
+}
+body.paper .region-chip.ping-good b { color: #1f7a4a; }
+body.paper .region-chip.ping-ok b { color: #a26c00; }
+body.paper .region-chip.ping-bad b, body.paper .region-chip.ping-none b { color: #c4392f; }
+.region-chip.multi { cursor: pointer; }
+#menu .region-chip.multi:hover, #menu .region-chip.multi:focus-visible { border-color: var(--sun, #ffda75); }
+.region-chip b { font-weight: 800; }
+.ping-good b, b.ping-good { color: #6cf8c7; }
+.ping-ok b, b.ping-ok { color: #ffd166; }
+.ping-bad b, b.ping-bad, b.ping-none { color: #ff6574; }
+.region-pop {
+  position: absolute; z-index: 30; top: 56px; left: 200px; width: 290px; padding: 10px 14px 12px;
+  background: #101d36f2; border: 1px solid #ffffff2e; border-radius: 10px; box-shadow: 0 12px 30px #0008; color: #eef3ff;
+}
+.region-pop h3 { margin: 2px 0 8px; font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: var(--sun, #ffda75); }
+.region-pop ul { list-style: none; margin: 0; padding: 0; }
+.region-pop li { display: grid; grid-template-columns: 1fr auto auto; gap: 10px; align-items: baseline; padding: 6px 0; border-bottom: 1px solid #ffffff14; }
+.region-pop em { font-size: 11px; color: #9fb0d0; font-style: normal; }
+.region-pop a { color: var(--sun, #ffda75); font-weight: 700; }
+.region-pop p { margin: 8px 0 0; font-size: 11px; color: #9fb0d0; }
+.server-notice {
+  position: absolute; z-index: 5; bottom: 52px; left: 50%; transform: translateX(-50%); max-width: min(720px, 90vw);
+  padding: 7px 14px; border-radius: 8px; background: #183a66e6; border: 1px solid #6aa8ff88; color: #eef3ff; font-size: 13px;
+}
+.server-notice.warning { background: #4a3a10e6; border-color: #ffd16688; }
+.server-notice.maintenance { background: #5a1c24e6; border-color: #ff657488; }
+.server-notice b { text-transform: uppercase; font-size: 11px; letter-spacing: .08em; margin-right: 6px; }
+.server-notice a { color: inherit; margin-left: 6px; }
+#announce {
+  position: fixed; z-index: 1000; top: 18px; left: 50%; transform: translate(-50%, -140%); max-width: min(640px, 92vw);
+  padding: 10px 18px; border-radius: 10px; background: #101d36f2; border: 2px solid var(--sun, #ffda75); color: #fff;
+  font: 600 15px/1.35 "Segoe UI", Arial, sans-serif; box-shadow: 0 10px 30px #0009; transition: transform .35s ease; pointer-events: none;
+}
+#announce.show { transform: translate(-50%, 0); }
+#announce b { display: block; font-size: 11px; text-transform: uppercase; letter-spacing: .12em; color: var(--sun, #ffda75); }
+body.paper .server-notice, body.paper #announce { font-family: var(--type, inherit); }
+
+/* Sperre: bleibt stehen, die Verbindung ist getrennt */
+.ban-box {
+  position: fixed; z-index: 1001; top: 50%; left: 50%; transform: translate(-50%, -50%); width: min(460px, 92vw);
+  padding: 22px 26px; background: #2a1016f5; border: 2px solid #ff6574; border-radius: 12px; color: #fff;
+  font: 15px/1.45 "Segoe UI", Arial, sans-serif; box-shadow: 0 20px 60px #000c; text-align: center;
+}
+.ban-box b { display: block; font-size: 13px; letter-spacing: .14em; text-transform: uppercase; color: #ff8a93; margin-bottom: 6px; }
+.ban-box p { margin: 6px 0; }
+.ban-box .ban-small { font-size: 12px; color: #e7c5c9; }
+.ban-box a { color: #ffd166; }
+.region-chip[hidden] { display: none !important; }

@@ -25,8 +25,10 @@ function minutes(seconds) {
  * @param {string[]} [o.allowedOrigins]
  * @param {object} [o.log]
  * @param {object} [o.limits]     zum Testen: { loginIp, loginName, registerIp }
+ * @param {Function} [o.banFor]   ({ accountId, ip }) => Sperre oder null (Admin-Panel, 1.54.0)
+ * @param {Function} [o.banMessage] Sperre => Text
  */
-export function createAuthRouter({ db, requestIp, allowedOrigins = [], log = console, limits = {} }) {
+export function createAuthRouter({ db, requestIp, allowedOrigins = [], log = console, limits = {}, banFor = () => null, banMessage = () => 'You are banned.' }) {
   const router = express.Router();
   const loginIp = createAttemptLimiter({ windowMs: FIFTEEN_MIN, max: limits.loginIp ?? 20 });
   const loginName = createAttemptLimiter({ windowMs: FIFTEEN_MIN, max: limits.loginName ?? 8 });
@@ -91,6 +93,9 @@ export function createAuthRouter({ db, requestIp, allowedOrigins = [], log = con
       res.status(429).json({ ok: false, error: `Too many new accounts from your address. Please try again in ${minutes(wait)}.` });
       return;
     }
+    // Gesperrte Adresse: keine neuen Konten
+    const ipBan = banFor({ ip: requestIp(req) });
+    if (ipBan) return res.status(403).json({ ok: false, banned: true, error: banMessage(ipBan) });
     const u = checkUsername(req.body?.name);
     if (u.error) return res.status(400).json({ ok: false, field: 'name', error: u.error });
     const p = checkPassword(req.body?.password);
@@ -146,6 +151,8 @@ export function createAuthRouter({ db, requestIp, allowedOrigins = [], log = con
       return;
     }
     loginName.reset(key);
+    const ban = banFor({ accountId: account.id, ip: requestIp(req) });
+    if (ban) return res.status(403).json({ ok: false, banned: true, error: banMessage(ban) });
     db.touchLogin(account.id);
     if (!startSession(req, res, account, req.body?.remember !== false)) return unavailable(res);
     res.json({ ok: true, account: { name: account.name } });

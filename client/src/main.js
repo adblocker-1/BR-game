@@ -31,6 +31,8 @@ import { ChatBox } from './chat.js';
 import { SocialUi } from './social.js';
 import { LiveContent } from './live.js';
 import './live.css';
+import { ServerInfo } from './serverInfo.js';
+import './serverInfo.css';
 import { EVENTS } from '../../shared/events.js';
 import { ReplayUi, parseReplayRef, rememberReplay } from './replay.js';
 
@@ -101,6 +103,31 @@ const live = new LiveContent({
     backToMenu();
     showAuth('login');
   },
+});
+
+// Region und Ping, Betreiberhinweis, Durchsagen, Sperre (serverInfo.js)
+let bannedText = '';
+new ServerInfo({
+  net,
+  isMenu: () => phase === 'menu',
+  onBanned: (text) => {
+    bannedText = text;
+    $('ban-text').textContent = text;
+    $('ban-box').hidden = false;
+    menu.setConnection('bad', 'Banned');
+    if (phase === 'auth') $('auth-error').textContent = text;
+    if (phase === 'menu' || phase === 'auth') menu.error(text);
+    else backToMenu(text, { leave: false });
+  },
+  onEventsChanged: () => live.refresh(),
+});
+
+// Neue Verbindung angenommen (z. B. nach dem Abmelden eines gesperrten Kontos als Gast)
+net.on('session', () => {
+  if (!bannedText) return;
+  bannedText = '';
+  $('ban-box').hidden = true;
+  menu.error('');
 });
 
 const lobby = new LobbyView({
@@ -345,6 +372,11 @@ net.on('connect_error', () => {
   menu.setConnection('bad', 'Server unreachable, retrying …');
 });
 net.on('disconnect', () => {
+  if (bannedText) {
+    menu.setConnection('bad', 'Banned');
+    if (phase === 'lobby' || phase === 'playing' || phase === 'joining') backToMenu(bannedText, { leave: false });
+    return;
+  }
   menu.setConnection('bad', 'Disconnected, reconnecting …');
   if (phase === 'lobby' || phase === 'playing' || phase === 'joining') {
     backToMenu('The connection to the server was lost. Please join again.');
@@ -533,6 +565,10 @@ net.on('progress', (d) => {
 net.on('roomClosed', (d) => {
   if (d?.cheat && (phase === 'lobby' || phase === 'playing' || phase === 'results')) {
     backToMenu(`You were ${d.reason}. The match does not count for you.`);
+    return;
+  }
+  if (d?.admin && (phase === 'lobby' || phase === 'playing' || phase === 'results')) {
+    backToMenu(`You were ${d.reason}.`);
     return;
   }
   if (phase === 'lobby' || phase === 'playing') backToMenu(`Room closed: ${d?.reason || 'unknown'}`);

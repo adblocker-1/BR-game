@@ -327,6 +327,16 @@ All settings are environment variables.
 | `ANTICHEAT` | `on` | `on` = matches with cheats do not count and the player is kicked, `log` = only log, `off` = disabled |
 | `REPLAY_DIR` | `replays/` next to the database | Folder for replays |
 | `REPLAY_DAYS` / `REPLAY_MAX` / `REPLAY_MAX_MB` | `14` / `500` / `2000` | How long, how many and how much disk space replays may use |
+| `ADMIN_PASSWORD` | empty (panel off) | Password for the admin panel at `/admin` (at least 12 characters). Without it `/api/admin` answers 404 |
+| `ADMIN_IPS` | empty | Optional: only these addresses (comma-separated) can open the admin panel |
+| `REGION` / `REGION_NAME` | `eu` / `Europe` | Region of this server, shown in the menu and on `/status` |
+| `REGIONS` | empty | All regions for the region picker: `id\|Name\|https://url`, comma-separated, e.g. `eu\|Europe\|https://kumo.example.de,us\|North America\|https://us.kumo.example.de` |
+
+### Status page and admin panel
+
+- **`/status`** is public: online state, players online and in matches, a 24-hour chart, server load (time per simulation step), services, the operator notice, the current event and your ping. With `REGIONS` it also shows every region. The data comes from `GET /api/status` (no names or addresses, CORS open so other regions can read it), `GET /api/ping` and `GET /api/regions`.
+- **`/admin`** needs `ADMIN_PASSWORD`. It shows all matches and lobbies with their players, everyone online, account search, anti-cheat reports, bans and a log of every admin action. You can kick players, close rooms, ban accounts (1 h to permanent, optionally also the current address for at most 7 days, stored only as an HMAC), start or stop an event for 15 min to 72 h, send an announcement banner to everyone online and set a notice for `/status` and the menu.
+- **Admin security:** the session is a random token in the `kumo_admin` cookie (`HttpOnly`, `SameSite=Strict`, `Path=/api/admin`, `Secure` over HTTPS), valid 12 h and ending after 2 h without activity or on restart. 5 wrong passwords per address and 30 in total per 15 minutes lock the login. Changes are only accepted as JSON from the game's own origin.
 
 ### Built-in protection
 

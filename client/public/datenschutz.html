@@ -36,6 +36,8 @@
       <p>Die IP-Adresse nutzt der Server kurzzeitig im Arbeitsspeicher, um Missbrauch abzuwehren: Er begrenzt Verbindungen, Räume und Anfragen je Adresse und bremst wiederholte Fehlversuche beim Anmelden und Registrieren. Diese Zähler werden nicht dauerhaft gespeichert und verfallen nach kurzer Zeit (Minuten bis wenige Stunden) oder spätestens beim Neustart des Servers.</p>
       <p>Der Webserver (nginx) schreibt bei jedem Abruf einen Eintrag ins Zugriffsprotokoll (IP-Adresse, Zeitpunkt, aufgerufene Adresse, Statuscode, Datenmenge, Referrer und User-Agent). Diese Protokolle dienen der Fehlersuche und Abwehr von Angriffen und werden nach 14 Tagen automatisch gelöscht. Erkennt der Spielserver Missbrauch (z. B. eine Flut von Nachrichten), vermerkt er die IP-Adresse im Systemprotokoll des Servers, das ebenfalls regelmäßig automatisch überschrieben wird.</p>
       <p>Rechtsgrundlage ist Art. 6 Abs. 1 lit. b DSGVO (Bereitstellung des Spiels, das du nutzen möchtest) und Art. 6 Abs. 1 lit. f DSGVO (berechtigtes Interesse an einem sicheren und stabilen Betrieb).</p>
+      <p>Sperren: Verstößt jemand gegen die Regeln (z. B. Schummeln), kann der Betreiber das Konto sperren. Gespeichert werden dann Benutzername, Grund, Beginn und Ende der Sperre. Um zu verhindern, dass eine gesperrte Person einfach als Gast oder mit einem neuen Konto weiterspielt, kann zusätzlich ihre IP-Adresse gesperrt werden. Die Adresse wird dabei nicht im Klartext gespeichert, sondern nur als nicht umkehrbarer, verschlüsselter Prüfwert (HMAC mit einem geheimen Schlüssel des Servers), und höchstens 7 Tage lang; danach wird der Prüfwert gelöscht. Rechtsgrundlage ist Art. 6 Abs. 1 lit. f DSGVO (berechtigtes Interesse an fairen Partien).</p>
+      <p>Die öffentliche Statusseite (<a href="/status/">/status</a>) zeigt nur Gesamtzahlen (Spieler online, laufende Partien, Auslastung) und keine personenbezogenen Daten. Zur Ping-Messung fragt dein Browser kurz den Server (und, falls es mehrere gibt, die anderen Regionen) an; dabei fallen nur die in diesem Abschnitt genannten Verbindungsdaten an.</p>
 
       <h2>3. Hosting</h2>
       <p>Der Server wird bei IONOS SE, Elgendorfer Str. 57, 56410 Montabaur, Deutschland, betrieben und steht in einem Rechenzentrum in Spanien, also innerhalb der EU. IONOS verarbeitet die Daten nur in meinem Auftrag; mit IONOS besteht ein Vertrag zur Auftragsverarbeitung (Art. 28 DSGVO).</p>
@@ -66,6 +68,7 @@
         <thead><tr><th>Name</th><th>Zweck</th><th>Dauer</th></tr></thead>
         <tbody>
           <tr><td><code>kumo_sid</code> (Cookie)</td><td>Hält dich angemeldet. Nur für diese Seite, nicht per JavaScript lesbar.</td><td>bis zum Schließen des Browsers (höchstens 1 Tag) oder 30 Tage mit „Angemeldet bleiben“; beim Abmelden gelöscht</td></tr>
+          <tr><td><code>kumo_admin</code> (Cookie)</td><td>Nur für den Betreiber: Anmeldung im Verwaltungsbereich. Wird bei Spielerinnen und Spielern nie gesetzt.</td><td>höchstens 12 Stunden</td></tr>
           <tr><td><code>kumo.*</code> (lokaler Speicher)</td><td>Deine Einstellungen: Grafik, Lautstärke, Tastenbelegung, Empfindlichkeit, zuletzt gewählte Figur, Karte, Modus und Raumcode, gelesene Neuigkeiten.</td><td>bis du sie im Browser löschst; sie werden nicht an den Server gesendet</td></tr>
         </tbody>
       </table>

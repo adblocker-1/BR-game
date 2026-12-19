@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>Server status – Kumo Royale</title>
+    <link rel="stylesheet" href="/recht/recht.css" />
+    <link rel="stylesheet" href="/status/status.css" />
+  </head>
+  <body>
+    <main class="blatt status">
+      <a class="zurueck" href="/">‹ Back to the game</a>
+      <div class="marke">Kumo Royale</div>
+      <h1>Server status</h1>
+
+      <section id="overall" class="overall" data-state="loading" aria-live="polite">
+        <span class="dot" aria-hidden="true"></span>
+        <div>
+          <strong id="overall-text">Checking …</strong>
+          <small id="overall-sub"></small>
+        </div>
+      </section>
+
+      <div id="notice" class="notice" hidden></div>
+
+      <h2>Right now</h2>
+      <div class="tiles">
+        <div class="tile"><b id="t-online">–</b><span>players online</span></div>
+        <div class="tile"><b id="t-match">–</b><span>in a match</span></div>
+        <div class="tile"><b id="t-rooms">–</b><span>matches running</span></div>
+        <div class="tile"><b id="t-24h">–</b><span>matches in 24 h</span></div>
+      </div>
+
+      <h2>Players in the last 24 hours</h2>
+      <figure class="chart">
+        <svg id="chart" viewBox="0 0 640 140" preserveAspectRatio="none" role="img" aria-label="Players online in the last 24 hours"></svg>
+        <figcaption id="chart-cap" class="klein"></figcaption>
+      </figure>
+
+      <h2>Services</h2>
+      <ul id="services" class="services"></ul>
+
+      <h2>Server</h2>
+      <table class="facts">
+        <tbody>
+          <tr><th>Region</th><td id="f-region">–</td></tr>
+          <tr><th>Your ping</th><td id="f-ping">–</td></tr>
+          <tr><th>Game version</th><td id="f-version">–</td></tr>
+          <tr><th>Running for</th><td id="f-uptime">–</td></tr>
+          <tr><th>Server load</th><td id="f-load">–</td></tr>
+          <tr><th>Event</th><td id="f-event">–</td></tr>
+        </tbody>
+      </table>
+
+      <section id="regions-box" hidden>
+        <h2>Regions</h2>
+        <table class="regions">
+          <thead><tr><th>Region</th><th>Status</th><th>Players</th><th>Your ping</th><th></th></tr></thead>
+          <tbody id="regions"></tbody>
+        </table>
+      </section>
+
+      <p class="klein">Updates every 15 seconds. Last check: <span id="checked">–</span></p>
+
+      <footer class="fuss">
+        <a href="/">Play</a>
+        <a href="/impressum.html">Legal notice</a>
+        <a href="/datenschutz.html">Privacy</a>
+      </footer>
+    </main>
+    <script type="module" src="/status/status.js"></script>
+  </body>
+</html>

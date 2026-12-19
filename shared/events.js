@@ -115,3 +115,33 @@ export function eventStartWeapon(id) {
 
 // Rocket Mayhem: Munitionskisten enthalten Raketen
 export const EVENT_BOX_ROCKETS = 2;
+
+// ---------- Manuell gestartete oder gestoppte Events (Admin-Panel, 1.54.0) ----------
+// override = { id: 'snipers'|'rockets'|'tdm'|'none', from, until } (ms). 'none' = kein Event, auch nicht das geplante.
+export const OVERRIDE_MAX_HOURS = 72;
+
+export function sanitizeOverride(raw, ms = Date.now()) {
+  if (!raw || typeof raw !== 'object') return null;
+  const id = raw.id === 'none' ? 'none' : sanitizeEvent(raw.id);
+  const from = Number(raw.from);
+  const until = Number(raw.until);
+  if (!id || !Number.isFinite(from) || !Number.isFinite(until) || until <= from) return null;
+  if (until <= ms) return null; // abgelaufen
+  if (until - from > OVERRIDE_MAX_HOURS * 3600e3) return null;
+  return { id, from, until };
+}
+
+// Wie eventSchedule, aber mit einem aktiven Override. current.forced = true markiert ein Admin-Event.
+export function scheduleWithOverride(ms = Date.now(), override = null) {
+  const o = sanitizeOverride(override, ms);
+  if (!o || ms < o.from) return eventSchedule(ms);
+  // Was nach dem Override kommt: der Rest des geplanten Wochenendes oder das nächste
+  const after = eventSchedule(o.until);
+  const next = after.current ? { ...after.current, start: o.until } : after.next;
+  if (o.id === 'none') return { current: null, next, stopped: { until: o.until } };
+  return { current: { id: o.id, start: o.from, end: o.until, forced: true }, next };
+}
+
+export function eventLiveWith(id, ms, override) {
+  return !!id && scheduleWithOverride(ms, override).current?.id === id;
+}

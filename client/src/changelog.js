@@ -6,6 +6,17 @@
 
 export const CHANGELOG = [
   {
+    version: '1.54.0',
+    date: '2026-12-19',
+    title: 'Server status page, region and ping, admin tools',
+    changes: [
+      { type: 'neu', text: 'Server status page: open “Server status” at the bottom of the menu (or go to /status) to see if everything is running, how many players are online and in a match, a chart of the last 24 hours, the server load, the current event and your ping.' },
+      { type: 'neu', text: 'Your region and ping are shown next to “Online” at the top of the menu. When there are servers in more regions, click it to compare the ping and switch.' },
+      { type: 'neu', text: 'Announcements: important messages, like a restart in a few minutes, now appear as a banner in the menu and in matches. Planned maintenance is shown at the top of the menu.' },
+      { type: 'besser', text: 'Fair play: cheaters can now be banned. A banned player sees the reason and how long the ban lasts. Special events can also be started outside the weekend.' },
+    ],
+  },
+  {
     version: '1.49.1',
     date: '2026-12-19',
     title: 'Replays show shield domes and radio towers',

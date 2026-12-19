@@ -20,8 +20,14 @@ test('Impressum und Datenschutz enthalten nur Platzhalter, keine persönlichen D
 
 test('Startbildschirm und Menü verlinken Impressum und Datenschutz', () => {
   const html = fs.readFileSync(path.resolve(import.meta.dirname, '../client/index.html'), 'utf8');
-  assert.equal(html.match(/href="\/impressum\.html"/g)?.length, 2);
-  assert.equal(html.match(/href="\/datenschutz\.html"/g)?.length, 2);
+  // Je eine Leiste auf Startbildschirm und Menü (die Sperrmeldung verlinkt das Impressum zusätzlich)
+  const navs = html.match(/<nav class="recht-links"[\s\S]*?<\/nav>/g) || [];
+  assert.equal(navs.length, 2);
+  for (const nav of navs) {
+    assert.match(nav, /href="\/impressum\.html"/);
+    assert.match(nav, /href="\/datenschutz\.html"/);
+    assert.match(nav, /href="\/status\/"/);
+  }
 });
 
 test('fillLegalPage ersetzt Platzhalter, maskiert HTML und markiert Fehlendes', () => {
