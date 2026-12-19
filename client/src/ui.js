@@ -284,10 +284,13 @@ export class Hud {
   }
 
   // Oben rechts als kleine Zählerfelder; teams: lebende Teams (nur Duo/Squad, sonst null)
-  setAlive(alive, total, kills, teams = null) {
+  // rp: Ranked-Punkte der laufenden Partie (null = keine Ranked-Partie)
+  setAlive(alive, total, kills, teams = null, rp = null) {
     const stat = (cls, label, value) => `<span class="stat ${cls}" title="${label}"><small>${label}</small><b>${value}</b></span>`;
+    const rpText = rp === null ? '' : rp > 0 ? `+${rp}` : rp < 0 ? `−${-rp}` : '±0';
     this.set('alive-info', (teams === null ? '' : stat('teams', 'Teams', teams))
-      + stat('alive', 'Alive', `${alive}<i>/${total}</i>`) + stat('kills', 'Kills', kills));
+      + stat('alive', 'Alive', `${alive}<i>/${total}</i>`) + stat('kills', 'Kills', kills)
+      + (rp === null ? '' : stat(`rp ${rp >= 0 ? 'plus' : 'minus'}`, 'RP', rpText)));
   }
 
   // Leistungsanzeige oben (FPS, Ping, Schwankung); null = aus
@@ -720,7 +723,7 @@ export class Menu {
           .join('');
       }
       const rk = data.ranked || { players: [] };
-      $('ranked-season').textContent = rk.season ? `Season ${rk.season} · highest Elo rating` : '';
+      $('ranked-season').textContent = rk.season ? `Season ${rk.season} · most ranked points (RP)` : '';
       $('ranked-board').innerHTML = !data.db
         ? '<li class="muted">Database unavailable.</li>'
         : rk.players.length

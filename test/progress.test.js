@@ -1,4 +1,4 @@
-// Level, XP, Erfolge, Skins, Statistikseite, Ranked (Elo, Saisons) und Killcam-Daten (1.43.0)
+// Level, XP, Erfolge, Skins, Statistikseite, Ranked (Einsatz und Punkte, Saisons) und Killcam-Daten (1.43.0)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { levelFromXp, xpToNext, xpForLevel, matchXp, newAchievements, ACHIEVEMENTS, LEVEL_CAP, legacyXp } from '../shared/progression.js';
 import { CHARACTER_SKINS, WEAPON_SKINS, sanitizeSkins, skinUnlocked, skinnedCharacter, newlyUnlocked, randomBotSkins, characterSkin, weaponSkin } from '../shared/skins.js';
-import { eloResults, seasonAt, seasonStartRating, tierFor, SEASON_EPOCH, SEASON_DAYS, START_RATING, K_PLACEMENT, K_NORMAL } from '../shared/ranked.js';
+import { rankedOutcome, entryCost, placementPoints, seasonAt, seasonStartRating, tierFor, TIERS, SEASON_EPOCH, SEASON_DAYS, START_RATING } from '../shared/ranked.js';
 import { getCharacter } from '../shared/characters.js';
 import { openDatabase } from '../server/db.js';
 import { nameKey } from '../server/auth.js';
@@ -114,32 +114,49 @@ test('KI-Skins nur aus Level-Skins bis 40', () => {
 
 // ---------- Ranked ----------
 
-test('Elo: besser platziert gewinnt Punkte, Teams zählen nicht gegeneinander, KI bleibt fest', () => {
-  const players = [
-    { key: 'a', rating: 1000, place: 1, team: null, games: 10 },
-    { key: 'b', rating: 1000, place: 2, team: null, games: 10 },
-    { key: 'c', rating: 1000, place: 3, team: null, games: 10 },
-    { key: 'bot', rating: null, place: 4, team: null },
-  ];
-  const r = eloResults(players);
-  assert.equal(r.has('bot'), false);
-  assert.ok(r.get('a').delta > 0);
-  assert.ok(r.get('c').delta < r.get('a').delta);
-  assert.equal(r.get('a').delta, Math.round(K_NORMAL * 1.5 / 3));
-  // Platzierungsspiele zählen stärker
-  const early = eloResults([{ key: 'x', rating: 1000, place: 1, games: 0 }, { key: 'y', rating: null, place: 2 }]);
-  assert.equal(early.get('x').delta, K_PLACEMENT / 2);
-  // Gegen viel stärkere Gegner verliert man beim Verlieren kaum
-  const upset = eloResults([{ key: 'lo', rating: 800, place: 2, games: 10 }, { key: 'hi', rating: 1400, place: 1, games: 10 }]);
-  assert.ok(Math.abs(upset.get('lo').delta) <= 2);
-  // Im Team: Mitglieder vergleichen sich nur mit anderen Teams
-  const teams = eloResults([
-    { key: 'm1', rating: 1000, place: 1, team: 1, games: 10 },
-    { key: 'm2', rating: 1000, place: 1, team: 1, games: 10 },
-    { key: 'e', rating: 1000, place: 2, team: 2, games: 10 },
-  ]);
-  assert.equal(teams.get('m1').delta, K_NORMAL / 2);
-  assert.equal(teams.get('m2').delta, K_NORMAL / 2);
+test('Ranked-Einsatz steigt mit der Stufe, Bronze zahlt nichts', () => {
+  assert.deepEqual(TIERS.map((t) => entryCost(t.min)), [0, 12, 24, 36, 48, 60]);
+  assert.equal(entryCost(1599), 48);
+  assert.equal(entryCost(5000), 60);
+  for (let i = 1; i < TIERS.length; i++) assert.ok(TIERS[i].entry > TIERS[i - 1].entry);
+});
+
+test('Ranked-Punkte: Platz (anteilig je Teilnehmerzahl) und Ausschaltungen (höchstens 10)', () => {
+  // 50 Teilnehmende: Sieg, Top 3, Top 10, obere Hälfte
+  assert.equal(placementPoints(1, 50).points, 100);
+  assert.equal(placementPoints(3, 50).points, 70);
+  assert.equal(placementPoints(4, 50).points, 40);
+  assert.equal(placementPoints(10, 50).points, 40);
+  assert.equal(placementPoints(25, 50).points, 15);
+  assert.equal(placementPoints(26, 50).points, 0);
+  // Tokio 100: Top 6 und Top 20; Squad mit 12 Teams: Top 2, Top 3, Top 6
+  assert.equal(placementPoints(6, 100).points, 70);
+  assert.equal(placementPoints(20, 100).points, 40);
+  assert.equal(placementPoints(2, 12).points, 70);
+  assert.equal(placementPoints(3, 12).points, 40);
+  assert.equal(placementPoints(6, 12).points, 15);
+  assert.equal(placementPoints(7, 12).points, 0);
+  const r = rankedOutcome({ rating: 1000, place: 1, total: 50, kills: 14 });
+  assert.equal(r.entry, 12);
+  assert.equal(r.killPoints, 50, 'nur 10 Ausschaltungen zählen');
+  assert.equal(r.delta, -12 + 100 + 50);
+});
+
+test('Ranked: Hohe Stufen verlieren bei schwachem Ergebnis, man kann absteigen', () => {
+  // Master, früh raus: ganzer Einsatz weg, Abstieg nach Diamant
+  const early = rankedOutcome({ rating: 1630, place: 40, total: 50, kills: 1 });
+  assert.equal(early.delta, -60 + 5);
+  assert.equal(tierFor(early.after).id, 'diamond');
+  // Master braucht ungefähr Top 10, um Punkte zu halten
+  assert.ok(rankedOutcome({ rating: 1700, place: 10, total: 50, kills: 4 }).delta >= 0);
+  assert.ok(rankedOutcome({ rating: 1700, place: 20, total: 50, kills: 4 }).delta < 0);
+  // Silber hält mit oberer Hälfte die Punkte
+  assert.ok(rankedOutcome({ rating: 1000, place: 20, total: 50, kills: 0 }).delta > 0);
+  // Schon gezahlter Einsatz wird nicht doppelt abgezogen
+  const paid = rankedOutcome({ rating: 1300, entry: 36, place: 30, total: 50, kills: 0 });
+  assert.equal(paid.after, 1264);
+  // Nie unter 0
+  assert.equal(rankedOutcome({ rating: 5, place: 50, total: 50 }).after, 5);
 });
 
 test('Saisons und Stufen', () => {
@@ -274,6 +291,48 @@ test('Ranked: Wertung je Saison, Rangliste, Erfolg ab Gold', async (t) => {
   const before = db.profile(a.id).ranked.rating;
   db.recordMatch(match([{ id: 1, name: 'Aoi', character: 'aiko', isBot: false, place: 9, kills: 0, damage: 0, accountId: a.id, accountName: 'Aoi', seconds: 10, weaponKills: {} }, ...bots]));
   assert.equal(db.profile(a.id).ranked.rating, before);
+});
+
+test('Ranked-Einsatz wird beim Start gezahlt, auch wer geht, verliert ihn', async (t) => {
+  const db = await openDatabase(tempDb(t), silent);
+  t.after(() => db.close());
+  const a = db.createAccount('Aoi', nameKey('Aoi'), 'scrypt$x');
+  const stake = db.rankedStake(a.id);
+  assert.deepEqual({ before: stake.before, entry: stake.entry, after: stake.after }, { before: 1000, entry: 12, after: 988 });
+  assert.equal(db.profile(a.id).ranked.rating, 988, 'Einsatz sofort abgezogen');
+  // Ende der Partie: Platz 40 von 50, keine Ausschaltung → kein Gewinn, Einsatz bleibt weg
+  const bots = Array.from({ length: 49 }, (_, i) => ({ id: 10 + i, name: `Bot${i}`, character: 'ren', isBot: true, place: i < 39 ? i + 1 : i + 2, kills: 0, damage: 0 }));
+  const res = db.recordMatch(match([
+    { id: 1, name: 'Aoi', character: 'aiko', isBot: false, place: 40, kills: 0, damage: 0, accountId: a.id, accountName: 'Aoi', seconds: 30, weaponKills: {}, stake },
+    ...bots,
+  ], { ranked: true }));
+  const r = res.awards[a.id].ranked;
+  assert.equal(r.before, 1000);
+  assert.equal(r.entry, 12);
+  assert.equal(r.after, 988);
+  assert.equal(r.delta, -12);
+  assert.equal(db.profile(a.id).ranked.rating, 988);
+  assert.equal(db.profile(a.id).ranked.games, 1);
+  // Nächster Einsatz richtet sich nach der neuen Wertung; Sieg mit 3 Ausschaltungen
+  const s2 = db.rankedStake(a.id);
+  assert.equal(s2.entry, 12);
+  const win = db.recordMatch(match([
+    { id: 1, name: 'Aoi', character: 'aiko', isBot: false, place: 1, kills: 3, damage: 300, accountId: a.id, accountName: 'Aoi', seconds: 300, weaponKills: {}, stake: s2 },
+    ...bots.map((b, i) => ({ ...b, place: i + 2 })),
+  ], { ranked: true }));
+  assert.equal(win.awards[a.id].ranked.after, 988 - 12 + 100 + 15);
+});
+
+test('Ranked-Raum zieht den Einsatz beim Start ab und schickt ihn mit', async (t) => {
+  const db = await openDatabase(tempDb(t), silent);
+  t.after(() => db.close());
+  const a = db.createAccount('Tester', nameKey('Tester'), 'scrypt$x');
+  const { transport, human } = startedRoom({ db, ranked: true, account: { id: a.id, name: 'Tester' } });
+  const start = transport.sent.find((m) => m.ev === 'matchStart').args[0];
+  assert.equal(start.ranked, true);
+  assert.deepEqual({ entry: start.stake.entry, before: start.stake.before, after: start.stake.after }, { entry: 12, before: 1000, after: 988 });
+  assert.equal(human.stake.entry, 12);
+  assert.equal(db.profile(a.id).ranked.rating, 988);
 });
 
 // ---------- Spielraum ----------

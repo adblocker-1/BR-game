@@ -214,3 +214,20 @@ body.paper #menu #btn-multi.ranked { background: linear-gradient(transparent 10%
 }
 /* Ranked-Spalte so breit wie ihr Inhalt (Stufenabzeichen nicht abschneiden), Training nimmt den Rest */
 #menu .match-options .extra-row { grid-template-columns: max-content minmax(0, 1fr); }
+
+/* Ranked mit Einsatz (1.45.0) */
+.pf-tiers li .pf-entry { color: var(--stamp, #c4392f); font-size: .62rem; }
+.pf-points { list-style: none; padding: 0; margin: 0 0 12px; display: flex; flex-wrap: wrap; gap: 6px; }
+.pf-points li { display: grid; justify-items: center; padding: 4px 8px; border: 1.5px dashed #2a211844; font: .7rem var(--type, monospace); min-width: 70px; }
+.pf-points li span { color: #2f7a3c; font-weight: 700; }
+.rp-ranked-parts { margin: 2px 0 4px; font: .7rem var(--type, monospace); color: var(--ink-2, #5b4a36); }
+.rp-ranked-parts b { color: #2f7a3c; }
+.rp-ranked-parts b.minus { color: var(--stamp, #c4392f); }
+
+/* Lobby: Einsatz einer Ranked-Partie */
+.lobby-ranked { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 4px 0 8px; padding: 6px 10px; border: 2px dashed var(--stamp, #c4392f); background: #fff6e8; font: .8rem var(--type, monospace); }
+.lobby-ranked b { color: var(--stamp, #c4392f); }
+.lobby-ranked small { flex-basis: 100%; color: var(--ink-2, #5b4a36); }
+/* HUD: RP der laufenden Ranked-Partie als drittes Zählerfeld */
+#alive-info .stat.rp.plus b { color: #2f7a3c; }
+#alive-info .stat.rp.minus b { color: var(--stamp, #c4392f); }

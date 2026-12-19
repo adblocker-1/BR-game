@@ -2,7 +2,7 @@
 // Läuft innerhalb der Datenbank-Transaktion, die eine Partie speichert (siehe db.js createRecorder).
 import { levelFromXp, matchXp, legacyXp, newAchievements, achievementById, ACHIEVEMENT_IDS } from '../shared/progression.js';
 import { sanitizeSkins, newlyUnlocked, unlockedSkins, DEFAULT_CHARACTER_SKIN, DEFAULT_WEAPON_SKIN } from '../shared/skins.js';
-import { seasonAt, seasonStartRating, eloResults, tierIndex, tierFor, START_RATING } from '../shared/ranked.js';
+import { seasonAt, seasonStartRating, rankedOutcome, entryCost, tierIndex, tierFor, START_RATING } from '../shared/ranked.js';
 import { BASE_WEAPONS } from '../shared/weapons.js';
 
 export const PROGRESS_SCHEMA = `
@@ -93,6 +93,7 @@ export function createProgress(db, now = () => new Date()) {
     insertRating: db.prepare('INSERT OR IGNORE INTO ranked_ratings (account_id, season, rating, peak, updated_at) VALUES (?, ?, ?, ?, ?)'),
     updateRating: db.prepare(`UPDATE ranked_ratings SET rating = @rating, peak = MAX(peak, @rating), games = games + 1,
       wins = wins + @win, kills = kills + @kills, updated_at = @now WHERE account_id = @id AND season = @season`),
+    payEntry: db.prepare('UPDATE ranked_ratings SET rating = MAX(0, rating - @entry), updated_at = @now WHERE account_id = @id AND season = @season'),
     rankedTop: db.prepare(`SELECT a.name, r.rating, r.peak, r.games, r.wins FROM ranked_ratings r JOIN accounts a ON a.id = r.account_id
       WHERE r.season = ? AND r.games > 0 ORDER BY r.rating DESC, r.games DESC LIMIT ?`),
     recent: db.prepare(`SELECT m.id, m.ended_at AS endedAt, m.duration_s AS duration, m.mode, m.map, m.ranked, m.team_size AS team,
@@ -149,15 +150,33 @@ export function createProgress(db, now = () => new Date()) {
     return r;
   }
 
-  // Elo-Ergebnisse einer Ranked-Partie (vor dem Speichern der einzelnen Personen berechnet)
-  function rankedResults(m) {
+  // Einsatz beim Start einer Ranked-Partie: sofort von der Wertung abgezogen (Verlassen oder Absturz bringt ihn
+  // nicht zurück). Liefert { season, before, entry, after } oder null (kein Konto).
+  function rankedStake(accountId) {
+    if (!st.account.get(accountId)) return null;
     const season = seasonAt(now().getTime()).number;
-    const players = m.participants.map((p) => {
-      const rated = !p.isBot && p.accountId && st.account.get(p.accountId);
-      const r = rated ? seasonRating(p.accountId, season) : null;
-      return { key: rated ? p.accountId : `bot${p.id}`, rating: r ? r.rating : null, games: r ? r.games : 0, place: p.place, team: m.teamSize > 1 ? p.team : null };
-    });
-    return { season, results: eloResults(players) };
+    const r = seasonRating(accountId, season);
+    const entry = entryCost(r.rating);
+    if (entry > 0) st.payEntry.run({ id: accountId, season, entry, now: now().toISOString() });
+    return { season, before: r.rating, entry, after: Math.max(0, r.rating - entry) };
+  }
+
+  // Ranked-Ergebnisse einer Partie: Punkte für Platz und Ausschaltungen; der Einsatz wurde beim Start gezahlt
+  // (p.stake). Fehlt er (z. B. Datenbankfehler beim Start), wird er hier abgezogen.
+  function rankedResults(m) {
+    const results = new Map();
+    const total = m.teamCount || m.participants.length;
+    for (const p of m.participants) {
+      if (p.isBot || !p.accountId || !st.account.get(p.accountId)) continue;
+      const stake = p.stake && p.stake.season ? p.stake : null;
+      const season = stake ? stake.season : seasonAt(now().getTime()).number;
+      const r = seasonRating(p.accountId, season);
+      const out = stake
+        ? rankedOutcome({ rating: r.rating + stake.entry, entry: stake.entry, place: p.place, total, kills: p.kills })
+        : rankedOutcome({ rating: r.rating, place: p.place, total, kills: p.kills });
+      results.set(p.accountId, { ...out, season });
+    }
+    return { results };
   }
 
   // Eine Person nach der Partie: XP, Statistik, Erfolge, Skins, Ranked. Liefert die Belohnungen für die Anzeige.
@@ -184,8 +203,12 @@ export function createProgress(db, now = () => new Date()) {
     let rankedInfo = null;
     const res = ranked?.results.get(id);
     if (res) {
-      st.updateRating.run({ id, season: ranked.season, rating: res.after, win: won ? 1 : 0, kills: p.kills, now: now().toISOString() });
-      rankedInfo = { season: ranked.season, before: res.before, after: res.after, delta: res.delta, tierBefore: tierFor(res.before).id, tierAfter: tierFor(res.after).id };
+      st.updateRating.run({ id, season: res.season, rating: res.after, win: won ? 1 : 0, kills: p.kills, now: now().toISOString() });
+      rankedInfo = {
+        season: res.season, before: res.before, after: res.after, delta: res.delta, entry: res.entry,
+        placement: res.placement, placementId: res.placementId, cutoff: res.cutoff, killPoints: res.killPoints, kills: res.kills,
+        tierBefore: tierFor(res.before).id, tierAfter: tierFor(res.after).id,
+      };
     }
 
     const totals = totalsFor(id, name);
@@ -280,6 +303,7 @@ export function createProgress(db, now = () => new Date()) {
     ensure,
     award,
     rankedResults,
+    rankedStake,
     loadout,
     setSkins,
     profile: (accountId) => {

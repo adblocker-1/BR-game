@@ -2,7 +2,7 @@
 // Level-Anzeige an der Kontozeile, Ranked-Schalter und die Belohnungen nach einer Partie.
 import { levelFromXp, ACHIEVEMENTS, achievementById } from '../../shared/progression.js';
 import { CHARACTER_SKINS, WEAPON_SKINS, skinById, skinUnlocked, unlockText, DEFAULT_CHARACTER_SKIN, DEFAULT_WEAPON_SKIN } from '../../shared/skins.js';
-import { TIERS, tierFor, seasonAt, START_RATING } from '../../shared/ranked.js';
+import { TIERS, tierFor, seasonAt, START_RATING, entryCost, PLACEMENT_POINTS, KILL_POINTS, MAX_KILLS } from '../../shared/ranked.js';
 import { WEAPONS, weaponIndex } from '../../shared/weapons.js';
 import { getCharacter } from '../../shared/characters.js';
 import { getMap } from '../../shared/maps.js';
@@ -117,6 +117,19 @@ export class ProgressUi {
     return !!this.getAccount() && $('ranked-input').checked;
   }
 
+  // Lobby einer Ranked-Partie: Einsatz, der beim Start fällig wird
+  renderLobby(info) {
+    const el = $('lobby-ranked');
+    if (!el) return;
+    el.hidden = !info?.ranked;
+    if (!info?.ranked) return;
+    const rating = Math.round(this.profile?.ranked?.rating ?? START_RATING);
+    const entry = entryCost(rating);
+    el.innerHTML = `<b>Ranked entry: ${entry ? `−${entry} RP` : 'free in Bronze'}</b> ${tierBadge(rating, { small: true })}`
+      + ` <span>${rating} → ${rating - entry} RP when the match starts · leaving does not refund it</span>`
+      + `<small>Win +100 · Top 3 +70 · Top 10 +40 · Top half +15 · +${KILL_POINTS} per elimination (max ${MAX_KILLS})</small>`;
+  }
+
   updateRankedHint() {
     const input = $('ranked-input');
     const signedIn = !!this.getAccount();
@@ -133,7 +146,7 @@ export class ProgressUi {
     document.querySelector('#menu .room')?.classList.toggle('off', on);
     $('btn-multi').classList.toggle('ranked', on);
     $('btn-multi').querySelector('span').firstChild.textContent = on ? 'Ranked match' : 'Multiplayer';
-    if (on) $('multi-hint').textContent = 'Elo rating · AI fills up';
+    if (on) $('multi-hint').textContent = `Entry ${entryCost(r ? r.rating : START_RATING)} RP · AI fills up`;
     else document.dispatchEvent(new CustomEvent('kumo:hints'));
   }
 
@@ -282,10 +295,13 @@ export class ProgressUi {
     const t = tierFor(rating);
     const next = TIERS.find((x) => x.min > rating);
     $('pf-season').innerHTML = `<b>Season ${season.number}</b> · ${dateText(season.start)} – ${dateText(season.end - 1)}`;
-    $('pf-ranked-card').innerHTML = `${tierBadge(rating)}`
+    $('pf-ranked-card').innerHTML = `${tierBadge(rating)}<p><b>${Math.round(rating)} RP</b> · entry per match ${entryCost(rating)} RP</p>`
       + `<p>${r && r.games ? `${r.games} ranked ${r.games === 1 ? 'match' : 'matches'} · ${r.wins} wins · ${r.kills} eliminations · peak ${Math.round(r.peak)}` : 'No ranked match this season yet.'}</p>`
-      + `<p class="muted">${next ? `${next.min - Math.round(rating)} points to ${next.name}` : 'Highest tier reached.'}</p>`;
-    $('pf-tiers').innerHTML = TIERS.map((x) => `<li class="${x.id === t.id ? 'on' : ''}" style="--tier:${x.color}"><i></i><b>${x.name}</b><span>${x.min}+</span></li>`).join('');
+      + `<p class="muted">${next ? `${next.min - Math.round(rating)} RP to ${next.name}` : 'Highest tier reached.'}</p>`;
+    $('pf-tiers').innerHTML = TIERS.map((x) => `<li class="${x.id === t.id ? 'on' : ''}" style="--tier:${x.color}"><i></i><b>${x.name}</b><span>${x.min}+ RP</span><span class="pf-entry">entry ${x.entry}</span></li>`).join('');
+    const names = { win: 'Victory', top3: 'Top 3', top10: 'Top 10', half: 'Top half' };
+    $('pf-points').innerHTML = PLACEMENT_POINTS.map((x) => `<li><b>${names[x.id]}</b><span>+${x.points}</span></li>`).join('')
+      + `<li><b>Elimination</b><span>+${KILL_POINTS} (max ${MAX_KILLS})</span></li>`;
     const hist = r?.history || [];
     $('pf-history').innerHTML = hist.length
       ? hist.map((h) => `<li>Season ${h.season}: ${tierBadge(h.peak, { small: true })} <span class="muted">final ${Math.round(h.rating)} · ${h.games} matches</span></li>`).join('')
@@ -319,16 +335,26 @@ export class ProgressUi {
       .map((a) => `<li class="rp-ach">★ <b>${esc(a.name)}</b> <span>${esc(a.desc)}</span></li>`).join('');
     const skins = (d.skins || []).map((id) => skinById(id)).filter(Boolean)
       .map((s) => `<li class="rp-skin">🎨 New skin: <b>${esc(s.name)}</b> <span>(${s.id.startsWith('c-') ? 'character' : 'weapon'})</span></li>`).join('');
-    const rk = d.ranked
-      ? `<div class="rp-ranked"><span>Ranked S${d.ranked.season}</span>${tierBadge(d.ranked.after)}<b class="${d.ranked.delta >= 0 ? 'plus' : 'minus'}">${d.ranked.delta >= 0 ? '+' : ''}${d.ranked.delta}</b>`
-        + `${d.ranked.tierAfter !== d.ranked.tierBefore ? `<em>${TIERS.findIndex((x) => x.id === d.ranked.tierAfter) > TIERS.findIndex((x) => x.id === d.ranked.tierBefore) ? 'Promoted!' : 'Demoted'}</em>` : ''}</div>`
-      : '';
+    const rk = d.ranked ? rankedBlock(d.ranked) : '';
     box.innerHTML = `${head}${rk}<ul class="rp-parts">${parts}</ul>${ach || skins ? `<ul class="rp-new">${ach}${skins}</ul>` : ''}`;
     $('rp-signin')?.addEventListener('click', (e) => {
       e.preventDefault();
       this.onSignIn?.();
     });
     const lvText = !d.guest && d.level ? ` · Level ${d.level.level}${d.levelBefore && d.level.level > d.levelBefore ? ' ▲' : ''}` : '';
-    vic.textContent = `+${num(total)} XP${lvText}${d.ranked ? ` · Ranked ${d.ranked.delta >= 0 ? '+' : ''}${d.ranked.delta}` : ''}`;
+    vic.textContent = `+${num(total)} XP${lvText}${d.ranked ? ` · Ranked ${d.ranked.delta >= 0 ? '+' : ''}${d.ranked.delta} RP` : ''}`;
   }
+}
+
+// Ranked-Ergebnis: Einsatz, Punkte für Platz und Ausschaltungen, Summe und neue Stufe
+const PLACE_NAMES = { win: 'Victory', top3: 'Top 3', top10: 'Top 10', half: 'Top half' };
+function rankedBlock(r) {
+  const sign = (n) => (n > 0 ? `+${n}` : n < 0 ? `−${-n}` : '±0');
+  const order = (id) => TIERS.findIndex((x) => x.id === id);
+  const change = r.tierAfter !== r.tierBefore ? `<em>${order(r.tierAfter) > order(r.tierBefore) ? 'Promoted!' : 'Demoted'}</em>` : '';
+  const head = `<div class="rp-ranked"><span>Ranked S${r.season}</span>${tierBadge(r.after)}<b class="${r.delta >= 0 ? 'plus' : 'minus'}">${sign(r.delta)} RP</b>${change}</div>`;
+  if (r.entry == null) return head; // ältere Antwort ohne Aufschlüsselung
+  const place = r.placementId ? `${PLACE_NAMES[r.placementId] || 'Placement'}${r.placementId === 'top3' || r.placementId === 'top10' || r.placementId === 'half' ? ` (≤ #${r.cutoff})` : ''}` : 'Placement';
+  const parts = [`Entry <b class="minus">${sign(-r.entry)}</b>`, `${place} <b>${sign(r.placement)}</b>`, `Eliminations ×${r.kills} <b>${sign(r.killPoints)}</b>`];
+  return `${head}<p class="rp-ranked-parts">${parts.join(' · ')}</p>`;
 }

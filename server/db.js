@@ -103,6 +103,7 @@ function nullDb(reason) {
     publicProfile() { return null; },
     setSkins() { return null; },
     rankedLeaderboard() { return { season: null, players: [] }; },
+    rankedStake() { return null; },
     friendsOf() { return []; },
     friendRequests() { return { incoming: [], outgoing: [] }; },
     requestFriend() { return 'unavailable'; },
@@ -231,7 +232,7 @@ function createRecorder(db, st, progress) {
       teamSize: m.teamSize || 1,
     });
     const matchId = info.lastInsertRowid;
-    // Ranked: Elo aus den Wertungen vor der Partie
+    // Ranked: Punkte für Platz und Ausschaltungen (Einsatz beim Start gezahlt)
     const ranked = m.ranked ? progress.rankedResults(m) : null;
     const awards = {};
     for (const p of m.participants) {
@@ -370,6 +371,7 @@ export async function openDatabase(dbPath, log = console) {
     profile: guarded('Profil konnte nicht gelesen werden', null, (accountId) => progress.profile(accountId)),
     publicProfile: guarded('Profil konnte nicht gelesen werden', null, (key) => progress.publicProfile(key)),
     setSkins: guarded('Skins konnten nicht gespeichert werden', null, (accountId, name, wanted) => progress.setSkins(accountId, name, wanted)),
+    rankedStake: guarded('Ranked-Einsatz konnte nicht gespeichert werden', null, (accountId) => progress.rankedStake(accountId)),
     rankedLeaderboard: guarded('Ranked-Rangliste konnte nicht gelesen werden', { season: null, players: [] }, (limit = 10) => progress.rankedLeaderboard(clampLimit(limit))),
     // Freundesliste (Konto-IDs)
     friendsOf: guarded('Freunde konnten nicht gelesen werden', [], (id) => st.selectFriends.all({ me: id })),

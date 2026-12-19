@@ -6,6 +6,17 @@
 
 export const CHANGELOG = [
   {
+    version: '1.45.0',
+    date: '2026-12-19',
+    title: 'Ranked with an entry cost',
+    changes: [
+      { type: 'besser', text: 'Ranked now works with ranked points (RP) and an entry cost: every ranked match costs points when it starts, and the higher your tier, the more it costs (Bronze 0, Silver 12, Gold 24, Platinum 36, Diamond 48, Master 60). Leaving the match does not give them back.' },
+      { type: 'neu', text: 'After a ranked match you get points for your placement (victory +100, top 3 +70, top 10 +40, top half +15, counted for 50 players and scaled for other sizes) and +5 per elimination, up to 10. A bad match now costs points and you can drop a tier.' },
+      { type: 'neu', text: 'The ranked lobby shows what you will pay when the match starts, and during the match an RP field next to Alive and Kills shows the points of this match so far (entry, the placement you have already secured and your eliminations).' },
+      { type: 'besser', text: 'The results screen shows the entry, placement and elimination points, the menu shows your entry cost, and the profile lists the entry for every tier.' },
+    ],
+  },
+  {
     version: '1.44.1',
     date: '2026-12-19',
     title: 'Menu fits on smaller screens',
