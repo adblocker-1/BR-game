@@ -291,7 +291,7 @@ function fakeTransport() {
 function startedRoom(opts = {}) {
   const transport = fakeTransport();
   const room = new Room({ id: 'P-1', mode: 'single', code: null, maxPlayers: 4, lobbyWait: 30, transport, db: opts.db || null, log: silent, seed: 5, ranked: opts.ranked });
-  const human = room.addHuman('sock-1', 'Tester', 'aiko', opts.account || null, opts.loadout || null);
+  const human = room.addHuman('sock-1', 'Tester', 'aiko', opts.account || null, null, opts.loadout || null);
   for (let i = 0; i < 4 * 30 && room.state !== 'playing'; i++) room.tick(TICK_DT);
   assert.equal(room.state, 'playing');
   return { room, human, transport };

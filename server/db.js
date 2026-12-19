@@ -60,7 +60,27 @@ CREATE TABLE IF NOT EXISTS player_stats (
   best_place INTEGER,
   last_played TEXT
 );
+-- Freundesliste (1.41.0): offene Anfragen und bestätigte Freundschaften (a_id < b_id, je Paar eine Zeile)
+CREATE TABLE IF NOT EXISTS friend_requests (
+  from_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  to_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (from_id, to_id)
+);
+CREATE INDEX IF NOT EXISTS idx_friend_requests_to ON friend_requests(to_id);
+CREATE TABLE IF NOT EXISTS friendships (
+  a_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  b_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (a_id, b_id),
+  CHECK (a_id < b_id)
+);
+CREATE INDEX IF NOT EXISTS idx_friendships_b ON friendships(b_id);
 `;
+
+// Obergrenzen der Freundesliste je Konto
+export const FRIENDS_MAX = 200;
+export const FRIEND_REQUESTS_MAX = 50;
 
 function nullDb(reason) {
   return {
@@ -83,6 +103,12 @@ function nullDb(reason) {
     publicProfile() { return null; },
     setSkins() { return null; },
     rankedLeaderboard() { return { season: null, players: [] }; },
+    friendsOf() { return []; },
+    friendRequests() { return { incoming: [], outgoing: [] }; },
+    requestFriend() { return 'unavailable'; },
+    acceptFriend() { return 'unavailable'; },
+    declineFriend() { return false; },
+    removeFriend() { return false; },
     close() {},
   };
 }
@@ -151,6 +177,21 @@ function prepareStatements(db) {
     selectSpielerNames: db.prepare("SELECT name FROM player_stats WHERE name LIKE 'spieler%' OR name LIKE 'player%' UNION SELECT name FROM name_owners WHERE name LIKE 'spieler%' OR name LIKE 'player%'"),
     deleteStats: db.prepare('DELETE FROM player_stats WHERE name = ?'),
     deleteOwner: db.prepare('DELETE FROM name_owners WHERE name = ?'),
+    selectFriends: db.prepare(`SELECT a.id, a.name FROM friendships f
+      JOIN accounts a ON a.id = CASE WHEN f.a_id = @me THEN f.b_id ELSE f.a_id END
+      WHERE f.a_id = @me OR f.b_id = @me ORDER BY a.name COLLATE NOCASE`),
+    countFriends: db.prepare('SELECT COUNT(*) AS n FROM friendships WHERE a_id = @me OR b_id = @me'),
+    selectFriendship: db.prepare('SELECT 1 FROM friendships WHERE a_id = ? AND b_id = ?'),
+    insertFriendship: db.prepare('INSERT OR IGNORE INTO friendships (a_id, b_id, created_at) VALUES (?, ?, ?)'),
+    deleteFriendship: db.prepare('DELETE FROM friendships WHERE a_id = ? AND b_id = ?'),
+    selectIncoming: db.prepare(`SELECT a.id, a.name FROM friend_requests r JOIN accounts a ON a.id = r.from_id
+      WHERE r.to_id = ? ORDER BY r.created_at`),
+    selectOutgoing: db.prepare(`SELECT a.id, a.name FROM friend_requests r JOIN accounts a ON a.id = r.to_id
+      WHERE r.from_id = ? ORDER BY r.created_at`),
+    countOutgoing: db.prepare('SELECT COUNT(*) AS n FROM friend_requests WHERE from_id = ?'),
+    selectRequest: db.prepare('SELECT 1 FROM friend_requests WHERE from_id = ? AND to_id = ?'),
+    insertRequest: db.prepare('INSERT OR IGNORE INTO friend_requests (from_id, to_id, created_at) VALUES (?, ?, ?)'),
+    deleteRequest: db.prepare('DELETE FROM friend_requests WHERE from_id = ? AND to_id = ?'),
     selectRecent: db.prepare(`SELECT id, mode, ended_at AS endedAt, duration_s AS duration, winner_name AS winner,
       winner_is_bot AS winnerIsBot, participants, humans FROM matches ORDER BY id DESC LIMIT ?`),
   };
@@ -239,6 +280,41 @@ function createAccountTx(db, st) {
   });
 }
 
+// Freundschaften: je Paar eine Zeile mit der kleineren ID zuerst
+const pair = (x, y) => (x < y ? [x, y] : [y, x]);
+
+function createFriendTx(db, st) {
+  const isFriend = (x, y) => !!st.selectFriendship.get(...pair(x, y));
+  const full = (id) => st.countFriends.get({ me: id }).n >= FRIENDS_MAX;
+  const befriend = (x, y) => {
+    st.deleteRequest.run(x, y);
+    st.deleteRequest.run(y, x);
+    st.insertFriendship.run(...pair(x, y), new Date().toISOString());
+  };
+  // Anfrage senden. Liegt schon eine Anfrage der anderen Person vor, sind beide sofort befreundet.
+  const request = db.transaction((from, to) => {
+    if (from === to) return 'self';
+    if (isFriend(from, to)) return 'already';
+    if (st.selectRequest.get(to, from)) {
+      if (full(from) || full(to)) return 'limit';
+      befriend(from, to);
+      return 'accepted';
+    }
+    if (st.selectRequest.get(from, to)) return 'pending';
+    if (full(from) || st.countOutgoing.get(from).n >= FRIEND_REQUESTS_MAX) return 'limit';
+    st.insertRequest.run(from, to, new Date().toISOString());
+    return 'sent';
+  });
+  // Anfrage von other annehmen
+  const accept = db.transaction((me, other) => {
+    if (!st.selectRequest.get(other, me)) return isFriend(me, other) ? 'already' : 'missing';
+    if (full(me) || full(other)) return 'limit';
+    befriend(me, other);
+    return 'accepted';
+  });
+  return { request, accept };
+}
+
 const clampLimit = (limit) => Math.max(1, Math.min(50, limit | 0));
 
 export async function openDatabase(dbPath, log = console) {
@@ -251,6 +327,7 @@ export async function openDatabase(dbPath, log = console) {
   const recordTx = createRecorder(db, st, progress);
   const purgeTx = createPurger(db, st);
   const accountTx = createAccountTx(db, st);
+  const friendTx = createFriendTx(db, st);
   log.info(`[DB] SQLite-Datenbank geöffnet: ${path.resolve(dbPath)}`);
 
   // Datenbankfehler protokollieren statt das Spiel zu stören
@@ -294,6 +371,21 @@ export async function openDatabase(dbPath, log = console) {
     publicProfile: guarded('Profil konnte nicht gelesen werden', null, (key) => progress.publicProfile(key)),
     setSkins: guarded('Skins konnten nicht gespeichert werden', null, (accountId, name, wanted) => progress.setSkins(accountId, name, wanted)),
     rankedLeaderboard: guarded('Ranked-Rangliste konnte nicht gelesen werden', { season: null, players: [] }, (limit = 10) => progress.rankedLeaderboard(clampLimit(limit))),
+    // Freundesliste (Konto-IDs)
+    friendsOf: guarded('Freunde konnten nicht gelesen werden', [], (id) => st.selectFriends.all({ me: id })),
+    friendRequests: guarded('Freundschaftsanfragen konnten nicht gelesen werden', { incoming: [], outgoing: [] }, (id) => ({
+      incoming: st.selectIncoming.all(id),
+      outgoing: st.selectOutgoing.all(id),
+    })),
+    // 'sent' | 'accepted' | 'already' | 'pending' | 'self' | 'limit'
+    requestFriend: guarded('Freundschaftsanfrage konnte nicht gespeichert werden', 'error', (from, to) => friendTx.request(from, to)),
+    // 'accepted' | 'already' | 'missing' | 'limit'
+    acceptFriend: guarded('Freundschaft konnte nicht gespeichert werden', 'error', (me, other) => friendTx.accept(me, other)),
+    // Eingehende Anfrage ablehnen oder eigene zurückziehen
+    declineFriend: guarded('Anfrage konnte nicht gelöscht werden', false, (me, other) => (
+      st.deleteRequest.run(other, me).changes + st.deleteRequest.run(me, other).changes > 0
+    )),
+    removeFriend: guarded('Freundschaft konnte nicht gelöscht werden', false, (me, other) => st.deleteFriendship.run(...pair(me, other)).changes > 0),
     close() {
       try { db.close(); } catch { /* ignorieren */ }
     },

@@ -1,6 +1,8 @@
 // Spielansicht: Three.js-Szene, Client-Vorhersage mit Server-Abgleich, Interpolation, Kamera, Effekte.
 import * as THREE from 'three';
-import { createWorld, groundHeight, reachableLoot, aimPivot, aimDirection, raycastWorld, canOpenChute, eyeHeight } from '../../shared/world.js';
+import { createWorld, groundHeight, reachableLoot, aimPivot, aimDirection, raycastWorld, canOpenChute, eyeHeight, breakBreakable } from '../../shared/world.js';
+import { HEAL_KINDS, HEALS, pickHeal, healUseful, vestShield, TIER_NAMES, TIER_COLORS, AIRDROP } from '../../shared/gear.js';
+import { BreakablesView, AirdropView, HeldHeal } from './scene/gear.js';
 import { TICK_DT, FLAG, WATER_LEVEL, PICKUP_RANGE, KEY, MAX_PITCH, DOWN_HP, DOWN_BLEED, REVIVE_RANGE, CHUTE_AUTO_HEIGHT, DRAGON_HEIGHT, EYE_HEIGHT, CLIMB_REGRIP } from '../../shared/constants.js';
 import { WEAPON_IDS, RARITY_COLORS, weaponStats, weaponLabel, addBloom, decayBloom, spreadFactor, aimSpreadFactor, canReload, reloadCount } from '../../shared/weapons.js';
 import { reloadPlan, reloadPose, reloadState, setSpent } from './scene/reload.js';
@@ -24,6 +26,7 @@ import { characterStats } from '../../shared/characters.js';
 import { VEHICLE_KINDS, ENTER_RANGE, hasCabin, vehicleStats, vehicleDistance, rayVehicle, seatPosition, leanOutSpot } from '../../shared/vehicles.js';
 import { VehicleModel } from './scene/vehicles.js';
 import { MateMarker } from './scene/mateMarker.js';
+import { Pings, pickPingTarget, pingInfo } from './pings.js';
 import { RocketView } from './scene/rockets.js';
 import { GrenadeView } from './scene/grenades.js';
 import { throwOrigin, throwVelocity, smokeBlocks, GRENADE_KINDS, THROW } from '../../shared/grenades.js';
@@ -139,6 +142,7 @@ export class Game {
     this.heldMap = new HeldMap(this.camera); // große Karte in der Hand (Taste M)
     this.heldGren = new HeldGrenade(this.camera); // Granate in der Hand: Stift ziehen, ausholen, werfen
     this.climbHands = new ClimbHands(this.camera); // Klettern: Hände greifen die Wand hoch, Waffe ist weg
+    this.heldHeal = new HeldHeal(this.camera); // Heil-Item in beiden Händen (Verband, Medikit, Schildtrank)
     this.heldGren.onPin = () => this.sfx.grenadePin();
     this.heldGren.onRelease = () => { this.localThrowCd = THROW.cooldown; }; // Wurfpause wie auf dem Server
     this.mapOpen = false;
@@ -448,6 +452,10 @@ export class Game {
   // ---------- Partie starten/beenden ----------
 
   start(data) {
+    // Markierungen (Pings) der letzten Partie entfernen
+    this.marks ??= new Pings(document.getElementById('pings'));
+    this.marks.clear();
+    this.markSeq = 0;
     this.cleanup();
     this.hideMenuScene();
     this.myId = data.you;
@@ -495,6 +503,11 @@ export class Game {
     }
     this.loot = new Map();
     for (const it of data.loot) this.addLoot(it);
+    // Zerstörbare Holzdeckung und Versorgungskisten (1.42.0)
+    this.breakables = new BreakablesView(this.world, this.scene);
+    this.airdrops = new AirdropView(this.scene, this.world, { effects: this.effects, sfx: this.sfx });
+    this.airdrops.onNew = (d) => this.onAirdrop(d);
+    this.healShown = null;
     // Fahrzeuge der Karte (Tokio: Autos und Motorräder, Bergtal: Motorräder)
     this.vehicles = new Map();
     this.seatOf = new Map(); // Spieler-ID → { v: Fahrzeug-ID, seat: Platz } (aus dem letzten Snapshot)
@@ -600,6 +613,7 @@ export class Game {
       this.killcam = null;
       this.hud.killcam(null);
     }
+    this.marks?.clear();
     if (this.players) {
       for (const p of this.players.values()) {
         p.model.dispose();
@@ -607,6 +621,10 @@ export class Game {
       }
     }
     if (this.loot) for (const l of this.loot.values()) disposeObject(l.mesh);
+    this.breakables?.dispose();
+    this.breakables = null;
+    this.airdrops?.dispose();
+    this.airdrops = null;
     if (this.worldGroup) this.disposeWorldGroup(this.worldGroup);
     if (this.zoneMesh) this.zoneMesh.wall.removeFromParent();
     if (this.dragon) this.dragon.dispose();
@@ -714,6 +732,8 @@ export class Game {
 
     if (common.la) for (const it of common.la) this.addLoot(it);
     if (common.lr) for (const id of common.lr) this.removeLoot(id);
+    if (common.ad) this.airdrops.sync(common.ad);
+    if (common.bk) for (const id of common.bk) this.breakWood(id);
     if (common.fx) for (const f of common.fx) this.handleFx(f);
     if (me) this.reconcile(me);
   }
@@ -741,13 +761,17 @@ export class Game {
   reconcile(me) {
     const prevMe = this.me;
     this.me = me;
+    this.healAge = 0; // Heilfortschritt seit diesem Snapshot im Bild weiterzählen
     const held = me.sl[me.ac];
     this.predictedAmmo = held ? held[1] : 0;
     this.activeSlot = me.ac;
     this.syncReload(me, held);
     if (prevMe) {
       const countAmmo = (m) => m.sl.reduce((a, s) => a + (s ? s[1] : 0), 0);
-      if (me.hp > prevMe.hp || me.ar > prevMe.ar || countAmmo(me) > countAmmo(prevMe) || me.sl.filter(Boolean).length > prevMe.sl.filter(Boolean).length
+      // LP und Schild steigen jetzt durch Heil-Items (eigener Klang), Westen und Helme haben ebenfalls einen eigenen
+      const countHeals = (m) => (m.hi ? m.hi[0] + m.hi[1] + m.hi[2] : 0);
+      if (countAmmo(me) > countAmmo(prevMe) || me.sl.filter(Boolean).length > prevMe.sl.filter(Boolean).length
+        || countHeals(me) > countHeals(prevMe)
         || (me.gr && prevMe.gr && me.gr[0] + me.gr[1] > prevMe.gr[0] + prevMe.gr[1])) this.sfx.pickup();
     }
     // Eigenes Fahrzeug (am Steuer oder als Mitfahrer) und Platz
@@ -766,6 +790,97 @@ export class Game {
       const p = this.players.get(this.myId);
       if (p) this.prediction.blendFrom(p.pos);
     }
+  }
+
+  // ---------- Ausrüstung, Heilung, Holzdeckung, Versorgungskisten (1.42.0) ----------
+
+  // Taste Q (req -2: passendes Item), 5/6/7 (Index). Liefert h für die Eingabe (Index + 1) oder 0.
+  // Q während einer Heilung bricht sie ab (gleiches Item noch einmal).
+  healRequest(req, canControl) {
+    if (req === -1 || !canControl || !this.me || !this.local) return 0;
+    const me = this.me;
+    const s = { hp: me.hp, maxHp: this.myStats?.hp ?? 100, armor: me.ar, vest: me.eq ? me.eq[0] : 0, heals: me.hi || [0, 0, 0] };
+    if (me.hl) return (req === -2 ? me.hl[0] : req) + 1;
+    const i = req === -2 ? pickHeal(s) : req;
+    if (i < 0) {
+      this.hud.toast(s.heals.some((n) => n > 0) ? 'Already at full health and shield' : 'No healing items');
+      return 0;
+    }
+    const H = HEALS[HEAL_KINDS[i]];
+    if (!s.heals[i]) {
+      this.hud.toast(`No ${H.name.toLowerCase()}s`);
+      return 0;
+    }
+    if (!healUseful(i, s)) {
+      this.hud.toast(H.shield ? (s.vest ? 'Shield is already full' : 'You need a vest for shield') : 'Health is already full');
+      return 0;
+    }
+    if (this.local.drive) {
+      this.hud.toast('Can’t heal while driving');
+      return 0;
+    }
+    return i + 1;
+  }
+
+  handleGearFx(f) {
+    if (f.k === 'wh') {
+      // Klinge trifft Holz
+      const at = this.tmpV.set(f.x, f.y, f.z);
+      this.effects.impact(at, '#c99a5e', 6);
+      this.sfx.woodHit(this.sfx.spot(f.x, f.z, 40, 1, f.y));
+      return;
+    }
+    const self = f.s === this.myId;
+    const p = this.players.get(f.s);
+    const spot = self ? 1 : p ? this.sfx.spot(p.pos.x, p.pos.z, 25, 0.8, p.pos.y) : 0;
+    if (f.k === 'eq') {
+      if (self) {
+        this.sfx.gearOn(f.t === 1);
+        this.hud.toast(`${f.t === 1 ? 'Helmet' : 'Vest'} ${TIER_NAMES[f.r]} equipped`);
+      }
+      return;
+    }
+    // Heilen: Anfang (e 0), fertig (e 1), abgebrochen (e 2)
+    if (f.e === 0 && spot) this.sfx.healStart(f.n, spot);
+    if (f.e === 1) {
+      if (spot) this.sfx.healDone(f.n, spot);
+      if (p && p.inView) {
+        const at = this.tmpV.copy(p.pos).setY(p.pos.y + 1.1);
+        this.effects.impact(at, f.n === 2 ? '#6fb8ff' : '#7dff9a', 8);
+        this.effects.star(at, f.n === 2 ? '#bfe2ff' : '#d8ffe0', 0.6);
+      }
+    }
+  }
+
+  // Holzteil zerbrochen (Server). War es schon durch die eigene Fahrzeugvorhersage weg, nur noch das Bild
+  breakWood(id) {
+    const fresh = breakBreakable(this.world, id);
+    if (!this.breakables || this.breakables.shattered?.has(id)) return;
+    this.breakables.shattered = this.breakables.shattered || new Set();
+    this.breakables.shattered.add(id);
+    const b = this.world.breakables[id];
+    // Bretter fliegen vom nächsten Schützen weg (grob: von der Kamera weg)
+    const push = b ? this.tmpV2.set(b.x - this.camera.position.x, 0, b.z - this.camera.position.z).normalize() : null;
+    this.breakables.shatter(id, this.effects, push);
+    if (b) this.sfx.woodBreak(this.sfx.spot(b.x, b.z, 70, 1, b.y0 + 1));
+    void fresh;
+  }
+
+  // Eigenes Fahrzeug bricht in der Vorhersage durch Holz: gleich zeigen (der Server meldet es kurz danach)
+  updateVehicleBreaks() {
+    const v = this.prediction?.state?.drive;
+    if (!v?.broke?.length) return;
+    for (const id of v.broke) this.breakWood(id);
+    v.broke.length = 0;
+  }
+
+  // Neue Versorgungskiste: Hinweis, Klang
+  onAirdrop(d) {
+    if (!this.myAlive && this.spectateId === null) return;
+    const me = this.players.get(this.myId);
+    const dist = me ? Math.round(Math.hypot(d.x - me.pos.x, d.z - me.pos.z)) : 0;
+    this.hud.center('Supply drop incoming', `Red smoke · ${dist} m · legendary loot`, 3200);
+    this.sfx.airdropAlert();
   }
 
   // Eigenes Ein- und Aussteigen (vom Server bestätigt). seat 0 = am Steuer, > 0 = Mitfahrer
@@ -862,6 +977,10 @@ export class Game {
       this.handleGrenadeFx(f);
       return;
     }
+    if (f.k === 'hl' || f.k === 'eq' || f.k === 'wh') {
+      this.handleGearFx(f);
+      return;
+    }
     if (f.k === 'vd') {
       // Treffer auf eine Karosserie
       const at = this.tmpV.set(f.x, f.y, f.z);
@@ -878,6 +997,11 @@ export class Game {
       if (f.h === 2 || f.h === 3) {
         this.effects.impact(to, f.h === 3 ? '#ffd36b' : '#fff2b0', 3);
         this.effects.star(to, '#fff6c8', 0.5);
+      } else if (f.h === 4) {
+        // Holzdeckung getroffen: Splitter
+        this.effects.impact(to, '#c99a5e', 5);
+        this.effects.dust(to, 2, '#e0c9a6', 0.5);
+        this.sfx.woodHit(this.sfx.spot(to.x, to.z, 45, 1, to.y));
       }
       // Eigene Schüsse lokal dargestellt; unsichtbare Schützen ohne Leuchtspur. Killcam: alles aus der Aufnahme
       if (!p || (!this.replaying && (f.s === this.myId || !p.inView)) || (this.replaying && !p.model.root.visible && this.specFp !== p)) return;
@@ -1274,6 +1398,42 @@ export class Game {
     return null;
   }
 
+  // ---------- Markierungen (Pings) ----------
+
+  // Eigene Markierung unter dem Fadenkreuz setzen (Taste Q / mittlere Maustaste). Im Team geht sie an alle
+  // Teammitglieder, im Solo sieht man sie nur selbst.
+  requestMark() {
+    if (!this.active || this.ended || !this.myAlive || !this.world || !this.players || !this.marks) return null;
+    this.camera.updateMatrixWorld();
+    const origin = this.camera.getWorldPosition(new THREE.Vector3());
+    const dir = this.camera.getWorldDirection(new THREE.Vector3());
+    const target = pickPingTarget({
+      world: this.world, origin, dir, players: this.players, myId: this.myId, mates: this.mates, loot: this.loot, vehicles: this.vehicles,
+    });
+    if (!target) {
+      this.hud.toast('Nothing to mark there, it is too far away.', 1500);
+      return null;
+    }
+    const m = { m: -(++this.markSeq), by: this.myId, ...target };
+    const color = this.mateColors.get(this.myId) || '#fff3a8';
+    const ping = this.marks.add(m, { name: 'You', ...pingInfo(m, { loot: this.loot, vehicles: this.vehicles, color }) });
+    this.sfx.ping(target.k);
+    if (this.teamSize > 1) {
+      const r = (v) => Math.round(v * 100) / 100;
+      this.net.socket?.emit('mark', { k: target.k, t: target.t, x: r(target.x), y: r(target.y), z: r(target.z) });
+    }
+    return ping;
+  }
+
+  // Markierung eines Teammitglieds (vom Server)
+  onMark(m) {
+    if (!this.active || !this.players || !this.marks || !m || !this.mates.has(m.by)) return null;
+    const from = this.players.get(m.by);
+    const ping = this.marks.add(m, { name: from?.name || '?', ...pingInfo(m, { loot: this.loot, vehicles: this.vehicles, color: this.mateColors.get(m.by) || '#fff3a8' }) });
+    if (ping) this.sfx.ping(m.k);
+    return ping;
+  }
+
   // Große Karte (Taste M) auf- oder zuklappen. Nur lebend und solange die Partie läuft.
   toggleMap() {
     this.setMapOpen(!this.mapOpen);
@@ -1355,6 +1515,8 @@ export class Game {
     }
     const yaw = ((this.input.yaw % TWO_PI) + TWO_PI) % TWO_PI;
     const inp = { s: ++this.seq, k: keys, y: yaw, p: Math.max(-MAX_PITCH, Math.min(MAX_PITCH, this.input.pitch)), w };
+    const h = this.healRequest(this.input.takeHealRequest(), canControl);
+    if (h) inp.h = h;
     // Ansichtszeit: Zu diesem Serverzeitpunkt sieht der Spieler die Gegner gerade (Lag-Ausgleich beim Treffen)
     if (this.timeOffset !== null) inp.v = Math.max(0, Math.round((this.serverNow() - this.clock.delay) * 1000) / 1000);
     this.net.sendInput(inp);
@@ -1499,6 +1661,9 @@ export class Game {
     this.updateCamera(dt);
     this.sfx.setListener(this.camera);
     this.updateWorldFx(sdt);
+    this.breakables?.update(sdt);
+    this.airdrops?.update(sdt, this.serverNow(), this.time);
+    this.updateVehicleBreaks();
     this.updateHud(dt);
     this.paperFigures();
     this.pipeline.render();
@@ -2344,7 +2509,12 @@ export class Game {
     const me0 = spec || this.players.get(this.myId);
     const climbing = !!(this.viewDist < 1.0 && this.heldMap.t <= 0 && !this.mapOpen && (spec ? spec.climb : this.myAlive && !this.ended && this.local?.climbing));
     this.climbHands.update(dt, { climbing, vy: spec ? spec.vy || 0 : this.local?.vy || 0, pitch: this.camera.rotation.x, def: me0?.model.def || null });
-    const down = Math.max(THREE.MathUtils.smootherstep(this.heldGren.weaponDown, 0, 1), THREE.MathUtils.smootherstep(this.climbHands.k, 0, 0.6));
+    // Heil-Item in den Händen (nur die eigene Figur, nicht beim Zuschauen)
+    this.healAge = (this.healAge || 0) + dt;
+    const healing = !spec && this.myAlive && !this.ended && this.me?.hl && this.viewDist < 1.0 && !this.mapOpen ? this.me.hl : null;
+    if (healing) this.healShown = [healing[0], healing[1] + (this.healAge || 0), healing[2]];
+    this.heldHeal.update(dt, healing ? this.healShown : null, (spec || this.players.get(this.myId))?.model.def || null);
+    const down = Math.max(THREE.MathUtils.smootherstep(this.heldGren.weaponDown, 0, 1), THREE.MathUtils.smootherstep(this.climbHands.k, 0, 0.6), THREE.MathUtils.smootherstep(this.heldHeal.t, 0, 0.7));
     const show = !!(id && this.viewDist < 1.0 && !this.mapOpen && this.heldMap.t <= 0 && down < 0.98 && (spec || (this.scopeT > 0 && aimable) || this.fpT > 0.5));
     this.vmKick = Math.max(0, this.vmKick - dt * 9);
     this.vmSwing = Math.max(0, this.vmSwing - dt / 0.34);
@@ -2550,6 +2720,16 @@ export class Game {
       hud.setHealth(me.hp, me.ar, downed ? DOWN_HP : this.myStats?.hp, downed);
       hud.setReload(this.localReload ? Math.min(1, this.localReload.el / this.localReload.plan.time) : null);
       hud.setSlots(me.sl, this.activeSlot, [this.predictedMag, this.predictedAmmo], me.gr, [this.input.binds.label('frag'), this.input.binds.label('smoke')]);
+      // Ausrüstung und Heil-Items (1.42.0)
+      const b = this.input.binds;
+      hud.setGear(me.eq ? me.eq[0] : 0, me.eq ? me.eq[1] : 0);
+      hud.setHeals(me.hi || [0, 0, 0], [b.label('bandage'), b.label('medkit'), b.label('potion')], me.hl ? me.hl[0] : -1, b.label('heal'));
+      const hl = this.myAlive && !this.ended ? me.hl : null;
+      if (hl) {
+        const H = HEALS[HEAL_KINDS[hl[0]]];
+        const el = Math.min(hl[2], hl[1] + (this.healAge || 0));
+        hud.setHealing({ name: H.name, left: Math.max(0, hl[2] - el), progress: el / hl[2], shield: hl[0] === 2 });
+      } else hud.setHealing(null);
       if (me.hp < this.lastHp && me.out) hud.damageFlash(0.35);
       this.lastHp = me.hp;
       hud.setNavigation(this.zone, this.myAlive ? this.local : null, this.input.yaw, !!me.out);
@@ -2585,6 +2765,10 @@ export class Game {
       // Wiederbeleben hat Vorrang vor dem Aufnehmen (gleiche Taste)
       prompt = `[${this.input.binds.label('use')}] Revive: ${reviveMate.name}`;
       hud.setPromptColor('#5ff2a0');
+    } else if (this.myAlive && this.local && !this.local.gliding && !drive && !downed && me && this.airdrops?.nearest(this.local)) {
+      // Versorgungskiste öffnen (gleiche Taste wie Aufnehmen)
+      prompt = `[${this.input.binds.label('use')}] Open supply drop`;
+      hud.setPromptColor('#ff8a7a');
     } else if (this.myAlive && this.local && !this.local.gliding && !drive && !downed && me) {
       let best = null;
       let bestD = (PICKUP_RANGE + 0.2) ** 2;
@@ -2660,6 +2844,13 @@ export class Game {
     for (const id of this.mates) {
       const p = this.players.get(id);
       if (p && p.alive && p.seen) markers.push({ x: p.pos.x, z: p.pos.z, color: p.downed ? '#c4392f' : this.mateColors.get(id), r: 4.5, ring: true });
+    }
+    if (this.airdrops) markers.push(...this.airdrops.markers());
+    // Markierungen (Pings): im Bild und als Raute auf den Karten
+    if (this.marks) {
+      this.camera.updateMatrixWorld();
+      this.marks.update(this.camera, selfP && this.myAlive ? selfP.pos : this.camera.position, this.loot);
+      markers.push(...this.marks.markers());
     }
     this.minimap.draw(selfP && this.myAlive ? { x: selfP.pos.x, z: selfP.pos.z } : null, this.input.yaw, this.zone, markers, dragonPos);
     this.updateHeldMap(dt, selfP, markers, dragonPos);
