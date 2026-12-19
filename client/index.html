@@ -76,6 +76,10 @@
               <svg viewBox="0 0 24 24"><path d="M12 3C7 3 3 7 3 12S7 21 12 21C13 21 14 20 13 18.5S13 16 15 16H17C19.5 16 21 14.5 21 12C21 7 17 3 12 3Z"/><circle cx="7.5" cy="11" r="1.3"/><circle cx="11" cy="7.5" r="1.3"/><circle cx="15.5" cy="8.5" r="1.3"/></svg>
               Skins
             </button>
+            <button id="btn-pass" title="Season Battle Pass: 50 free tiers">
+              <svg viewBox="0 0 24 24"><path d="M4 4H20V20L16 17 12 20 8 17 4 20Z"/><path d="M9 9H15M9 12.5H13"/></svg>
+              <span id="btn-pass-label">Pass</span>
+            </button>
           </div>
         </div>
         <section class="launch">
@@ -297,9 +301,10 @@
       <dialog id="profile" class="profile" aria-labelledby="profile-title">
         <form method="dialog"><button aria-label="Close">×</button></form>
         <div class="pf-head">
-          <div class="pf-level" title="Level"><b id="pf-level">1</b><span>Level</span></div>
+          <div id="pf-frame" class="pf-level frame-host" title="Level"><b id="pf-level">1</b><span>Level</span></div>
           <div class="pf-who">
             <h2 id="profile-title">Profile</h2>
+            <small id="pf-title" class="player-title" hidden></small>
             <div class="pf-xpbar"><div id="pf-xpfill"></div></div>
             <small id="pf-xptext"></small>
             <small id="pf-since" class="muted"></small>
@@ -313,6 +318,7 @@
           <button type="button" role="tab" data-ptab="achievements" aria-selected="false">Achievements</button>
           <button type="button" role="tab" data-ptab="skins" aria-selected="false">Skins</button>
           <button type="button" role="tab" data-ptab="ranked" aria-selected="false">Ranked</button>
+          <button type="button" role="tab" data-ptab="pass" aria-selected="false">Battle Pass</button>
         </div>
         <div id="pf-body">
           <section data-ppanel="stats" role="tabpanel">
@@ -339,17 +345,35 @@
             <div id="pf-skins-char" class="skin-grid"></div>
             <h3 class="set-sub">Weapons</h3>
             <div id="pf-skins-weapon" class="skin-grid"></div>
+            <h3 class="set-sub">Frames</h3>
+            <div id="pf-frames" class="skin-grid"></div>
+            <h3 class="set-sub">Titles</h3>
+            <div id="pf-titles" class="skin-grid title-grid"></div>
           </section>
           <section data-ppanel="ranked" role="tabpanel" hidden>
             <p id="pf-season" class="small"></p>
             <div id="pf-ranked-card" class="pf-ranked-card"></div>
-            <p class="muted small">Ranked matches are public multiplayer matches for signed-in players. Every match costs an entry in ranked points (RP) when it starts, and the higher your tier, the higher the entry. Leaving the match does not give it back. After the match you get points for your placement and for eliminations, so a bad match costs points and you can drop a tier. Placements are for 50 players and scale with the number of players or teams. A new season starts every 8 weeks, and your points move halfway back to 1000.</p>
+            <p class="muted small">Ranked matches are public multiplayer matches for signed-in players. Your first 5 ranked matches each season are placement matches: they cost no entry, count extra, and decide your starting rank. After that, every match costs an entry in ranked points (RP) when it starts, and the higher your tier, the higher the entry. Leaving the match does not give it back. After the match you get points for your placement and for eliminations, so a bad match costs points and you can drop a tier. Placements are for 50 players and scale with the number of players or teams. A new season starts every 8 weeks, and your points move halfway back to 1000.</p>
             <ul id="pf-points" class="pf-points"></ul>
             <ol id="pf-tiers" class="pf-tiers"></ol>
+            <h3 class="set-sub">Season rewards</h3>
+            <p class="muted small">When the season ends, you get the reward for the highest tier you reached after your placement matches. Every season has its own rewards that can never be earned again.</p>
+            <ul id="pf-season-rewards" class="pf-season-rewards"></ul>
             <h3 class="set-sub">Earlier seasons</h3>
             <ul id="pf-history" class="pf-history"></ul>
           </section>
+          <section data-ppanel="pass" role="tabpanel" hidden>
+            <div id="pf-pass-head" class="pf-pass-head"></div>
+            <p class="muted small">All XP you earn this season also fills the Battle Pass, and XP from daily and weekly quests counts double. Each of the 50 tiers unlocks its reward right away: character and weapon skins, frames and titles. The pass is free for everyone with an account, and its rewards stay yours after the season ends.</p>
+            <ol id="pf-pass" class="pf-pass"></ol>
+          </section>
         </div>
+      </dialog>
+      <!-- Neue Saison-Belohnung (nach dem Ende einer Saison einmal gezeigt) -->
+      <dialog id="season-reward" class="season-reward" aria-labelledby="sr-title">
+        <h2 id="sr-title">Season reward</h2>
+        <div id="sr-body"></div>
+        <form method="dialog"><button id="sr-ok" class="sr-ok">Nice!</button></form>
       </dialog>
       <nav class="recht-links" aria-label="Legal">
         <a href="/impressum.html" target="_blank" rel="noopener">Legal notice</a>

@@ -390,7 +390,7 @@ net.on('matchStart', (data) => {
   if (ev) setTimeout(() => { if (phase === 'playing') hud.center(ev.name, ev.desc, 4200); }, 600);
   // Ranked: Der Einsatz ist mit dem Start gezahlt
   if (data.ranked && data.stake) {
-    hud.toast(data.stake.entry > 0 ? `Ranked entry paid: −${data.stake.entry} RP (${data.stake.before} → ${data.stake.after})` : 'Ranked: no entry in Bronze', 3500);
+    hud.toast(data.stake.placement ? `Placement match ${data.stake.placement}/${data.stake.placementGames}: no entry, counts extra` : data.stake.entry > 0 ? `Ranked entry paid: −${data.stake.entry} RP (${data.stake.before} → ${data.stake.after})` : 'Ranked: no entry in Bronze', 3500);
     progress.refresh?.();
   }
   // Tageszeit und Wetter der Partie kurz ansagen (nicht bei Tag und klarem Himmel)

@@ -184,6 +184,14 @@ function match(participants, extra = {}) {
   };
 }
 
+// Fünf Platzierungsspiele, die die Wertung bei 1000 lassen (Platz 11 von 50 + 4 Ausschaltungen = 35 Punkte = Soll)
+function placeFive(db, acc, name) {
+  const bots = Array.from({ length: 49 }, (_, i) => ({ id: 10 + i, name: `Bot${i}`, character: 'ren', isBot: true, place: i < 10 ? i + 1 : i + 2, kills: 0, damage: 0 }));
+  for (let i = 0; i < 5; i++) {
+    db.recordMatch(match([{ id: 1, name, character: 'aiko', isBot: false, place: 11, kills: 4, damage: 0, accountId: acc.id, accountName: name, seconds: 60, weaponKills: {} }, ...bots], { ranked: true }));
+  }
+}
+
 test('Partie speichern: XP, Level, Erfolge, Lieblingswaffe und Profil', async (t) => {
   const db = await openDatabase(tempDb(t), silent);
   t.after(() => db.close());
@@ -231,13 +239,14 @@ test('Skins speichern: nur freigeschaltete, Beitritt bekommt geprüfte Skins', a
   const db = await openDatabase(tempDb(t), silent);
   t.after(() => db.close());
   const acc = db.createAccount('Mika', nameKey('Mika'), 'scrypt$x');
-  assert.deepEqual(db.setSkins(acc.id, 'Mika', { character: 'c-sakura', weapon: 'w-gold' }), { character: 'c-default', weapon: 'w-default' });
+  const none = { frame: 'f-none', title: 't-none' };
+  assert.deepEqual(db.setSkins(acc.id, 'Mika', { character: 'c-sakura', weapon: 'w-gold' }), { character: 'c-default', weapon: 'w-default', ...none });
   db.recordMatch(match([{ id: 1, name: 'Mika', character: 'kaito', isBot: false, place: 1, kills: 3, damage: 500, accountId: acc.id, accountName: 'Mika', seconds: 300, weaponKills: {} }]));
-  assert.deepEqual(db.setSkins(acc.id, 'Mika', { character: 'c-sakura' }), { character: 'c-sakura', weapon: 'w-default' });
+  assert.deepEqual(db.setSkins(acc.id, 'Mika', { character: 'c-sakura' }), { character: 'c-sakura', weapon: 'w-default', ...none });
   // Nur eine Art ändern: die andere bleibt
-  assert.deepEqual(db.setSkins(acc.id, 'Mika', { weapon: 'w-default' }), { character: 'c-sakura', weapon: 'w-default' });
+  assert.deepEqual(db.setSkins(acc.id, 'Mika', { weapon: 'w-default' }), { character: 'c-sakura', weapon: 'w-default', ...none });
   const lo = db.loadout(acc.id, 'Mika');
-  assert.deepEqual(lo.skins, { character: 'c-sakura', weapon: 'w-default' });
+  assert.deepEqual(lo.skins, { character: 'c-sakura', weapon: 'w-default', ...none });
   assert.ok(lo.level >= 3);
   const prof = db.profile(acc.id);
   assert.ok(prof.skins.unlocked.includes('c-sakura'));
@@ -297,6 +306,8 @@ test('Ranked-Einsatz wird beim Start gezahlt, auch wer geht, verliert ihn', asyn
   const db = await openDatabase(tempDb(t), silent);
   t.after(() => db.close());
   const a = db.createAccount('Aoi', nameKey('Aoi'), 'scrypt$x');
+  placeFive(db, a, 'Aoi');
+  assert.equal(db.profile(a.id).ranked.rating, 1000);
   const stake = db.rankedStake(a.id);
   assert.deepEqual({ before: stake.before, entry: stake.entry, after: stake.after }, { before: 1000, entry: 12, after: 988 });
   assert.equal(db.profile(a.id).ranked.rating, 988, 'Einsatz sofort abgezogen');
@@ -312,7 +323,7 @@ test('Ranked-Einsatz wird beim Start gezahlt, auch wer geht, verliert ihn', asyn
   assert.equal(r.after, 988);
   assert.equal(r.delta, -12);
   assert.equal(db.profile(a.id).ranked.rating, 988);
-  assert.equal(db.profile(a.id).ranked.games, 1);
+  assert.equal(db.profile(a.id).ranked.games, 6);
   // Nächster Einsatz richtet sich nach der neuen Wertung; Sieg mit 3 Ausschaltungen
   const s2 = db.rankedStake(a.id);
   assert.equal(s2.entry, 12);
@@ -327,6 +338,7 @@ test('Ranked-Raum zieht den Einsatz beim Start ab und schickt ihn mit', async (t
   const db = await openDatabase(tempDb(t), silent);
   t.after(() => db.close());
   const a = db.createAccount('Tester', nameKey('Tester'), 'scrypt$x');
+  placeFive(db, a, 'Tester');
   const { transport, human } = startedRoom({ db, ranked: true, account: { id: a.id, name: 'Tester' } });
   const start = transport.sent.find((m) => m.ev === 'matchStart').args[0];
   assert.equal(start.ranked, true);

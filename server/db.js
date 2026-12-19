@@ -141,6 +141,7 @@ function nullDb(reason) {
     rankedLeaderboard() { return { season: null, players: [] }; },
     rankedStake() { return null; },
     quests() { return null; },
+    seenRewards() { return 0; },
     anticheatReport() {},
     anticheatReports() { return []; },
     saveReplay() { return false; },
@@ -447,6 +448,7 @@ export async function openDatabase(dbPath, log = console) {
     setSkins: guarded('Skins konnten nicht gespeichert werden', null, (accountId, name, wanted) => progress.setSkins(accountId, name, wanted)),
     rankedStake: guarded('Ranked-Einsatz konnte nicht gespeichert werden', null, (accountId) => progress.rankedStake(accountId)),
     quests: guarded('Aufgaben konnten nicht gelesen werden', null, (accountId) => progress.quests(accountId)),
+    seenRewards: guarded('Saison-Belohnungen konnten nicht markiert werden', 0, (accountId) => progress.seenRewards(accountId)),
     rankedLeaderboard: guarded('Ranked-Rangliste konnte nicht gelesen werden', { season: null, players: [] }, (limit = 10) => progress.rankedLeaderboard(clampLimit(limit))),
     // Anti-Cheat-Befunde (1.49.0)
     anticheatReport: guarded('Anti-Cheat-Befund konnte nicht gespeichert werden', null, (r) => {

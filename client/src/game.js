@@ -1,6 +1,6 @@
 // Spielansicht: Three.js-Szene, Client-Vorhersage mit Server-Abgleich, Interpolation, Kamera, Effekte.
 import * as THREE from 'three';
-import { rankedOutcome } from '../../shared/ranked.js';
+import { rankedOutcome, placementOutcome } from '../../shared/ranked.js';
 import { createWorld, groundHeight, reachableLoot, aimPivot, aimDirection, raycastWorld, canOpenChute, eyeHeight, breakBreakable } from '../../shared/world.js';
 import { HEAL_KINDS, HEALS, pickHeal, healUseful, vestShield, healMax, TIER_NAMES, TIER_COLORS, AIRDROP } from '../../shared/gear.js';
 import { ATTACH_IDS, ATTACHMENTS, attachByKind, attachFits, attachAt, attachList, attachSummary } from '../../shared/attachments.js';
@@ -571,7 +571,10 @@ export class Game {
     if (!stake || this.training) return null;
     const total = this.teamSize > 1 ? this.teamCount : this.total;
     const place = this.rankedPlace || Math.max(1, this.teamSize > 1 ? this.aliveTeams : this.aliveCount);
-    return rankedOutcome({ rating: stake.before, entry: stake.entry, place, total, kills: selfP ? selfP.kills : 0 }).delta;
+    const kills = selfP ? selfP.kills : 0;
+    // Platzierungsspiel: kein Einsatz, Ergebnis zählt stärker (shared/ranked.js placementOutcome)
+    if (stake.placement) return placementOutcome({ rating: stake.before, place, total, kills, game: stake.placement }).delta;
+    return rankedOutcome({ rating: stake.before, entry: stake.entry, place, total, kills }).delta;
   }
 
   start(data) {

@@ -6,6 +6,17 @@
 
 export const CHANGELOG = [
   {
+    version: '1.50.0',
+    date: '2026-12-19',
+    title: 'Battle Pass, season rewards and placement matches',
+    changes: [
+      { type: 'neu', text: 'Battle Pass: every season has a free pass with 50 tiers. All XP you earn fills it, and XP from daily and weekly quests counts double. Each tier unlocks a reward right away: 5 character skins, 5 weapon skins, 4 frames and titles. Season 1 is “Cloud Bloom”. Open it with the new Pass button next to Skins or in your profile.' },
+      { type: 'neu', text: 'Season rewards: when a season ends, you get a reward for the highest ranked tier you reached. Every tier gives a season frame, Gold and above also a character skin, Diamond and Master also a weapon skin. They are exclusive to that season. Profile › Ranked shows what you can still earn.' },
+      { type: 'neu', text: 'Placement matches: your first 5 ranked matches each season cost no entry, count extra and decide your starting rank (up to Diamond). Until then you show up as “Unranked” and are not on the ranked leaderboard.' },
+      { type: 'neu', text: 'Frames and titles: equip them in Profile › Skins. Your frame and title show in your profile, in the lobby and on the killcam when you eliminate someone.' },
+    ],
+  },
+  {
     version: '1.49.1',
     date: '2026-12-19',
     title: 'Replays show shield domes and radio towers',
