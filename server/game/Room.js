@@ -44,6 +44,8 @@ import { ABILITIES, ABILITY_IDS, CHARACTER_ABILITY, rayDome } from '../../shared
 import { BEACON, beaconInReach } from '../../shared/traversal.js';
 import { TDM, sanitizeEvent, eventWeapon, eventStartWeapon, EVENT_BOX_ROCKETS } from '../../shared/events.js';
 import { setupTdmArena, placeTdmPlayer, giveTdmLoadout, tdmEliminated, tickTdm, tdmInfo } from './events.js';
+import { AntiCheat } from './anticheat.js';
+import { RECORDED_EVENTS } from '../replays.js';
 
 const FIRE_CHUNK = 3;
 import {
@@ -123,14 +125,26 @@ export class Room {
    * @param {string} [opts.view] immer 'first' (nur Ich-Perspektive, seit 1.35.0)
    * @param {() => number} [opts.now] Uhr für die Flutbegrenzung von Chat und Markierungen (Tests)
    * @param {string|null} [opts.event] Event-Modus aus shared/events.js (snipers, rockets, tdm) oder null
+   * @param {'on'|'log'|'off'} [opts.anticheat] Anti-Cheat (Standard 'on'; Trainingsplatz immer aus)
+   * @param {import('../replays.js').ReplayStore} [opts.replays] Aufnahme der Partie (nicht auf dem Trainingsplatz)
    */
   constructor(opts) {
     this.id = opts.id;
     this.mode = opts.mode;
+    this.replays = opts.replays || null;
+    this.recorder = null; // laufende Replay-Aufnahme
     this.code = opts.code || null;
     this.maxPlayers = opts.maxPlayers;
     this.lobbyWait = opts.lobbyWait;
-    this.transport = opts.transport;
+    // Ereignisse an den ganzen Raum (Killfeed, Zeitlupe, Ergebnis) kommen auch in die Replay-Aufnahme
+    const base = opts.transport;
+    this.transport = {
+      ...base,
+      toRoom: (id, ev, ...args) => {
+        if (this.recorder && RECORDED_EVENTS.has(ev)) this.recorder.event(ev, this.time, args[0]);
+        return base.toRoom(id, ev, ...args);
+      },
+    };
     this.db = opts.db;
     this.log = opts.log || console;
     this.fillBots = opts.fillBots !== false;
@@ -197,6 +211,17 @@ export class Room {
     this.nextDomeId = 1;
     this.scans = [];
     this.beaconsUsed = new Set(); // benutzte Funktürme (IDs aus world.beacons)
+    // Anti-Cheat (server/game/anticheat.js). Auf dem Trainingsplatz aus (Zielfiguren stehen still).
+    this.anticheat = new AntiCheat({
+      mode: this.mode === 'training' ? 'off' : opts.anticheat || 'on',
+      log: this.log,
+      roomId: this.id,
+      kick: (p, reason) => this.pendingKicks.push({ p, reason }),
+      report: (p, r) => this.db?.anticheatReport?.({
+        roomId: this.id, map: this.map.id, mode: this.mode, accountId: p.account?.id || null, name: p.name, ...r,
+      }),
+    });
+    this.pendingKicks = []; // Rauswürfe erst zwischen zwei Schritten ausführen (nicht mitten im Schuss)
   }
 
   // Private Lobby: Code-Raum im Mehrspieler. Startet nur auf Wunsch der gastgebenden Person (oder wenn voll).
@@ -337,6 +362,11 @@ export class Room {
     if (this.state === 'closed') return;
     this.state = 'closed';
     this.log.info?.(`[Raum ${this.id}] geschlossen: ${reason}`);
+    // Partie ohne Ende (alle gegangen): Aufnahme verwerfen
+    if (this.recorder) {
+      this.recorder.abort();
+      this.recorder = null;
+    }
     for (const p of this.players.values()) {
       if (p.socketId) {
         this.transport.toSocket(p.socketId, 'roomClosed', { reason });
@@ -476,6 +506,7 @@ export class Room {
       p.lastSeq = input.s;
       return;
     }
+    this.anticheat.onInput(p, this.time);
     p.queue.push(input);
     if (p.queue.length > MAX_QUEUE) {
       const dropped = p.queue.shift();
@@ -487,6 +518,7 @@ export class Room {
 
   tick(dt = TICK_DT) {
     this.tickCount++;
+    if (this.pendingKicks.length) this.runKicks();
     switch (this.state) {
       case 'lobby':
         this.lobbyAge += dt;
@@ -516,6 +548,20 @@ export class Room {
         break;
       default:
         break;
+    }
+  }
+
+  // Vom Anti-Cheat gemeldete Personen aus der Partie nehmen (sie scheiden aus, Partie zählt für sie nicht)
+  runKicks() {
+    const list = this.pendingKicks;
+    this.pendingKicks = [];
+    for (const { p, reason } of list) {
+      const sid = p.socketId;
+      if (!sid || this.bySocket.get(sid) !== p) continue;
+      this.transport.toSocket(sid, 'roomClosed', { reason: `removed by the anti-cheat: ${reason}`, cheat: true });
+      this.transport.leaveRoom?.(sid, this.id);
+      this.removeHuman(sid, 'cheat');
+      if (this.state === 'closed') return;
     }
   }
 
@@ -619,28 +665,36 @@ export class Room {
     }));
     const loot = [...this.loot.values()].map(serializeLoot);
     const humanCount = this.humans.length;
+    const start = {
+      seed: this.seed,
+      map: this.map.id,
+      room: this.id,
+      mode: this.mode,
+      players: roster,
+      loot,
+      zone: this.zone.serialize(),
+      dragon: this.dragon,
+      vehicles: [...this.vehicles.values()].map((v) => serializeVehicle(v)),
+      humans: humanCount,
+      max: this.maxPlayers,
+      team: this.teamSize,
+      teams: this.teamCount,
+      view: this.view,
+      cond: this.conditions,
+      ranked: this.ranked,
+      event: this.event,
+      tdm: this.tdm ? tdmInfo(this) : null,
+    };
+    // Replay: ganze Partie aufnehmen (nicht auf dem Trainingsplatz)
+    if (this.replays && !training && humanCount > 0) {
+      this.recorder = this.replays.start({ ...start, you: 0, stake: null });
+      if (this.recorder) start.replay = this.recorder.id;
+    }
     for (const p of this.players.values()) {
       if (!p.socketId) continue;
       this.transport.toSocket(p.socketId, 'matchStart', {
-        seed: this.seed,
-        map: this.map.id,
-        room: this.id,
-        mode: this.mode,
+        ...start,
         you: p.id,
-        players: roster,
-        loot,
-        zone: this.zone.serialize(),
-        dragon: this.dragon,
-        vehicles: [...this.vehicles.values()].map((v) => serializeVehicle(v)),
-        humans: humanCount,
-        max: this.maxPlayers,
-        team: this.teamSize,
-        teams: this.teamCount,
-        view: this.view,
-        cond: this.conditions,
-        ranked: this.ranked,
-        event: this.event,
-        tdm: this.tdm ? tdmInfo(this) : null,
         yaw: tdm ? r3(p.yaw) : undefined, // Team Deathmatch: Blick zur Arenamitte
         stake: p.stake ? { entry: p.stake.entry, before: p.stake.before, after: p.stake.after, season: p.stake.season } : null,
       });
@@ -849,6 +903,8 @@ export class Room {
         this.applyInput(p, input, sdt);
       } else {
         this.processHuman(p, sdt);
+        if (p.alive) this.anticheat.onMove(p, sdt, !!(p.riding || p.vehicle || p.gliding || p.justMoved));
+        p.justMoved = false;
       }
     }
 
@@ -909,6 +965,7 @@ export class Room {
     while (p.queue.length && p.tokens >= 1 && p.alive) {
       const inp = p.queue.shift();
       p.tokens -= 1;
+      this.anticheat.onLook(p, inp.y, inp.p, this.time);
       this.applyInput(p, inp, TICK_DT * this.simScale);
       p.lastSeq = inp.s;
       processed++;
@@ -1524,6 +1581,7 @@ export class Room {
   // Figur sitzt im Fahrzeug: Position (ihr Sitzplatz) und Tempo folgen dem Fahrzeug
   seatOccupant(p, v) {
     const at = p.seat ? seatPosition(v, p.seat) : v;
+    p.justMoved = true;
     p.x = at.x;
     p.y = v.y;
     p.z = at.z;
@@ -1634,6 +1692,7 @@ export class Room {
     if (!v) return;
     const S = vehicleStats(v.type).seats[seat];
     const spot = exitSpot(this.world, v, this.vehicleList, S ? S.b : -1);
+    p.justMoved = true;
     p.x = spot.x;
     p.y = spot.y;
     p.z = spot.z;
@@ -1900,6 +1959,10 @@ export class Room {
       this.launchRocket(p, W, piv, dx / len, dy / len, dz / len);
       return;
     }
+    // Anti-Cheat: Trefferquote nur bei Einzelgeschossen (Schrot trifft aus der Nähe ohnehin fast immer)
+    const track = !p.isBot && W.pellets === 1 && this.anticheat.enabled;
+    if (track) this.anticheat.beginShot(p, piv, base, this.enemiesOf(p));
+    p.acTrack = track;
     for (let i = 0; i < W.pellets; i++) {
       let dx = base.x + (this.rand() - 0.5) * 2 * s;
       let dy = base.y + (this.rand() - 0.5) * 2 * s;
@@ -1908,6 +1971,15 @@ export class Room {
       dx /= len; dy /= len; dz /= len;
       this.hitscan(p, piv, dx, dy, dz, W);
     }
+    p.acTrack = false;
+    if (track) this.anticheat.endShot(p);
+  }
+
+  // Lebende Gegner (andere Teams) einer Figur
+  enemiesOf(p) {
+    const out = [];
+    for (const q of this.players.values()) if (q !== p && q.alive && q.team !== p.team) out.push(q);
+    return out;
   }
 
   // ---------- Panzerfaust: Raketen ----------
@@ -2242,6 +2314,7 @@ export class Room {
       const head = ey - victimY >= HEADSHOT_HEIGHT * victimHeight / PLAYER_HEIGHT;
       // Kopftreffer-Attribut verstärkt nur den Bonus über 1 hinaus
       const hs = head ? 1 + (W.headshot - 1) * p.stats.headshot : 1;
+      if (p.acTrack) this.anticheat.onHit(p, best, head, this.time);
       this.applyDamage(victim, damageAtDistance(W, best) * hs, p, W.id, head);
     }
   }
@@ -2751,6 +2824,7 @@ export class Room {
       event: this.event,
       tdm: this.tdm ? tdmInfo(this) : null,
       closesIn: END_SCREEN_SECONDS,
+      replay: this.recorder ? this.recorder.id : null,
     });
     this.log.info?.(`[Raum ${this.id}] Partie beendet. Sieger: ${winner ? winner.name : '–'} (${duration}s)`);
     let saved = null;
@@ -2771,12 +2845,13 @@ export class Room {
         winnerIsBot: winner ? winner.isBot : false,
         participants: standings.map((s) => {
           const p = this.players.get(s.id);
-          const account = p?.account || null;
+          // Vom Anti-Cheat markiert: Partie zählt nicht (keine Rangliste, XP, Ranked, Aufgaben)
+          const account = p?.cheatFlagged ? null : p?.account || null;
           return {
-            ...s, isBot: s.bot, accountId: account?.id || null, accountName: account?.name || null,
+            ...s, isBot: s.bot, accountId: account?.id || null, accountName: account?.name || null, cheatFlagged: !!p?.cheatFlagged,
             headshots: p?.headshots || 0, revives: p?.revives || 0, longestKill: p?.longestKill || 0,
             weaponKills: p?.weaponKills || {}, seconds: this.survivalSeconds(p), stake: p?.stake || null,
-            deaths: p?.deaths || 0, cheatFlagged: !!p?.cheatFlagged,
+            deaths: p?.deaths || 0,
           };
         }),
       });
@@ -2784,6 +2859,30 @@ export class Room {
       this.log.error?.(`[Raum ${this.id}] Speichern der Partie fehlgeschlagen: ${err.message}`);
     }
     this.sendProgress(saved?.awards || null);
+    this.finishReplay(winner, standings, duration);
+  }
+
+  // Aufnahme abschließen und eintragen (Konten der Beteiligten, damit sie ihre Replays wiederfinden)
+  finishReplay(winner, standings, duration) {
+    const rec = this.recorder;
+    if (!rec) return;
+    this.recorder = null;
+    const accounts = [];
+    for (const s of standings) {
+      const p = this.players.get(s.id);
+      if (p?.account && !p.isBot) accounts.push({ accountId: p.account.id, name: p.account.name, place: s.place, kills: s.kills });
+    }
+    rec.finish({ duration, winner: winner ? winner.name : null }, (bytes) => {
+      try {
+        this.replays.saved({
+          id: rec.id, createdAt: new Date().toISOString(), map: this.map.id, mode: this.mode, teamSize: this.teamSize,
+          duration, participants: standings.length, winner: winner ? winner.name : null, bytes, accounts,
+        });
+        this.log.info?.(`[Raum ${this.id}] Replay ${rec.id} gespeichert (${Math.round(bytes / 1024)} KB)`);
+      } catch (err) {
+        this.log.error?.(`[Raum ${this.id}] Replay konnte nicht eingetragen werden: ${err.message}`);
+      }
+    });
   }
 
   // Wie lange eine Figur in der Partie war (Sekunden; Gewinner bis zum Ende)
@@ -2798,6 +2897,10 @@ export class Room {
     const total = this.teamCount || this.players.size;
     for (const p of this.players.values()) {
       if (p.isBot || !p.socketId) continue;
+      if (p.cheatFlagged) {
+        this.transport.toSocket(p.socketId, 'progress', { xp: 0, guest: !p.account, saved: false, achievements: [], skins: [], ranked: null, level: null, flagged: true });
+        continue;
+      }
       const award = p.account ? awards?.[p.account.id] : null;
       if (award) {
         this.transport.toSocket(p.socketId, 'progress', { ...award, ranked: award.ranked, guest: false });
@@ -2850,6 +2953,30 @@ export class Room {
     return (memory.get(target.id) || 0) > this.time;
   }
 
+  // Replay: ein Bild mit allem (wie Zuschauer ohne Sichtprüfung), gleiche Felder wie 'state'
+  recordFrame(entries, roster, zone, alive, aliveTeams, vehicleEntries, airdrops, extra = {}) {
+    const players = [];
+    for (const p of this.players.values()) {
+      if (!p.alive && this.time - p.outAt > OUT_VISIBLE_SECONDS) continue;
+      players.push(entries.get(p.id));
+    }
+    const common = {
+      t: r3(this.time), a: alive, ta: aliveTeams, z: zone, p: players, r: roster, fx: this.fx,
+      la: this.lootAdded, lr: this.lootRemoved, v: vehicleEntries.map(([, e]) => e),
+    };
+    if (airdrops.length) common.ad = airdrops;
+    if (this.brokenNow.length) common.bk = this.brokenNow;
+    Object.assign(common, extra);
+    for (const [k, v] of Object.entries(this.snapshotExtras?.() || {})) common[k] = v;
+    try {
+      this.recorder.frame(common);
+    } catch (err) {
+      this.log.error?.(`[Raum ${this.id}] Replay-Bild fehlgeschlagen: ${err.message}`);
+      this.recorder.abort();
+      this.recorder = null;
+    }
+  }
+
   sendSnapshot() {
     const entries = new Map();
     const roster = [];
@@ -2885,6 +3012,14 @@ export class Room {
     // Kuppel: [ID, x, y, z, Radius, Restzeit]
     const domes = this.domes.map((d) => [d.id, r2(d.x), r2(d.y), r2(d.z), d.r, r2(d.until - this.time)]);
     const tdmState = this.tdm ? tdmInfo(this) : null;
+    if (this.recorder) {
+      // Replay: Kuppeln, benutzte Funktürme und Team-Deathmatch-Stand gehören zur Gott-Sicht dazu
+      const extra = {};
+      if (domes.length) extra.dm = domes;
+      if (this.beaconsUsed.size) extra.bu = [...this.beaconsUsed];
+      if (tdmState) extra.ev = tdmState;
+      this.recordFrame(entries, roster, zone, alive, aliveTeams, vehicleEntries, airdrops, extra);
+    }
     this.losCache = new Map();
     for (const viewer of this.players.values()) {
       if (!viewer.socketId) continue;

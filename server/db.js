@@ -76,6 +76,42 @@ CREATE TABLE IF NOT EXISTS friendships (
   CHECK (a_id < b_id)
 );
 CREATE INDEX IF NOT EXISTS idx_friendships_b ON friendships(b_id);
+-- Anti-Cheat (1.49.0): Befunde je Person und Partie (ohne IP-Adresse)
+CREATE TABLE IF NOT EXISTS anticheat_reports (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  at TEXT NOT NULL,
+  room_id TEXT NOT NULL,
+  map TEXT,
+  mode TEXT,
+  account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL,
+  name TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  verdict TEXT NOT NULL,
+  detail TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_anticheat_account ON anticheat_reports(account_id);
+-- Replays (1.49.0): Aufnahme liegt als Datei im Ordner replays/ neben der Datenbank
+CREATE TABLE IF NOT EXISTS replays (
+  id TEXT PRIMARY KEY,
+  created_at TEXT NOT NULL,
+  map TEXT NOT NULL,
+  mode TEXT NOT NULL,
+  team_size INTEGER NOT NULL DEFAULT 1,
+  duration_s INTEGER NOT NULL,
+  participants INTEGER NOT NULL,
+  winner_name TEXT,
+  bytes INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_replays_created ON replays(created_at);
+CREATE TABLE IF NOT EXISTS replay_players (
+  replay_id TEXT NOT NULL REFERENCES replays(id) ON DELETE CASCADE,
+  account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  place INTEGER NOT NULL,
+  kills INTEGER NOT NULL,
+  PRIMARY KEY (replay_id, account_id)
+);
+CREATE INDEX IF NOT EXISTS idx_replay_players_account ON replay_players(account_id);
 `;
 
 // Obergrenzen der Freundesliste je Konto
@@ -105,6 +141,13 @@ function nullDb(reason) {
     rankedLeaderboard() { return { season: null, players: [] }; },
     rankedStake() { return null; },
     quests() { return null; },
+    anticheatReport() {},
+    anticheatReports() { return []; },
+    saveReplay() { return false; },
+    replayInfo() { return null; },
+    myReplays() { return []; },
+    replaysToPrune() { return []; },
+    deleteReplay() {},
     friendsOf() { return []; },
     friendRequests() { return { incoming: [], outgoing: [] }; },
     requestFriend() { return 'unavailable'; },
@@ -203,6 +246,22 @@ function prepareStatements(db) {
     selectRequest: db.prepare('SELECT 1 FROM friend_requests WHERE from_id = ? AND to_id = ?'),
     insertRequest: db.prepare('INSERT OR IGNORE INTO friend_requests (from_id, to_id, created_at) VALUES (?, ?, ?)'),
     deleteRequest: db.prepare('DELETE FROM friend_requests WHERE from_id = ? AND to_id = ?'),
+    insertCheat: db.prepare(`INSERT INTO anticheat_reports (at, room_id, map, mode, account_id, name, kind, verdict, detail)
+      VALUES (@at, @roomId, @map, @mode, @accountId, @name, @kind, @verdict, @detail)`),
+    selectCheats: db.prepare(`SELECT id, at, room_id AS roomId, map, mode, account_id AS accountId, name, kind, verdict, detail
+      FROM anticheat_reports ORDER BY id DESC LIMIT ?`),
+    insertReplay: db.prepare(`INSERT OR REPLACE INTO replays (id, created_at, map, mode, team_size, duration_s, participants, winner_name, bytes)
+      VALUES (@id, @createdAt, @map, @mode, @teamSize, @duration, @participants, @winner, @bytes)`),
+    insertReplayPlayer: db.prepare(`INSERT OR IGNORE INTO replay_players (replay_id, account_id, name, place, kills)
+      VALUES (@replayId, @accountId, @name, @place, @kills)`),
+    selectReplay: db.prepare(`SELECT id, created_at AS createdAt, map, mode, team_size AS teamSize, duration_s AS duration,
+      participants, winner_name AS winner, bytes FROM replays WHERE id = ?`),
+    selectMyReplays: db.prepare(`SELECT r.id, r.created_at AS createdAt, r.map, r.mode, r.team_size AS teamSize, r.duration_s AS duration,
+      r.participants, r.winner_name AS winner, r.bytes, p.place, p.kills FROM replay_players p JOIN replays r ON r.id = p.replay_id
+      WHERE p.account_id = ? ORDER BY r.created_at DESC LIMIT ?`),
+    selectOldReplays: db.prepare('SELECT id FROM replays WHERE created_at < ? ORDER BY created_at'),
+    selectReplayIds: db.prepare('SELECT id, bytes FROM replays ORDER BY created_at DESC'),
+    deleteReplay: db.prepare('DELETE FROM replays WHERE id = ?'),
     selectRecent: db.prepare(`SELECT id, mode, ended_at AS endedAt, duration_s AS duration, winner_name AS winner,
       winner_is_bot AS winnerIsBot, participants, humans FROM matches ORDER BY id DESC LIMIT ?`),
   };
@@ -389,6 +448,38 @@ export async function openDatabase(dbPath, log = console) {
     rankedStake: guarded('Ranked-Einsatz konnte nicht gespeichert werden', null, (accountId) => progress.rankedStake(accountId)),
     quests: guarded('Aufgaben konnten nicht gelesen werden', null, (accountId) => progress.quests(accountId)),
     rankedLeaderboard: guarded('Ranked-Rangliste konnte nicht gelesen werden', { season: null, players: [] }, (limit = 10) => progress.rankedLeaderboard(clampLimit(limit))),
+    // Anti-Cheat-Befunde (1.49.0)
+    anticheatReport: guarded('Anti-Cheat-Befund konnte nicht gespeichert werden', null, (r) => {
+      st.insertCheat.run({
+        at: new Date().toISOString(), roomId: r.roomId, map: r.map || null, mode: r.mode || null, accountId: r.accountId || null,
+        name: r.name, kind: r.kind, verdict: r.verdict, detail: r.detail ? JSON.stringify(r.detail) : null,
+      });
+    }),
+    anticheatReports: guarded('Anti-Cheat-Befunde konnten nicht gelesen werden', [], (limit = 50) => st.selectCheats.all(Math.max(1, Math.min(1000, limit | 0)))),
+    // Replays (1.49.0): Kopfdaten und beteiligte Konten
+    saveReplay: guarded('Replay konnte nicht eingetragen werden', false, (r) => {
+      db.transaction(() => {
+        st.insertReplay.run({
+          id: r.id, createdAt: r.createdAt, map: r.map, mode: r.mode, teamSize: r.teamSize || 1, duration: r.duration,
+          participants: r.participants, winner: r.winner || null, bytes: r.bytes,
+        });
+        for (const p of r.accounts || []) st.insertReplayPlayer.run({ replayId: r.id, accountId: p.accountId, name: p.name, place: p.place, kills: p.kills });
+      })();
+      return true;
+    }),
+    replayInfo: guarded('Replay konnte nicht gelesen werden', null, (id) => st.selectReplay.get(id) || null),
+    myReplays: guarded('Replays konnten nicht gelesen werden', [], (accountId, limit = 30) => st.selectMyReplays.all(accountId, Math.max(1, Math.min(100, limit | 0)))),
+    // Aufräumen: alles vor `before` (ISO-Zeit) und alles über keep Stück bzw. maxBytes Byte (älteste zuerst)
+    replaysToPrune: guarded('Replays konnten nicht gelesen werden', [], (before, keep, maxBytes) => {
+      const old = new Set(st.selectOldReplays.all(before).map((r) => r.id));
+      let bytes = 0;
+      st.selectReplayIds.all().forEach((r, i) => {
+        bytes += r.bytes;
+        if (i >= keep || bytes > maxBytes) old.add(r.id);
+      });
+      return [...old];
+    }),
+    deleteReplay: guarded('Replay konnte nicht gelöscht werden', null, (id) => { st.deleteReplay.run(id); }),
     // Freundesliste (Konto-IDs)
     friendsOf: guarded('Freunde konnten nicht gelesen werden', [], (id) => st.selectFriends.all({ me: id })),
     friendRequests: guarded('Freundschaftsanfragen konnten nicht gelesen werden', { incoming: [], outgoing: [] }, (id) => ({

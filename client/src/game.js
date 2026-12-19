@@ -418,7 +418,7 @@ export class Game {
 
   // Trainingsplatz: N = Tageszeit, B = Wetter, K = Statistik zurücksetzen (nur wenn die Taste sonst frei ist)
   onTrainingKey(e) {
-    if (!this.active || !this.training || !this.input.locked || e.repeat) return;
+    if (!this.active || !this.training || !this.input.captured || e.repeat) return;
     if (ACTIONS.some((a) => this.input.binds.get(a.id, 0) === e.code || this.input.binds.get(a.id, 1) === e.code)) return;
     const next = trainingKey(e.code, this.conditions);
     if (!next) return;
@@ -1097,6 +1097,20 @@ export class Game {
   }
 
   handleFx(f) {
+    // Replay, schnelles Vorspulen: keine Effekte und Geräusche, nur bleibende Folgen (zerstörte Fahrzeuge)
+    if (this.fastForward) {
+      if (f.k === 'vx') {
+        const v = this.vehicles.get(f.v);
+        if (v) {
+          v.dead = true;
+          v.model.dispose();
+          this.vehicles.delete(f.v);
+          this.engines.get(f.v)?.stop();
+          this.engines.delete(f.v);
+        }
+      }
+      return;
+    }
     // Killcam: Schüsse, Hiebe und Treffer kommen aus der Aufnahme (replayKillcamFx), nicht live
     if (this.killcam && !this.replaying && REPLAY_FX.has(f.k)) return;
     if (this.training) this.training.onFx(f, this.myId, (id) => this.trainingTarget(id));
@@ -1231,6 +1245,7 @@ export class Game {
         this.hud.damageFlash();
         this.sfx.hurt();
         this.trauma = Math.min(1, this.trauma + 0.3 + Math.min(0.4, f.d / 120));
+        this.input.rumble(0.9, 0.9, 160 + Math.min(200, f.d * 3));
       }
       if (f.a === this.myId && v && !this.replaying) {
         this.hud.hitmarker(!!f.hs);
@@ -1407,7 +1422,7 @@ export class Game {
   // Darf die eigene Figur gerade eine Granate halten (ohne Blick auf die Tasten)?
   canHoldGrenade() {
     const L = this.local;
-    if (!this.myAlive || this.ended || !this.input.locked || !L || !this.me?.gr || this.riding) return false;
+    if (!this.myAlive || this.ended || !this.input.captured || !L || !this.me?.gr || this.riding) return false;
     return !(L.gliding || L.drive || L.passenger || L.downed || L.climbing || this.me?.rv?.[2] === 1);
   }
 
@@ -1874,7 +1889,7 @@ export class Game {
   // ---------- Eingabe (feste 30 Hz, identisch zur Serverschrittweite) ----------
 
   tickInput() {
-    const canControl = this.myAlive && !this.ended && this.input.locked;
+    const canControl = this.myAlive && !this.ended && this.input.captured;
     const k = this.input.sample();
     const keys = canControl ? k : 0;
     let w = this.input.takeSlotRequest(this.activeSlot, this.me ? this.me.sl : null);
@@ -1960,6 +1975,7 @@ export class Game {
       if (me) setSpent(me.model.currentWeaponMesh(), true); // Rakete ist weg, bis nachgeladen ist
       this.sfx.shot(id);
       this.trauma = Math.min(1, this.trauma + TRAUMA.rocket);
+      this.input.rumble(1, 0.6, 220);
       return;
     }
     let t = raycastWorld(this.world, piv.x, piv.y, piv.z, dir.x, dir.y, dir.z, W.range);
@@ -1991,6 +2007,7 @@ export class Game {
     }
     this.sfx.shot(id, 1, W.suppressed);
     this.trauma = Math.min(1, this.trauma + (TRAUMA[id] ?? 0.08));
+    this.input.rumble(Math.min(1, (TRAUMA[id] ?? 0.08) * 2.5), 0.3, 70);
   }
 
   // ---------- Darstellung ----------
@@ -2013,16 +2030,23 @@ export class Game {
     }
     // Eingaben laufen in Echtzeit (30 Hz wie der Server), Animationen und Effekte in Spielzeit:
     // in der Siegeszeitlupe verlangsamt. Die Kamera bleibt in Echtzeit, damit Umsehen sich direkt anfühlt.
-    const sdt = dt * this.timeScale;
+    // Replay: Wiedergabetempo (Pause = Standbild, Kamera bleibt beweglich), keine eigenen Eingaben
+    const R = this.replay;
+    const sdt = dt * this.timeScale * (R ? (R.playing ? R.speed : 0) : 1);
     this.time += sdt;
 
-    this.inputAcc = Math.min(this.inputAcc + dt, 0.25);
-    while (this.inputAcc >= TICK_DT) {
-      this.inputAcc -= TICK_DT;
-      this.tickInput();
+    this.input.pollPad(dt);
+    if (R) {
+      R.update(dt);
+    } else {
+      this.inputAcc = Math.min(this.inputAcc + dt, 0.25);
+      while (this.inputAcc >= TICK_DT) {
+        this.inputAcc -= TICK_DT;
+        this.tickInput();
+      }
+      this.net.flushInputs();
     }
-    this.net.flushInputs();
-    if (this.pingWanted) {
+    if (this.pingWanted && !R) {
       this.pingWanted = false;
       this.net.ping?.().then((rtt) => {
         if (rtt == null) return;
@@ -2059,6 +2083,7 @@ export class Game {
 
   // Geschätzte aktuelle Partiezeit des Servers
   serverNow() {
+    if (this.replay) return this.replay.playT;
     return this.clock.serverNow(performance.now() / 1000);
   }
 
@@ -2159,6 +2184,7 @@ export class Game {
 
   // Darstellungszeit für Figuren und Fahrzeuge: normal kurz hinter dem Server, in der Killcam die Sekunden vor dem Ausscheiden
   viewTime() {
+    if (this.replay) return this.replay.playT;
     const now = performance.now() / 1000;
     const K = this.killcam;
     if (!K) return this.clock.renderTime(now);
@@ -2614,6 +2640,10 @@ export class Game {
   }
 
   updateCamera(dt) {
+    if (this.replay?.free) {
+      this.updateFreeCam(dt);
+      return;
+    }
     let target = null;
     let gliding = false;
     let freefall = false;
@@ -2628,8 +2658,20 @@ export class Game {
       riding = this.riding;
     } else {
       const s = this.players.get(this.spectateId);
-      if (this.shownAlive(s)) target = s.pos;
-      else {
+      if (this.shownAlive(s)) {
+        target = s.pos;
+        // Replay: Figur auf dem Drachen wie beim Spielen mit Überblick-Kamera hinter dem Drachen zeigen
+        if (this.replay && (s.flags & FLAG.RIDING) && this.dragon) {
+          riding = true;
+          // Mitfliegende Figuren werden nicht gezeichnet: Kamera am Sattel des Drachen
+          target = this.dragon.seatPosition(this.tmpCamTarget ??= new THREE.Vector3());
+          if (!this.replay.free && performance.now() - this.input.lastLookAt > CAM_FOLLOW_AFTER) {
+            const k = 1 - Math.exp(-2 * dt);
+            this.input.yaw = lerpAngle(this.input.yaw, s.yaw, k);
+            this.input.pitch += (-0.28 - this.input.pitch) * k;
+          }
+        }
+      } else {
         const me = this.players.get(this.myId);
         target = me ? me.pos : null;
       }
@@ -2686,7 +2728,7 @@ export class Game {
     // Freier Fall, Schirm, Fahrersitz und Zuschauen: Kamera in den Augen der Figur (headCam). Auf dem Drachen bleibt
     // die Schulterkamera (Überblick über die Karte); nach dem Absprung fährt sie langsam in den Kopf (HEAD_BLEND_JUMP).
     this.headCamWanted = this.firstPerson && !this.ended && !fpWanted
-      ? (this.myAlive ? (this.local && !riding && (gliding || drive) ? this.myId : null) : (this.shownAlive(this.players.get(this.spectateId)) ? this.spectateId : null))
+      ? (this.myAlive ? (this.local && !riding && (gliding || drive) ? this.myId : null) : (this.shownAlive(this.players.get(this.spectateId)) && !riding ? this.spectateId : null))
       : null;
     this.headJump = this.myAlive && gliding && !riding;
     this.fpT = THREE.MathUtils.clamp(this.fpT + (fpWanted ? dt * 4 : -dt * 3), 0, 1);
@@ -2744,6 +2786,74 @@ export class Game {
     this.sun.position.copy(center).add(sunOffset);
     // Weltmatrix und Sichtmatrix jetzt rechnen: Die Szene rechnet Matrizen selbst (scene/matrices.js), dabei
     // bliebe matrixWorldInverse der Kamera auf dem Stand vom Anfang des Bilds (Bild käme ein Bild zu spät)
+    this.camera.updateMatrixWorld();
+  }
+
+  // Replay: frei fliegende Kamera (WASD bzw. linker Stick, Maus bzw. rechter Stick, Sprinttaste = schneller,
+  // Sprung/Ducken = hoch/runter). Nicht unter den Boden.
+  updateFreeCam(dt) {
+    const R = this.replay;
+    const C = R.freeCam;
+    const input = this.input;
+    const b = input.binds;
+    const k = input.locked ? input.keys : new Set();
+    let fx = 0, fz = 0, up = 0;
+    if (b.held('fwd', k)) fz -= 1;
+    if (b.held('back', k)) fz += 1;
+    if (b.held('left', k)) fx -= 1;
+    if (b.held('right', k)) fx += 1;
+    if (b.held('jump', k)) up += 1;
+    if (b.held('crouch', k)) up -= 1;
+    let fast = b.held('sprint', k);
+    // Controller: Sticks direkt (auch ohne eingefangene Maus)
+    const gp = input.findPad();
+    if (gp) {
+      const ax = gp.axes || [];
+      const dz = (v) => (Math.abs(v) > 0.16 ? v : 0);
+      fx += dz(ax[0] || 0);
+      fz += dz(ax[1] || 0);
+      const rx = dz(ax[2] || 0);
+      const ry = dz(ax[3] || 0);
+      input.yaw -= rx * Math.abs(rx) * 2.6 * dt * input.padSens;
+      input.pitch = THREE.MathUtils.clamp(input.pitch - ry * Math.abs(ry) * 1.7 * dt * input.padSens * (input.padInvert ? -1 : 1), -1.45, 1.45);
+      if (gp.buttons[7]?.value > 0.3) up += gp.buttons[7].value;
+      if (gp.buttons[6]?.value > 0.3) up -= gp.buttons[6].value;
+      if (gp.buttons[10]?.pressed) fast = true;
+    }
+    const speed = (fast ? 70 : 22) * dt;
+    const yaw = input.yaw;
+    const pitch = input.pitch;
+    const sin = Math.sin(yaw), cos = Math.cos(yaw);
+    // Vorwärts folgt dem Blick (auch nach oben/unten), seitwärts bleibt waagerecht
+    const cp = Math.cos(pitch), sp = Math.sin(pitch);
+    C.x += (-sin * cp * -fz + cos * fx) * speed;
+    C.z += (-cos * cp * -fz - sin * fx) * speed;
+    C.y += (sp * -fz + up) * speed;
+    const ground = this.world.heightAt(C.x, C.z) + 1.2;
+    if (C.y < ground) C.y = ground;
+    C.y = Math.min(C.y, 400);
+    const half = (this.world.half || 500) + 150;
+    C.x = THREE.MathUtils.clamp(C.x, -half, half);
+    C.z = THREE.MathUtils.clamp(C.z, -half, half);
+    this.camera.position.set(C.x, C.y, C.z);
+    this.camera.rotation.set(pitch, yaw, 0, 'YXZ');
+    this.headCamWanted = null;
+    this.updateHeadCam(dt);
+    this.camera.position.set(C.x, C.y, C.z);
+    this.camera.rotation.set(pitch, yaw, 0, 'YXZ');
+    if (Math.abs(this.camera.fov - this.baseFov) > 0.05) {
+      this.camera.fov = this.baseFov;
+      this.camera.updateProjectionMatrix();
+    }
+    this.scopeT = 0;
+    this.updateViewModel(dt, this.baseFov);
+    const center = this.sun.target.position.set(C.x, ground - 1.2, C.z);
+    const texel = 96 / this.sun.shadow.mapSize.x;
+    for (const axis of shadowAxes) {
+      const along = center.dot(axis);
+      center.addScaledVector(axis, Math.round(along / texel) * texel - along);
+    }
+    this.sun.position.copy(center).add(sunOffset);
     this.camera.updateMatrixWorld();
   }
 
@@ -3178,8 +3288,9 @@ export class Game {
     hud.setSpeedLines(this.graphics.speedlines && this.myAlive && !!this.local && (this.local.sprinting || this.local.gliding || this.local.sliding || (!!drive && Math.abs(drive.speed) > 18)));
     if (this.training) this.updateTrainingPanel();
     else hud.setZone(this.zone);
-    if (this.event === 'tdm' && this.tdm) hud.setTdm(this.tdm, Math.max(0, (this.myTeam - 1) % 2), selfP ? selfP.kills : 0, this.myDeaths);
-    else hud.setAlive(this.aliveCount, this.total, selfP ? selfP.kills : 0, this.teamSize > 1 ? this.aliveTeams : null, this.rankedLive(selfP));
+    const shownP = this.replay ? this.players.get(this.spectateId) : selfP; // Replay: Ausschaltungen der gefolgten Figur
+    if (this.event === 'tdm' && this.tdm) hud.setTdm(this.tdm, Math.max(0, (this.myTeam - 1) % 2), shownP ? shownP.kills : 0, this.myDeaths);
+    else hud.setAlive(this.aliveCount, this.total, shownP ? shownP.kills : 0, this.teamSize > 1 ? this.aliveTeams : null, this.rankedLive(selfP));
     hud.setMe(selfP?.name || '', this.teamSize > 1 ? this.mateColors.get(this.myId) : null);
     this.updateTeamHud(me);
 
@@ -3266,7 +3377,7 @@ export class Game {
     if (!this.myAlive && !this.ended) {
       const s = this.players.get(this.spectateId);
       const teamText = this.mates.has(this.spectateId) ? ' (your team)' : '';
-      if (this.killcam) hud.setSpectate(null); // die Killcam hat ihre eigene Leiste
+      if (this.killcam || this.replay) hud.setSpectate(null); // Killcam und Replay haben eigene Leisten
       else hud.setSpectate(s && s.alive ? `Spectating ${s.name}${teamText} · click: next player` : 'Spectator mode');
     } else {
       hud.setSpectate(null);

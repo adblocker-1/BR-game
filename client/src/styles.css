@@ -554,3 +554,51 @@ body.paper #menu dialog .keybinds #keybind-reset { color: var(--ink); background
 
 /* Große Karte in der Hand (M): kein Fadenkreuz über dem Papier */
 #hud.map-open #crosshair { display: none; }
+
+/* Controller: sichtbare Auswahl in den Menüs */
+body.pad-nav :is(button, a, input, select, textarea, summary, [tabindex]):focus { outline: 3px solid var(--sun, #ffda75); outline-offset: 2px; }
+body.pad-nav :is(.char-card, .map-card, .team-card):focus { outline: 3px solid var(--sun, #ffda75); outline-offset: 3px; }
+.keybinds thead th { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.04em; opacity: 0.7; padding-bottom: 4px; }
+.pad-status.ok { color: #9ff0b5; }
+
+/* ---------- Replays (1.49.0) ---------- */
+.replays-dialog { width: min(640px, 94vw); }
+.replay-list { list-style: none; padding: 0; margin: 8px 0 12px; max-height: 46vh; overflow: auto; }
+.replay-list li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 7px 4px; border-bottom: 1px solid #ffffff1f; font-size: 0.86rem; }
+.replay-list li small { opacity: 0.8; }
+.replay-acts { display: flex; gap: 6px; flex: none; }
+.replay-open { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.replay-open input[type="text"] { flex: 1; min-width: 200px; padding: 7px 9px; border-radius: 6px; border: 1px solid #ffffff55; background: #0003; color: inherit; font: inherit; }
+.file-btn { cursor: pointer; }
+.results-replay { margin-top: 8px; justify-content: center; gap: 8px; }
+.replay-bar { position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); width: min(1180px, 96vw); z-index: 40;
+  background: #101a33e6; color: #f4efe2; border: 1px solid #ffffff33; border-radius: 12px; padding: 8px 12px 10px; box-shadow: 0 8px 30px #0008; font-size: 0.85rem; }
+.replay-bar.hidden { display: none; }
+.replay-top { display: flex; gap: 10px; align-items: baseline; margin-bottom: 6px; white-space: nowrap; overflow: hidden; }
+.replay-badge { background: #ff5d73; color: #fff; font-weight: 800; letter-spacing: 0.08em; padding: 1px 7px; border-radius: 4px; font-size: 0.72rem; }
+.replay-who { margin-left: auto; opacity: 0.85; overflow: hidden; text-overflow: ellipsis; }
+.replay-line { display: flex; gap: 6px; align-items: center; }
+.replay-bar .small-btn { padding: 5px 9px; font-size: 0.82rem; background: #ffffff14; border: 1px solid #ffffff44; border-radius: 6px; color: inherit; cursor: pointer; white-space: nowrap; }
+.replay-bar .small-btn:hover { background: #ffffff26; }
+.replay-bar .small-btn.on { background: var(--sun, #ffda75); color: #15213d; }
+.replay-bar select { background: #0004; color: inherit; border: 1px solid #ffffff44; border-radius: 6px; padding: 4px 6px; font: inherit; font-size: 0.82rem; max-width: 190px; }
+.replay-bar select option { background: #15213d; }
+.replay-bar select option.out { color: #a9a9a9; }
+.replay-play { min-width: 40px; }
+.replay-clock { font-variant-numeric: tabular-nums; min-width: 92px; text-align: center; }
+.replay-track { position: relative; flex: 1; min-width: 120px; display: flex; align-items: center; }
+.replay-track input { width: 100%; accent-color: #ff5d73; }
+.replay-ticks { position: absolute; left: 8px; right: 8px; top: -3px; height: 6px; pointer-events: none; }
+.replay-ticks i { position: absolute; top: 0; width: 2px; height: 6px; background: #ffda75cc; border-radius: 1px; }
+.replay-loading { position: fixed; left: 50%; top: 45%; transform: translate(-50%, -50%); z-index: 60; background: #101a33ee; color: #fff; padding: 14px 22px; border-radius: 10px; font-weight: 700; }
+.replay-loading.hidden { display: none; }
+/* Im Replay: keine Anzeigen der eigenen Figur (Leben, Waffen, Hinweise), Leiste statt Zuschauerleiste */
+body.replaying #spectate-bar, body.replaying #crosshair, body.replaying #hud-chat, body.replaying #training-panel,
+body.replaying .hud-bl, body.replaying .hud-br, body.replaying #prompt, body.replaying #vehicle-panel, body.replaying #reload-bar,
+body.replaying #heal-bar, body.replaying #revive-panel, body.replaying #lock-overlay, body.replaying #ai-notice { display: none !important; }
+#menu dialog.replays-dialog .small-btn, #menu dialog.replays-dialog .file-btn {
+  width: auto; font-size: 0.8rem; font-weight: 700; padding: 6px 10px; background: #ffffff14; border: 1px solid currentColor; border-radius: 6px; color: inherit; cursor: pointer; white-space: nowrap;
+}
+#menu dialog.replays-dialog .small-btn:hover, #menu dialog.replays-dialog .file-btn:hover { background: #0000000f; }
+#menu dialog.replays-dialog .replay-list li { border-bottom-color: #0000001f; }
+#menu dialog.replays-dialog .replay-open input[type="text"] { border-color: #00000040; background: #ffffff80; }

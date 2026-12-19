@@ -6,6 +6,18 @@
 
 export const CHANGELOG = [
   {
+    version: '1.49.0',
+    date: '2026-12-19',
+    title: 'Replays, anti-cheat, controller support and free key bindings',
+    changes: [
+      { type: 'neu', text: 'Replays: every match is recorded. After the match press “Watch replay”, or open the new Replays button in the main menu to find your matches of the last 14 days. Play, pause, jump to any moment, watch at ¼× up to 8× speed, follow any player in first person or fly around with a free camera.' },
+      { type: 'neu', text: 'Share a replay with one click: “Share” copies a link that anyone can open in the browser, and you can download the replay file and open it again later.' },
+      { type: 'neu', text: 'Controller support: play with an Xbox, PlayStation or other controller. Left stick moves (click it to sprint), right stick looks around, RT shoots, LT aims, RB switches weapons, LB uses your character ability, Menu pauses. Menus work with the D-pad and A/B, the controller vibrates when you shoot or get hit, and all key hints switch to controller buttons.' },
+      { type: 'besser', text: 'Key bindings: every action now has a column for a controller button next to the two keys, and you can bind “previous weapon” and “next weapon”. Settings › Keys also has look speed, invert up/down and vibration for the controller.' },
+      { type: 'neu', text: 'Anti-cheat on the server: players who send more inputs than possible (speed hacks) are removed from the match. Players with an impossible hit rate, headshot rate or aim that snaps onto targets are flagged: the match does not count for them, and two signs together remove them.' },
+    ],
+  },
+  {
     version: '1.48.0',
     date: '2026-12-19',
     title: 'Weekend events and daily quests',

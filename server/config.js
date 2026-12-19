@@ -53,4 +53,13 @@ export const config = {
   realIpHeader: (process.env.REAL_IP_HEADER || '').trim(),
   // Zusätzliche erlaubte Herkunftsseiten für Socket.IO (Standard: nur die eigene Seite)
   allowedOrigins: listEnv('ALLOWED_ORIGINS'),
+  // Anti-Cheat: on = Partie zählt nicht bzw. Rauswurf, log = nur protokollieren, off = aus
+  anticheat: ['on', 'log', 'off'].includes((process.env.ANTICHEAT || '').trim().toLowerCase()) ? process.env.ANTICHEAT.trim().toLowerCase() : 'on',
+  // Replays: Ordner (Standard: replays/ neben der Datenbank), Aufbewahrung in Tagen, höchstens so viele bzw. so viel Platz
+  replayDir: process.env.REPLAY_DIR
+    ? path.resolve(ROOT, process.env.REPLAY_DIR)
+    : path.join(path.dirname(path.resolve(ROOT, process.env.DB_PATH || 'data/kumo-royale.db')), 'replays'),
+  replayDays: intEnv('REPLAY_DAYS', 14, 0, 365),
+  replayMax: intEnv('REPLAY_MAX', 500, 0, 100000),
+  replayMaxMb: intEnv('REPLAY_MAX_MB', 2000, 10, 1000000),
 };
