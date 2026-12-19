@@ -42,38 +42,33 @@ body.paper #menu .launch .match-options .map-pick.open #map-list .map-card small
 body.paper #menu .launch .match-options .map-pick.open #map-list .map-card[aria-checked="true"] { transform: rotate(-1deg) scale(1.03); box-shadow: 0 0 0 2px var(--stamp), 3px 5px 0 #2a211855; }
 body.paper #menu .launch .match-options .map-pick.open .map-switch { top: auto; bottom: 4px; }
 
-/* Modus: Schiebeschalter Solo / Duo / Squad – der Knopf gleitet unter die gewählte Stellung */
-body.paper #menu .launch .match-options #team-list {
-  position: relative; display: grid; grid-template-columns: repeat(3, 1fr); gap: 0; padding: 4px;
-  border: 1.5px solid var(--ink); border-radius: 22px; background: #2a211814; box-shadow: inset 0 2px 4px #2a211830;
-}
-body.paper #menu .launch .match-options #team-list::after {
-  content: ''; position: absolute; top: 4px; bottom: 4px; left: 4px; width: calc((100% - 8px) / 3); z-index: 0;
-  border-radius: 18px; border: 1.5px solid var(--ink);
-  background: linear-gradient(180deg, #ffe58a, #ffd24a); box-shadow: 2px 3px 0 #2a211855;
-  transition: transform .22s cubic-bezier(.3, 1.4, .5, 1);
-}
-body.paper #menu .launch .match-options #team-list:has(.team-card:nth-child(2)[aria-checked="true"])::after { transform: translateX(100%); }
-body.paper #menu .launch .match-options #team-list:has(.team-card:nth-child(3)[aria-checked="true"])::after { transform: translateX(200%); }
+/* Modus: ein einziger Knopf mit 1, 2 oder 4 Figuren; jeder Klick schaltet Solo → Duo → Squad → Solo */
+body.paper #menu .launch .match-options #team-list { display: block; padding: 0; gap: 0; }
+body.paper #menu .launch .match-options #team-list .team-card:not([aria-checked="true"]) { display: none; }
 body.paper #menu .launch .match-options #team-list .team-card {
-  position: relative; z-index: 1; display: grid; justify-items: center; gap: 1px; padding: 5px 0 4px;
-  background: none; box-shadow: none; transform: none; filter: none; border-radius: 18px; text-align: center;
+  display: grid; grid-template-columns: auto 1fr auto; grid-template-rows: auto auto; align-items: center; column-gap: 12px;
+  width: 100%; padding: 6px 12px; text-align: left; transform: none; filter: none;
+  background: #fffdf6; border: 1.5px solid var(--ink); border-radius: 3px; box-shadow: 2px 3px 0 #2a211855;
 }
-body.paper #menu .launch .match-options #team-list .team-card :is(img, small) { display: none; }
-body.paper #menu .launch .match-options #team-list .team-card b { padding: 0; font-size: 14px; color: var(--ink-2); transition: color .15s; }
-/* Punkte zeigen die Teamgröße */
-body.paper #menu .launch .match-options #team-list .team-card::after {
-  font: 700 8px/1 var(--type); letter-spacing: 2px; color: var(--ink-2); opacity: .6;
+body.paper #menu .launch .match-options #team-list .team-card::before { display: none; }
+body.paper #menu .launch .match-options #team-list .team-card:hover { background: var(--note); transform: translateY(-1px); }
+body.paper #menu .launch .match-options #team-list .team-card:active { transform: translateY(1px); }
+body.paper #menu .launch .match-options #team-list .team-card:focus-visible { outline: 2px dashed var(--stamp); outline-offset: 3px; }
+body.paper #menu .launch .match-options #team-list .team-icons { grid-row: 1 / 3; display: flex; align-items: flex-end; min-width: 78px; }
+body.paper #menu .launch .match-options #team-list .team-icons svg {
+  width: 26px; height: 26px; fill: var(--stamp); stroke: #fffdf6; stroke-width: 1.4; flex: none;
 }
-body.paper #menu .launch .match-options #team-list .team-card[data-team="1"]::after { content: '●'; }
-body.paper #menu .launch .match-options #team-list .team-card[data-team="2"]::after { content: '●●'; }
-body.paper #menu .launch .match-options #team-list .team-card[data-team="4"]::after { content: '●●●●'; }
-body.paper #menu .launch .match-options #team-list .team-card:hover b { color: var(--ink); }
-body.paper #menu .launch .match-options #team-list .team-card[aria-checked="true"] { background: none; transform: none; box-shadow: none; }
-body.paper #menu .launch .match-options #team-list .team-card[aria-checked="true"] b { color: var(--ink); }
-body.paper #menu .launch .match-options #team-list .team-card[aria-checked="true"]::after { opacity: 1; color: var(--stamp); }
-body.paper #menu .launch .match-options #team-list .team-card[aria-checked="true"]::before { display: none; }
-body.paper #menu .launch .match-options #team-list .team-card:focus-visible { outline: 2px dashed var(--stamp); outline-offset: -3px; }
+body.paper #menu .launch .match-options #team-list .team-icons svg + svg { margin-left: -7px; }
+body.paper #menu .launch .match-options #team-list .team-squad svg { width: 23px; height: 23px; }
+body.paper #menu .launch .match-options #team-list .team-card b { padding: 0; font: italic 800 17px/1.1 var(--serif); color: var(--ink); text-align: left; }
+body.paper #menu .launch .match-options #team-list .team-card small {
+  display: block; grid-column: 2; padding: 0; margin: 0; font: 500 10px var(--type); color: var(--ink-2); text-align: left;
+}
+body.paper #menu .launch .match-options #team-list .team-next {
+  grid-column: 3; grid-row: 1 / 3; width: 20px; height: 20px; fill: none; stroke: var(--ink); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round;
+  transition: transform .3s;
+}
+body.paper #menu .launch .match-options #team-list .team-card:hover .team-next { transform: rotate(180deg); }
 
 /* Ranked und Event: je eine Zeile, Hinweis direkt hinter dem Titel */
 #menu .launch .toggle-row { display: grid; gap: 4px; }

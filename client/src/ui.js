@@ -609,11 +609,15 @@ export class Menu {
       b.className = 'map-card team-card';
       b.dataset.team = String(size);
       b.setAttribute('role', 'radio');
-      b.innerHTML = `<img src="${import.meta.env.BASE_URL}menu/modus-${photo[size]}.webp" alt="" loading="lazy"><b>${teamModeName(size)}</b><small>${sub[size]}</small>`;
-      // Schalter: Klick auf die schon gewählte Stellung schaltet zur nächsten weiter
+      // Ein Knopf zeigt den gewählten Modus mit 1, 2 oder 4 Figuren; jeder Klick schaltet weiter
+      const person = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="7.5" r="4.2"/><path d="M3.5 22C3.5 15.5 7.5 13.2 12 13.2S20.5 15.5 20.5 22Z"/></svg>';
+      const next = '<svg class="team-next" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12A8 8 0 0 1 18 6.5M20 12A8 8 0 0 1 6 17.5M18 2.5V6.5H14M6 21.5V17.5H10"/></svg>';
+      b.innerHTML = `<span class="team-icons team-${photo[size]}">${person.repeat(size)}</span><b>${teamModeName(size)}</b><small>${sub[size]}</small>${next}`;
+      b.title = 'Click to switch between Solo, Duo and Squad';
       b.addEventListener('click', () => {
-        const i = TEAM_SIZES.indexOf(size);
-        this.selectTeam(this.team === size ? TEAM_SIZES[(i + 1) % TEAM_SIZES.length] : size);
+        const i = TEAM_SIZES.indexOf(this.team);
+        this.selectTeam(TEAM_SIZES[(i + 1) % TEAM_SIZES.length]);
+        $('team-list').querySelector('[aria-checked="true"]')?.focus({ focusVisible: false });
       });
       $('team-list').append(b);
     }
