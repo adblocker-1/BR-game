@@ -4,6 +4,7 @@ import { levelFromXp, matchXp, legacyXp, newAchievements, achievementById, ACHIE
 import { sanitizeSkins, newlyUnlocked, unlockedSkins, DEFAULT_CHARACTER_SKIN, DEFAULT_WEAPON_SKIN } from '../shared/skins.js';
 import { seasonAt, seasonStartRating, rankedOutcome, entryCost, tierIndex, tierFor, START_RATING } from '../shared/ranked.js';
 import { BASE_WEAPONS } from '../shared/weapons.js';
+import { questsFor, questPeriods, questGain } from '../shared/quests.js';
 
 export const PROGRESS_SCHEMA = `
 CREATE TABLE IF NOT EXISTS account_progress (
@@ -49,6 +50,14 @@ CREATE TABLE IF NOT EXISTS ranked_ratings (
   PRIMARY KEY (account_id, season)
 );
 CREATE INDEX IF NOT EXISTS idx_ranked_season ON ranked_ratings(season, rating DESC);
+CREATE TABLE IF NOT EXISTS account_quests (
+  account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  period TEXT NOT NULL,
+  quest TEXT NOT NULL,
+  progress INTEGER NOT NULL DEFAULT 0,
+  done_at TEXT,
+  PRIMARY KEY (account_id, period, quest)
+);
 `;
 
 // Spalten, die ältere Datenbanken noch nicht haben
@@ -58,6 +67,7 @@ export function migrateProgress(db) {
   if (!has('matches', 'map')) db.exec('ALTER TABLE matches ADD COLUMN map TEXT');
   if (!has('matches', 'ranked')) db.exec('ALTER TABLE matches ADD COLUMN ranked INTEGER NOT NULL DEFAULT 0');
   if (!has('matches', 'team_size')) db.exec('ALTER TABLE matches ADD COLUMN team_size INTEGER NOT NULL DEFAULT 1');
+  if (!has('matches', 'event')) db.exec('ALTER TABLE matches ADD COLUMN event TEXT');
   db.exec('CREATE INDEX IF NOT EXISTS idx_match_players_account ON match_players(account_id)');
 }
 
@@ -96,7 +106,11 @@ export function createProgress(db, now = () => new Date()) {
     payEntry: db.prepare('UPDATE ranked_ratings SET rating = MAX(0, rating - @entry), updated_at = @now WHERE account_id = @id AND season = @season'),
     rankedTop: db.prepare(`SELECT a.name, r.rating, r.peak, r.games, r.wins FROM ranked_ratings r JOIN accounts a ON a.id = r.account_id
       WHERE r.season = ? AND r.games > 0 ORDER BY r.rating DESC, r.games DESC LIMIT ?`),
-    recent: db.prepare(`SELECT m.id, m.ended_at AS endedAt, m.duration_s AS duration, m.mode, m.map, m.ranked, m.team_size AS team,
+    questRows: db.prepare('SELECT quest, progress, done_at AS doneAt FROM account_quests WHERE account_id = ? AND period = ?'),
+    upsertQuest: db.prepare(`INSERT INTO account_quests (account_id, period, quest, progress, done_at) VALUES (@id, @period, @quest, @progress, @doneAt)
+      ON CONFLICT(account_id, period, quest) DO UPDATE SET progress = excluded.progress, done_at = COALESCE(account_quests.done_at, excluded.done_at)`),
+    purgeQuests: db.prepare('DELETE FROM account_quests WHERE account_id = ? AND period NOT IN (?, ?)'),
+    recent: db.prepare(`SELECT m.id, m.ended_at AS endedAt, m.duration_s AS duration, m.mode, m.map, m.ranked, m.team_size AS team, m.event,
       m.participants, mp.place, mp.kills, mp.damage, mp.character
       FROM match_players mp JOIN matches m ON m.id = mp.match_id WHERE mp.account_id = ? ORDER BY m.id DESC LIMIT ?`),
   };
@@ -179,6 +193,54 @@ export function createProgress(db, now = () => new Date()) {
     return { results };
   }
 
+  // Aufgaben einer Person zum Zeitpunkt ms: { daily: { key, resetsAt, quests }, weekly: { … } }
+  // quests = [{ id, text, goal, xp, unit, progress, done }]
+  function questState(accountId, ms = now().getTime()) {
+    const periods = questPeriods(ms);
+    const out = {};
+    for (const [kind, per] of Object.entries(periods)) {
+      const rows = new Map(st.questRows.all(accountId, per.key).map((r) => [r.quest, r]));
+      out[kind] = {
+        key: per.key,
+        resetsAt: per.resetsAt,
+        quests: questsFor(accountId, per.key).map((q) => {
+          const r = rows.get(q.id);
+          return { id: q.id, text: q.text, goal: q.goal, xp: q.xp, unit: q.unit || null, progress: r ? Math.min(q.goal, r.progress) : 0, done: !!r?.doneAt };
+        }),
+      };
+    }
+    return out;
+  }
+
+  // Fortschritt einer Partie in die Aufgaben eintragen. Liefert { quests: [Änderungen], xp: XP für erledigte }.
+  // m = Werte der Partie (siehe questGain in shared/quests.js)
+  function advanceQuests(accountId, m) {
+    const ms = now().getTime();
+    const periods = questPeriods(ms);
+    const at = now().toISOString();
+    const changes = [];
+    let xp = 0;
+    for (const [kind, per] of Object.entries(periods)) {
+      const rows = new Map(st.questRows.all(accountId, per.key).map((r) => [r.quest, r]));
+      for (const q of questsFor(accountId, per.key)) {
+        const row = rows.get(q.id);
+        const before = row ? Math.min(q.goal, row.progress) : 0;
+        if (row?.doneAt) continue;
+        const gain = questGain(q, m);
+        if (gain <= 0) continue;
+        const after = Math.min(q.goal, before + gain);
+        const done = after >= q.goal;
+        st.upsertQuest.run({ id: accountId, period: per.key, quest: q.id, progress: after, doneAt: done ? at : null });
+        if (done) xp += q.xp;
+        changes.push({ id: q.id, kind, text: q.text, goal: q.goal, unit: q.unit || null, before, after, done, xp: done ? q.xp : 0 });
+      }
+    }
+    // Alte Zeiträume aufräumen (nur die laufenden zählen)
+    st.purgeQuests.run(accountId, periods.daily.key, periods.weekly.key);
+    if (xp) st.addXp.run(xp, accountId);
+    return { quests: changes, xp };
+  }
+
   // Eine Person nach der Partie: XP, Statistik, Erfolge, Skins, Ranked. Liefert die Belohnungen für die Anzeige.
   function award(p, m, ranked) {
     const id = p.accountId;
@@ -188,17 +250,26 @@ export function createProgress(db, now = () => new Date()) {
     const achievedBefore = ownedAchievements(id);
     const levelBefore = levelFromXp(before.xp).level;
     const total = m.teamCount || m.participants.length;
-    const won = p.place === 1;
-    const gained = matchXp({ place: p.place, total, kills: p.kills, damage: p.damage, revives: p.revives || 0, seconds: p.seconds || 0, ranked: !!m.ranked });
+    const tdm = m.event === 'tdm';
+    // Team Deathmatch: Sieg des Teams, aber kein Battle-Royale-Sieg (zählt nicht für Siege, Karten, Erfolge)
+    const teamWon = p.place === 1;
+    const won = teamWon && !tdm;
+    const gained = matchXp({ place: p.place, total, kills: p.kills, damage: p.damage, revives: p.revives || 0, seconds: p.seconds || 0, ranked: !!m.ranked, event: m.event || null, won: teamWon });
     st.updateProgress.run({
       id, xp: gained.total, headshots: p.headshots || 0, revives: p.revives || 0, longest: Math.round(p.longestKill || 0),
-      seconds: Math.round(p.seconds || 0), top10: p.place <= 10 ? 1 : 0,
+      seconds: Math.round(p.seconds || 0), top10: !tdm && p.place <= 10 ? 1 : 0,
       duoWin: won && m.teamSize === 2 ? 1 : 0, squadWin: won && m.teamSize === 4 ? 1 : 0,
     });
     for (const [weapon, n] of Object.entries(p.weaponKills || {})) {
       if (KILL_WEAPONS.has(weapon) && n > 0) st.addWeaponKills.run(id, weapon, n | 0);
     }
     if (won && m.map) st.addMapWin.run(id, m.map);
+    // Aufgaben (nicht im Training, nicht bei einer vom Anti-Cheat markierten Partie)
+    const quest = m.mode === 'training' || p.cheatFlagged ? { quests: [], xp: 0 } : advanceQuests(id, {
+      kills: p.kills || 0, damage: p.damage || 0, headshots: p.headshots || 0, revives: p.revives || 0, seconds: p.seconds || 0,
+      place: p.place, total, won: teamWon, weaponKills: p.weaponKills || {}, longestKill: p.longestKill || 0,
+      event: m.event || null, team: m.teamSize || 1,
+    });
 
     let rankedInfo = null;
     const res = ranked?.results.get(id);
@@ -222,11 +293,13 @@ export function createProgress(db, now = () => new Date()) {
       bonus += achievementById(a)?.xp || 0;
     }
     if (bonus) st.addXp.run(bonus, id);
-    const xpAfter = before.xp + gained.total + bonus;
+    const xpAfter = before.xp + gained.total + bonus + quest.xp;
     const lv = levelFromXp(xpAfter);
     return {
       xp: gained,
       achievementXp: bonus,
+      questXp: quest.xp,
+      quests: quest.quests,
       xpBefore: before.xp,
       xpAfter,
       levelBefore,
@@ -304,6 +377,7 @@ export function createProgress(db, now = () => new Date()) {
     award,
     rankedResults,
     rankedStake,
+    quests: (accountId) => (st.account.get(accountId) ? questState(accountId) : null),
     loadout,
     setSkins,
     profile: (accountId) => {

@@ -145,7 +145,7 @@ export class Zone {
       tx: round2(this.to.cx),
       tz: round2(this.to.cz),
       tr: round2(this.to.r),
-      st: this.stage,
+      st: this.arena ? 'arena' : this.stage, // arena: feste Zone im Team Deathmatch
       t: Math.max(0, Math.ceil(this.stage === 'move' ? this.timer : this.timer)),
       ph: Math.min(this.phase + 1, this.phases.length),
       n: this.phases.length,

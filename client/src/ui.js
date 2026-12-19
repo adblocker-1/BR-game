@@ -9,6 +9,7 @@ import { mountSettingsTabs, mountGraphicsPanel } from './settingsUi.js';
 import { tierBadge } from './profile.js';
 import { HEAL_KINDS, HEALS, TIER_COLORS, vestShield, healMax } from '../../shared/gear.js';
 import { ATTACHMENTS, attachList } from '../../shared/attachments.js';
+import { EVENTS, EVENT_IDS, TDM, eventById } from '../../shared/events.js';
 
 // Kleine Symbole für Weste und Helm (Stempel neben dem Namen)
 const VEST_SVG = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 1h2l1 1.5L7 1h2l2 2v8H1V3z"/></svg>';
@@ -40,6 +41,13 @@ export const MATE_COLORS = ['#5ff2a0', '#5fd4ff', '#ffb35f', '#e98bff'];
 // Winkel relativ zur Kamera. Bei akutem Schaden zählt der aktuelle Ring.
 export function zoneGuide(z, pos, yaw, outside) {
   if (!pos || !z) return { text: '' };
+  if (z.st === 'arena') {
+    // Team Deathmatch: feste Arena, Hinweis nur draußen
+    if (!outside) return { text: '' };
+    const ax = z.cx - pos.x;
+    const az = z.cz - pos.z;
+    return { text: `${Math.max(1, Math.ceil(Math.hypot(ax, az) - z.r))} m · Back to the arena · −${z.dps} HP/s`, angle: Math.atan2(ax, -az) + yaw };
+  }
   if (z.st === 'final' || z.r <= 0) return { text: `No safe area left · −${z.dps} HP/s` };
   if (!outside && z.tr === 0) return { text: 'Final ring · stay in the middle' };
   const dx = (outside ? z.cx : z.tx) - pos.x;
@@ -279,6 +287,7 @@ export class Hud {
     else if (z.st === 'shrink') text = `⚠ Zone ${z.ph}/${z.n} shrinking! ${fmtTime(z.t)}`;
     else if (z.st === 'move') text = `⚠ Final zone moving! ${fmtTime(z.t)}`;
     else text = '⚠ Zone closed';
+    if (z.st === 'arena') text = 'Arena · stay inside the circle';
     this.set('zone-info', text);
   }
 
@@ -302,6 +311,17 @@ export class Hud {
     this.set('alive-info', (teams === null ? '' : stat('teams', 'Teams', teams))
       + stat('alive', 'Alive', `${alive}<i>/${total}</i>`) + stat('kills', 'Kills', kills)
       + (rp === null ? '' : stat(`rp ${rp >= 0 ? 'plus' : 'minus'}`, 'RP', rpText)));
+  }
+
+  // Team Deathmatch oben rechts: Punkte beider Teams (eigenes zuerst), Restzeit, eigene Ausschaltungen und Tode
+  setTdm(info, mySide, kills, deaths) {
+    if (!info) return;
+    const stat = (cls, label, value) => `<span class="stat ${cls}" title="${label}"><small>${label}</small><b>${value}</b></span>`;
+    const mine = info.s[mySide] ?? 0;
+    const theirs = info.s[1 - mySide] ?? 0;
+    this.set('alive-info', `<span class="stat tdm-score" title="Team score, first to ${info.g}"><small>Score · to ${info.g}</small>`
+      + `<b><em class="us">${mine}</em><i>:</i><em class="them">${theirs}</em></b></span>`
+      + stat('time', 'Time', fmtTime(info.t)) + stat('kills', 'Kills', kills) + stat('deaths', 'Deaths', deaths));
   }
 
   // Leistungsanzeige oben (FPS, Ping, Schwankung); null = aus
@@ -678,6 +698,11 @@ export class Menu {
     if (!this.team) return;
     // Ranked eingeschaltet: Hinweis kommt von profile.js
     if ($('ranked-input')?.checked && !$('ranked-input').disabled) return;
+    // Wochenend-Event eingeschaltet: Hinweis kommt von live.js
+    if ($('event-input')?.checked && !$('event-input').disabled) {
+      document.dispatchEvent(new CustomEvent('kumo:event-hints'));
+      return;
+    }
     const m = getMap(this.map);
     const n = teamPlayerCount(m.maxPlayers, this.team);
     $('multi-hint').textContent = this.team === 1 ? `Online with up to ${n} players` : `${n / this.team} teams of ${this.team} · AI fills up`;
@@ -788,9 +813,13 @@ export class LobbyView {
     // Private Lobby: Karte und Modus (nur die gastgebende Person kann sie ändern)
     for (const m of Object.values(MAPS)) $('lobby-map').add(new Option(m.name, m.id));
     for (const size of TEAM_SIZES) $('lobby-team').add(new Option(teamModeName(size), String(size)));
-    const change = () => onOptions?.({ map: $('lobby-map').value, team: Number($('lobby-team').value) });
+    // Event-Modi: in privaten Lobbys jederzeit wählbar
+    $('lobby-event').add(new Option('Battle Royale', ''));
+    for (const id of EVENT_IDS) $('lobby-event').add(new Option(EVENTS[id].name, id));
+    const change = () => onOptions?.({ map: $('lobby-map').value, team: Number($('lobby-team').value), event: $('lobby-event').value || null });
     $('lobby-map').addEventListener('change', change);
     $('lobby-team').addEventListener('change', change);
+    $('lobby-event').addEventListener('change', change);
     $('lobby-copy').addEventListener('click', () => {
       const code = $('lobby-code').textContent;
       if (!code) return;
@@ -806,10 +835,13 @@ export class LobbyView {
     const isPrivate = !!info.private;
     const host = info.hostId === myId;
     const where = training ? 'Training ground' : single ? 'Single player match' : isPrivate ? 'Private lobby' : info.code ? `Private room ${info.code}` : info.ranked ? 'Ranked lobby' : 'Public multiplayer lobby';
-    const team = sanitizeTeamSize(info.team);
-    $('lobby-title').textContent = training ? `${where} · shooting range` : `${where} · ${getMap(info.map).name} · ${teamModeName(team)}`;
+    const ev = eventById(info.event);
+    const tdm = info.event === 'tdm';
+    const team = tdm ? TDM.teamSize : sanitizeTeamSize(info.team);
+    const modeName = tdm ? '8 vs 8' : teamModeName(team);
+    $('lobby-title').textContent = training ? `${where} · shooting range` : `${where} · ${ev ? `${ev.name} · ` : ''}${getMap(info.map).name} · ${modeName}`;
     let status;
-    const count = `${info.humans} ${info.humans === 1 ? 'human' : 'humans'} + ${info.bots} AI = ${info.max} players${team > 1 ? ` in ${info.max / team} teams` : ''}`;
+    const count = `${info.humans} ${info.humans === 1 ? 'human' : 'humans'} + ${info.bots} AI = ${info.max} players${tdm ? ' in 2 teams' : team > 1 ? ` in ${info.max / team} teams` : ''}`;
     if (info.state === 'countdown') status = `Match starts in ${info.countdown} …`;
     else if (single) status = 'Preparing match …';
     else if (isPrivate) status = `${count} · ${host ? 'start when everyone is here' : 'the host starts the match'}`;
@@ -821,9 +853,12 @@ export class LobbyView {
       $('lobby-code').textContent = info.code || '';
       const editable = host && info.state === 'lobby';
       $('lobby-map').value = info.map;
-      $('lobby-team').value = String(team);
+      $('lobby-team').value = String(tdm ? 1 : team);
+      $('lobby-event').value = info.event || '';
       $('lobby-map').disabled = !editable;
       $('lobby-team').disabled = !editable;
+      $('lobby-team').closest('label').hidden = tdm; // Team Deathmatch: immer 8 gegen 8
+      $('lobby-event').disabled = !editable;
     }
 
     const players = info.players.map((p) => `<li>${team > 1 && p.team ? `<span class="team-tag">Team ${p.team}</span> ` : ''}`
@@ -833,7 +868,8 @@ export class LobbyView {
     if (info.bots > 6) players.push(`<li class="bot">+ ${info.bots} AI opponents</li>`);
     else for (let i = 0; i < info.bots; i++) players.push('<li class="bot">AI opponent</li>');
     $('lobby-players').innerHTML = players.join('');
-    const teamNote = team > 1 ? ` Teams of ${team}: parties stay together, everyone else is grouped in the order they join, AI takes the free team slots.` : '';
+    const teamNote = (team > 1 ? ` Teams of ${team}: parties stay together, everyone else is grouped in the order they join, AI takes the free team slots.` : '')
+      + (ev ? ` ${ev.name}: ${ev.desc}` : '');
     $('lobby-notice').textContent = (info.humans <= 1
       ? (training ? 'Targets instead of opponents: they do not shoot back and stand up again.' : single
         ? `Single player: all ${info.bots} opponents are AI-controlled.`
@@ -866,13 +902,21 @@ export function renderResults(data, myId, myPlace) {
   const won = wonMatch(data, myId);
   const teamMode = (data.team || 1) > 1;
   const mine = data.standings.find((s) => s.id === myId);
-  if (teamMode) {
+  const ev = eventById(data.event);
+  if (data.event === 'tdm') {
+    // Team Deathmatch: Endstand der beiden Teams statt Platzierung
+    const s = data.tdm?.s || [0, 0];
+    const side = mine ? (mine.team - 1) % 2 : 0;
+    $('results-title').textContent = !data.winner ? 'Draw!' : won ? '🌸 Victory! Your team wins the Team Deathmatch!' : 'Your team lost the Team Deathmatch';
+    $('results-sub').textContent = `Final score ${s[side]} : ${s[1 - side]} · Duration ${fmtTime(data.duration)}`;
+  } else if (teamMode) {
     $('results-title').textContent = won ? '🌸 Victory! Your team is the last one standing!' : data.winner ? `${data.winner.name}${data.winner.bot ? ' (AI)' : ''}’s team won` : 'Match over';
     $('results-sub').textContent = `Your team’s placement: #${myPlace || '–'} of ${data.teams} teams · Duration ${fmtTime(data.duration)}`;
   } else {
     $('results-title').textContent = won ? '🌸 Victory! You are the last one standing!' : data.winner ? `${data.winner.name}${data.winner.bot ? ' (AI)' : ''} won` : 'Match over';
     $('results-sub').textContent = `Your placement: #${myPlace || '–'} of ${data.standings.length} · Duration ${fmtTime(data.duration)}`;
   }
+  if (ev && data.event !== 'tdm') $('results-sub').textContent = `${ev.name} · ${$('results-sub').textContent}`;
   $('results-body').innerHTML = data.standings
     .map((s) => `<tr class="${s.id === myId ? 'me' : teamMode && mine && s.team === mine.team ? 'mine' : ''}"><td>#${s.place}</td><td>${teamMode ? `<span class="team-tag">T${s.team}</span> ` : ''}${escapeHtml(s.name)}${s.bot ? ' <span class="muted">(AI)</span>' : ''}</td><td>${s.kills}</td><td>${s.damage}</td></tr>`)
     .join('');
@@ -892,9 +936,12 @@ export function renderVictory(data, myId, photo) {
   $('victory-name').textContent = team.length > 1 ? team.join(' · ') : data.winner ? data.winner.name : '';
   $('victory-name').classList.toggle('team', team.length > 1);
   const teamMode = (data.team || 1) > 1;
-  $('victory-kicker').textContent = teamMode ? 'Last team standing' : 'Last one standing';
+  const tdm = data.event === 'tdm';
+  $('victory-kicker').textContent = tdm ? 'Team Deathmatch won' : teamMode ? 'Last team standing' : 'Last one standing';
+  const s = data.tdm?.s || [0, 0];
+  const side = tdm ? ((data.standings.find((x) => x.id === myId)?.team || 1) - 1) % 2 : 0;
   const stats = [
-    [teamMode ? 'Team place' : 'Place', `1 of ${teamMode ? data.teams : data.standings.length}`],
+    tdm ? ['Score', `${s[side]} : ${s[1 - side]}`] : [teamMode ? 'Team place' : 'Place', `1 of ${teamMode ? data.teams : data.standings.length}`],
     ['Elimi\u00adnations', mine.kills],
     ['Damage', mine.damage],
     ['Duration', fmtTime(data.duration)],

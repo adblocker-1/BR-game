@@ -104,6 +104,7 @@ function nullDb(reason) {
     setSkins() { return null; },
     rankedLeaderboard() { return { season: null, players: [] }; },
     rankedStake() { return null; },
+    quests() { return null; },
     friendsOf() { return []; },
     friendRequests() { return { incoming: [], outgoing: [] }; },
     requestFriend() { return 'unavailable'; },
@@ -149,8 +150,8 @@ function prepareStatements(db) {
   const columns = 'name, matches, wins, kills, deaths, damage, best_place AS bestPlace, last_played AS lastPlayed';
   return {
     insertMatch: db.prepare(`INSERT INTO matches
-      (room_id, mode, seed, started_at, ended_at, duration_s, winner_name, winner_is_bot, participants, humans, map, ranked, team_size)
-      VALUES (@roomId, @mode, @seed, @startedAt, @endedAt, @duration, @winner, @winnerIsBot, @participants, @humans, @map, @ranked, @teamSize)`),
+      (room_id, mode, seed, started_at, ended_at, duration_s, winner_name, winner_is_bot, participants, humans, map, ranked, team_size, event)
+      VALUES (@roomId, @mode, @seed, @startedAt, @endedAt, @duration, @winner, @winnerIsBot, @participants, @humans, @map, @ranked, @teamSize, @event)`),
     insertPlayer: db.prepare(`INSERT INTO match_players
       (match_id, name, character, is_bot, place, kills, damage, account_id)
       VALUES (@matchId, @name, @character, @isBot, @place, @kills, @damage, @accountId)`),
@@ -163,6 +164,15 @@ function prepareStatements(db) {
         deaths = deaths + excluded.deaths,
         damage = damage + excluded.damage,
         best_place = MIN(COALESCE(best_place, excluded.best_place), excluded.best_place),
+        last_played = excluded.last_played`),
+    // Team Deathmatch: zählt als Partie mit Ausschaltungen und Toden, aber nicht als Sieg oder Platzierung
+    upsertStatsTdm: db.prepare(`INSERT INTO player_stats (name, matches, wins, kills, deaths, damage, best_place, last_played)
+      VALUES (@name, 1, 0, @kills, @death, @damage, NULL, @now)
+      ON CONFLICT(name) DO UPDATE SET
+        matches = matches + 1,
+        kills = kills + excluded.kills,
+        deaths = deaths + excluded.deaths,
+        damage = damage + excluded.damage,
         last_played = excluded.last_played`),
     selectLeaderboard: db.prepare(`SELECT ${columns} FROM player_stats ORDER BY wins DESC, kills DESC, matches ASC LIMIT ?`),
     selectPlayer: db.prepare(`SELECT ${columns} FROM player_stats WHERE name = ?`),
@@ -201,9 +211,13 @@ function prepareStatements(db) {
 // Eine Partie samt Teilnehmern und Statistik in einer Transaktion speichern. Liefert die ID der Partie und
 // je Konto die Belohnungen (XP, Level, Erfolge, Skins, Ranked), siehe progress.js.
 function createRecorder(db, st, progress) {
-  const recordHuman = (p, endedAt) => {
+  const recordHuman = (p, endedAt, event) => {
     // In die Rangliste kommen nur angemeldete Spieler (Konto); Gäste werden nicht gewertet
     if (!p.accountId) return;
+    if (event === 'tdm') {
+      st.upsertStatsTdm.run({ name: p.accountName || p.name, kills: p.kills, death: p.deaths || 0, damage: p.damage, now: endedAt });
+      return;
+    }
     st.upsertStats.run({
       // Kontoname, auch wenn der Raum den Anzeigenamen wegen Doppelung angepasst hat
       name: p.accountName || p.name,
@@ -230,6 +244,7 @@ function createRecorder(db, st, progress) {
       map: m.map || null,
       ranked: m.ranked ? 1 : 0,
       teamSize: m.teamSize || 1,
+      event: m.event || null,
     });
     const matchId = info.lastInsertRowid;
     // Ranked: Punkte für Platz und Ausschaltungen (Einsatz beim Start gezahlt)
@@ -248,7 +263,7 @@ function createRecorder(db, st, progress) {
       });
       // Fortschritt vor der Statistik anlegen: Sonst zählte diese Partie als „alte“ Statistik (legacyXp)
       if (!p.isBot && p.accountId) progress.ensure(p.accountId, p.accountName || p.name);
-      if (!p.isBot) recordHuman(p, m.endedAt);
+      if (!p.isBot) recordHuman(p, m.endedAt, m.event);
       const award = !p.isBot && p.accountId ? progress.award(p, m, ranked) : null;
       if (award) awards[p.accountId] = award;
     }
@@ -372,6 +387,7 @@ export async function openDatabase(dbPath, log = console) {
     publicProfile: guarded('Profil konnte nicht gelesen werden', null, (key) => progress.publicProfile(key)),
     setSkins: guarded('Skins konnten nicht gespeichert werden', null, (accountId, name, wanted) => progress.setSkins(accountId, name, wanted)),
     rankedStake: guarded('Ranked-Einsatz konnte nicht gespeichert werden', null, (accountId) => progress.rankedStake(accountId)),
+    quests: guarded('Aufgaben konnten nicht gelesen werden', null, (accountId) => progress.quests(accountId)),
     rankedLeaderboard: guarded('Ranked-Rangliste konnte nicht gelesen werden', { season: null, players: [] }, (limit = 10) => progress.rankedLeaderboard(clampLimit(limit))),
     // Freundesliste (Konto-IDs)
     friendsOf: guarded('Freunde konnten nicht gelesen werden', [], (id) => st.selectFriends.all({ me: id })),

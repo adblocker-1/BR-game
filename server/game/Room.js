@@ -42,6 +42,8 @@ import { FIRE, fireAt } from '../../shared/ruins.js';
 import { shinkansenSchedule, shinkansenAt, shinkansenHits } from '../../shared/shinkansen.js';
 import { ABILITIES, ABILITY_IDS, CHARACTER_ABILITY, rayDome } from '../../shared/abilities.js';
 import { BEACON, beaconInReach } from '../../shared/traversal.js';
+import { TDM, sanitizeEvent, eventWeapon, eventStartWeapon, EVENT_BOX_ROCKETS } from '../../shared/events.js';
+import { setupTdmArena, placeTdmPlayer, giveTdmLoadout, tdmEliminated, tickTdm, tdmInfo } from './events.js';
 
 const FIRE_CHUNK = 3;
 import {
@@ -120,6 +122,7 @@ export class Room {
    * @param {number} [opts.teamSize] 1 = Solo, 2 = Duo, 4 = Squad
    * @param {string} [opts.view] immer 'first' (nur Ich-Perspektive, seit 1.35.0)
    * @param {() => number} [opts.now] Uhr für die Flutbegrenzung von Chat und Markierungen (Tests)
+   * @param {string|null} [opts.event] Event-Modus aus shared/events.js (snipers, rockets, tdm) oder null
    */
   constructor(opts) {
     this.id = opts.id;
@@ -131,7 +134,10 @@ export class Room {
     this.db = opts.db;
     this.log = opts.log || console;
     this.fillBots = opts.fillBots !== false;
-    this.teamSize = sanitizeTeamSize(opts.teamSize ?? 1);
+    // Event-Modus (shared/events.js). Team Deathmatch: immer zwei Teams zu TDM.teamSize
+    this.event = sanitizeEvent(opts.event);
+    this.teamSize = this.event === 'tdm' ? TDM.teamSize : sanitizeTeamSize(opts.teamSize ?? 1);
+    this.tdm = null; // Team Deathmatch: Punkte, Arena, Startplätze (server/game/events.js)
     this.view = sanitizeView(opts.view);
     // Ranked: nur angemeldete Spieler, Einsatz beim Start und Punkte nach der Partie (shared/ranked.js)
     this.ranked = !!opts.ranked;
@@ -355,6 +361,7 @@ export class Room {
       team: this.teamSize,
       view: this.view,
       ranked: this.ranked,
+      event: this.event,
       state: this.state,
       countdown: Math.ceil(this.countdown),
       lobbyTimer: Math.ceil(Math.max(0, this.lobbyTimer)),
@@ -375,12 +382,15 @@ export class Room {
     if (!this.isPrivate || this.state !== 'lobby') return { ok: false, error: 'The match can no longer be changed.' };
     const data = opts && typeof opts === 'object' ? opts : {};
     const map = getMap(sanitizeMap(data.map));
-    const team = sanitizeTeamSize(data.team);
-    const max = teamPlayerCount(map.maxPlayers, team);
+    // Event-Modus: private Lobbys können jeden Modus jederzeit spielen (fehlt das Feld, bleibt er)
+    const event = 'event' in data ? sanitizeEvent(data.event) : this.event;
+    const team = event === 'tdm' ? TDM.teamSize : sanitizeTeamSize(data.team);
+    const max = event === 'tdm' ? TDM.teamSize * TDM.teams : teamPlayerCount(map.maxPlayers, team);
     const humans = this.humans;
     if (humans.length > max) return { ok: false, error: `${map.name} has room for ${max} players in this mode.` };
     if (team > 1 && !arrangeTeams(humans, team, max / team)) return { ok: false, error: 'A party in this lobby is too big for this mode.' };
     this.map = map;
+    this.event = event;
     this.teamSize = team;
     this.maxPlayers = max;
     this.lobbyDirty = true;
@@ -538,17 +548,29 @@ export class Room {
     // Trainingsplatz: Zielfiguren statt KI, kein Drache, alle stehen gleich am Startpunkt (server/game/training.js)
     const training = this.mode === 'training';
     if (training) addTrainingTargets(this);
+    // Team Deathmatch: kein Drache, Start am Boden in der Arena mit fester Ausrüstung (server/game/events.js)
+    const tdm = this.event === 'tdm';
 
     this.assignTeams();
 
     // Alle starten auf dem Drachen, der in gerader Linie über die Karte fliegt (Leertaste: abspringen)
-    this.dragon = training ? null : createDragonRoute(mulberry32(this.seed ^ 0x6d2b79f5), this.map.half, this.map.dragon?.offset);
+    this.dragon = training || tdm ? null : createDragonRoute(mulberry32(this.seed ^ 0x6d2b79f5), this.map.half, this.map.dragon?.offset);
     this.shinkansen = training ? null : shinkansenSchedule(this.seed, this.world);
-    // Schnelle Karten: alle starten mit einer Pistole im zweiten Feld
-    const startWeapon = this.map.fast?.startWeapon;
-    const seat = training ? null : dragonAt(this.dragon, 0);
+    // Schnelle Karten: alle starten mit einer Pistole im zweiten Feld; Sniper Showdown und Rocket Mayhem
+    // mit der Waffe des Events
+    const evStart = eventStartWeapon(this.event);
+    const startWeapon = evStart ? evStart.w : this.map.fast?.startWeapon;
+    const startRarity = evStart ? evStart.r : 0;
+    const seat = training || tdm ? null : dragonAt(this.dragon, 0);
     if (training) placeTrainingPlayers(this);
-    else for (const p of this.players.values()) {
+    else if (tdm) {
+      setupTdmArena(this);
+      for (const p of this.players.values()) {
+        giveTdmLoadout(this, p);
+        placeTdmPlayer(this, p);
+        p.protectUntil = TDM.protect;
+      }
+    } else for (const p of this.players.values()) {
       p.x = seat.x;
       p.y = seat.y;
       p.z = seat.z;
@@ -559,7 +581,7 @@ export class Room {
       p.onGround = false;
       p.yaw = dragonYaw(this.dragon);
       p.lastInputAt = 0;
-      if (startWeapon && !p.slots[1]) p.slots[1] = { w: startWeapon, r: 0, ammo: BASE_WEAPONS[startWeapon].ammoPickup };
+      if (startWeapon && !p.slots[1]) p.slots[1] = { w: startWeapon, r: startRarity, ammo: BASE_WEAPONS[startWeapon].ammoPickup };
     }
 
     this.rockets = [];
@@ -573,7 +595,7 @@ export class Room {
     else this.spawnLoot();
     this.spawnVehicles();
     this.airdrops = [];
-    this.airdropsLeft = training ? 0 : airdropCount(this.map); // Trainingsplatz: keine Versorgungskisten
+    this.airdropsLeft = training || tdm ? 0 : airdropCount(this.map); // Trainingsplatz und TDM: keine Versorgungskisten
     this.nextAirdropAt = this.map.fast ? AIRDROP.firstFast : AIRDROP.first;
     this.airdropRand = mulberry32(this.seed ^ 0xa1d409);
     this.state = 'playing';
@@ -617,6 +639,9 @@ export class Room {
         view: this.view,
         cond: this.conditions,
         ranked: this.ranked,
+        event: this.event,
+        tdm: this.tdm ? tdmInfo(this) : null,
+        yaw: tdm ? r3(p.yaw) : undefined, // Team Deathmatch: Blick zur Arenamitte
         stake: p.stake ? { entry: p.stake.entry, before: p.stake.before, after: p.stake.after, season: p.stake.season } : null,
       });
     }
@@ -734,6 +759,9 @@ export class Room {
   // Waffentyp und Seltenheit getrennt würfeln; besondere Orte (Zentrum, Türme) liefern Besseres.
   // Die Panzerfaust (nur legendär) ist selten: kleines Gewicht und höchstens rocketLimit() Stück je Partie.
   randomWeapon(rich) {
+    // Sniper Showdown und Rocket Mayhem: nur die Waffen des Events
+    const ev = eventWeapon(this.event, this.rand, rich);
+    if (ev) return { w: ev.w, r: clampRarity(ev.w, ev.r) };
     const rocketOk = (this.rocketsSpawned || 0) < this.rocketLimit();
     let w = pickWeighted(this.rand, rich
       ? [['rifle', 18], ['dmr', 12], ['sniper', 10], ['lmg', 10], ['shotgun', 12], ['autoshotgun', 10], ['smg', 12], ['revolver', 10], ['pistol', 6], ['rocket', ROCKET_WEIGHT_RICH]]
@@ -869,7 +897,8 @@ export class Room {
         this.endMatch(this.finale.winner);
         return;
       }
-    } else if (this.mode !== 'training') this.checkEnd();
+    } else if (this.event === 'tdm') tickTdm(this);
+    else if (this.mode !== 'training') this.checkEnd();
 
     if (this.state === 'playing' && this.tickCount % SNAPSHOT_EVERY_TICKS === 0) this.sendSnapshot();
   }
@@ -1149,7 +1178,7 @@ export class Room {
 
   // Niederschlagen geht nur, solange noch jemand aus dem Team steht (sonst scheidet man direkt aus)
   canKnock(v) {
-    if (this.teamSize <= 1 || this.finale) return false;
+    if (this.teamSize <= 1 || this.finale || this.event === 'tdm') return false;
     return this.teamOf(v.team).some((m) => m !== v && m.alive && !m.downed);
   }
 
@@ -1828,6 +1857,7 @@ export class Room {
 
   fire(p) {
     p.veilUntil = 0; // Angreifen beendet den Phantomschleier
+    p.protectUntil = 0; // Wer schießt, verliert den Schutz nach dem Wiedereinstieg
     const slot = p.slots[p.active];
     if (!slot) {
       p.active = 0;
@@ -2033,7 +2063,8 @@ export class Room {
     d.state = 2;
     d.openT = this.time;
     const rand = this.airdropRand;
-    const w = pickWeighted(rand, AIRDROP_WEAPONS);
+    const evw = eventWeapon(this.event, rand, true);
+    const w = evw ? evw.w : pickWeighted(rand, AIRDROP_WEAPONS);
     const items = [
       { t: 'weapon', w, r: clampRarity(w, 3), m: bestAttachments(w) },
       { t: 'vest', r: 3 },
@@ -2042,7 +2073,7 @@ export class Room {
       { t: 'medkit', a: 1 },
       { t: 'potion', a: 2 },
     ];
-    if (rand() < AIRDROP_ROCKET_CHANCE) items.splice(1, 0, { t: 'weapon', w: 'rocket', r: 3 });
+    if (rand() < AIRDROP_ROCKET_CHANCE && (!this.event || this.event === 'rockets')) items.splice(1, 0, { t: 'weapon', w: 'rocket', r: 3 });
     const R = AIRDROP.half + 1.1;
     items.forEach((it, i) => {
       const a = (i / items.length) * Math.PI * 2 + 0.4;
@@ -2256,6 +2287,8 @@ export class Room {
     if (!v.alive || this.state !== 'playing') return;
     // Kein Eigenbeschuss: Das eigene Team (auch Explosionen und Anfahren) verletzt nicht
     if (attacker && attacker !== v && attacker.team === v.team) return;
+    // Team Deathmatch: kurzer Schutz nach dem (Wieder-)Einstieg
+    if (v.protectUntil && this.time < v.protectUntil) return;
     // Insassen: die Karosserie dämpft jeden Schaden (Motorrad 100 %, Sportwagen 75 %, Jeep 50 %)
     if (v.vehicle) rawAmount *= vehicleStats(v.vehicle.type).occupant ?? 1;
     // Helm: Kopftreffer richten weniger Schaden an (Stufe 1–3: 20/30/40 %)
@@ -2320,6 +2353,17 @@ export class Room {
   // und das Team bekommt seine Platzierung (Solo: jede Figur ist ein eigenes Team).
   eliminate(v, killer, cause) {
     if (!v.alive || this.finale) return;
+    if (this.event === 'tdm') {
+      this.markOut(v, killer, cause);
+      tdmEliminated(this, v);
+      if (v.socketId) {
+        this.transport.toSocket(v.socketId, 'eliminated', {
+          place: 0, by: v.killedBy, cause: v.outCause, killer: v.killer, t: r3(this.time), kills: v.kills, damage: v.damage,
+          total: 2, team: this.teamSize, respawn: TDM.respawn,
+        });
+      }
+      return;
+    }
     const fallen = [v];
     this.markOut(v, killer, cause);
     const team = this.teamOf(v.team);
@@ -2394,31 +2438,32 @@ export class Room {
     v.outCause = cause;
     this.diedThisTick.push(v);
 
-    // Waffen fallen lassen
+    // Waffen fallen lassen (Team Deathmatch: nichts, alle steigen mit fester Ausrüstung wieder ein)
     let i = 0;
-    for (const slot of v.slots) {
+    if (this.event !== 'tdm') for (const slot of v.slots) {
       if (!slot || slot.w === 'blade') continue;
       const a = (i++ / 2) * Math.PI + this.rand();
       this.addLoot({ t: 'weapon', w: slot.w, r: slot.r, m: slot.att | 0, a: Math.max(slot.ammo, Math.ceil(BASE_WEAPONS[slot.w].ammoPickup / 3)), x: v.x + Math.cos(a) * 1.2, z: v.z + Math.sin(a) * 1.2 });
     }
-    if (v.bp) this.addLoot({ t: 'backpack', r: v.bp, x: v.x + 0.9, z: v.z - 0.9 });
     // Ausrüstung: Weste (mit Rest-Schild), Helm und alle Heil-Items; wer keine hatte, lässt manchmal Verbände fallen
-    if (v.vest) this.addLoot({ t: 'vest', r: v.vest, a: Math.max(0, v.armor), x: v.x - 0.9, z: v.z - 0.5 });
-    if (v.helmet) this.addLoot({ t: 'helmet', r: v.helmet, x: v.x - 0.5, z: v.z + 0.9 });
+    const drops = this.event !== 'tdm';
+    if (v.bp && drops) this.addLoot({ t: 'backpack', r: v.bp, x: v.x + 0.9, z: v.z - 0.9 });
+    if (v.vest && drops) this.addLoot({ t: 'vest', r: v.vest, a: Math.max(0, v.armor), x: v.x - 0.9, z: v.z - 0.5 });
+    if (v.helmet && drops) this.addLoot({ t: 'helmet', r: v.helmet, x: v.x - 0.5, z: v.z + 0.9 });
     let heals = 0;
     for (let k = 0; k < HEAL_KINDS.length; k++) {
-      if (v.heals[k] <= 0) continue;
+      if (v.heals[k] <= 0 || !drops) continue;
       const a = Math.PI * (0.25 + k * 0.5);
       this.addLoot({ t: HEAL_KINDS[k], a: v.heals[k], x: v.x + Math.cos(a) * 0.7, z: v.z + Math.sin(a) * 0.7 });
       heals++;
     }
-    if (!heals && this.rand() < 0.5) this.addLoot({ t: 'bandage', a: 2, x: v.x, z: v.z });
+    if (!heals && drops && this.rand() < 0.5) this.addLoot({ t: 'bandage', a: 2, x: v.x, z: v.z });
     v.vest = v.helmet = v.bp = 0;
     v.armor = 0;
     v.heals = [0, 0, 0];
     v.heal = null;
     for (let k = 0; k < GRENADE_KINDS.length; k++) {
-      if (v.gren[k] > 0) this.addLoot({ t: GRENADE_KINDS[k], a: v.gren[k], x: v.x + (k ? -0.9 : 0.9), z: v.z + 0.6 });
+      if (v.gren[k] > 0 && drops) this.addLoot({ t: GRENADE_KINDS[k], a: v.gren[k], x: v.x + (k ? -0.9 : 0.9), z: v.z + 0.6 });
     }
     v.gren = [0, 0];
     v.grenHold = 0;
@@ -2469,7 +2514,8 @@ export class Room {
         } else if (it.t === 'ammo') {
           let any = false;
           for (const s of p.slots) {
-            const n = s ? ammoFromBox(s.w) : 0; // Panzerfaust: keine Raketen aus Munitionskisten
+            // Panzerfaust: keine Raketen aus Munitionskisten (außer in Rocket Mayhem)
+            const n = s ? (s.w === 'rocket' && this.event === 'rockets' ? EVENT_BOX_ROCKETS : ammoFromBox(s.w)) : 0;
             // Nur Waffen, deren Reserve noch nicht voll ist (sonst bleibt die Kiste liegen)
             if (n > 0 && capAmmo(s.w, s.ammo + n, p.bp, s.att) > s.ammo) {
               s.ammo = capAmmo(s.w, s.ammo + n, p.bp, s.att);
@@ -2630,6 +2676,20 @@ export class Room {
     this.endMatch(winner);
   }
 
+  // Team Deathmatch vorbei: team = Siegerteam (1 oder 2) oder 0 bei Gleichstand. Platz 1 = Siegerteam, sonst 2.
+  // Mit Sieger folgt die Siegeszeitlupe, bei Gleichstand endet die Partie sofort.
+  finishTdm(team) {
+    if (this.state !== 'playing' || this.finale) return;
+    for (const p of this.players.values()) p.place = team && p.team === team ? 1 : 2;
+    if (!team) {
+      this.endMatch(null);
+      return;
+    }
+    const winner = this.teamRepresentative(team);
+    if (FINALE_SECONDS > 0) this.startFinale(winner);
+    else this.endMatch(winner);
+  }
+
   // Wer das Siegerteam im Siegesbild vertritt: stehend vor niedergeschlagen vor ausgeschieden, Menschen zuerst, dann Eliminierungen
   teamRepresentative(team) {
     const score = (m) => (m.alive ? (m.downed ? 2 : 4) : 0) + (m.isBot ? 0 : 1);
@@ -2688,6 +2748,8 @@ export class Room {
       teams: this.teamCount || this.players.size,
       standings,
       duration,
+      event: this.event,
+      tdm: this.tdm ? tdmInfo(this) : null,
       closesIn: END_SCREEN_SECONDS,
     });
     this.log.info?.(`[Raum ${this.id}] Partie beendet. Sieger: ${winner ? winner.name : '–'} (${duration}s)`);
@@ -2699,6 +2761,7 @@ export class Room {
         seed: this.seed,
         map: this.map.id,
         ranked: this.ranked,
+        event: this.event,
         teamSize: this.teamSize,
         teamCount: this.teamCount || this.players.size,
         startedAt: this.startedAt ? this.startedAt.toISOString() : new Date().toISOString(),
@@ -2713,6 +2776,7 @@ export class Room {
             ...s, isBot: s.bot, accountId: account?.id || null, accountName: account?.name || null,
             headshots: p?.headshots || 0, revives: p?.revives || 0, longestKill: p?.longestKill || 0,
             weaponKills: p?.weaponKills || {}, seconds: this.survivalSeconds(p), stake: p?.stake || null,
+            deaths: p?.deaths || 0, cheatFlagged: !!p?.cheatFlagged,
           };
         }),
       });
@@ -2739,7 +2803,7 @@ export class Room {
         this.transport.toSocket(p.socketId, 'progress', { ...award, ranked: award.ranked, guest: false });
         continue;
       }
-      const xp = matchXp({ place: p.place || 1, total, kills: p.kills, damage: p.damage, revives: p.revives, seconds: this.survivalSeconds(p), ranked: false });
+      const xp = matchXp({ place: p.place || 1, total, kills: p.kills, damage: p.damage, revives: p.revives, seconds: this.survivalSeconds(p), ranked: false, event: this.event, won: p.place === 1 });
       // Konto, aber nichts gespeichert (Datenbank fehlt): nur die XP der Partie zeigen
       this.transport.toSocket(p.socketId, 'progress', {
         xp, guest: !p.account, saved: false, achievements: [], skins: [], ranked: null,
@@ -2820,6 +2884,7 @@ export class Room {
     const airdrops = this.airdrops.map(serializeAirdrop);
     // Kuppel: [ID, x, y, z, Radius, Restzeit]
     const domes = this.domes.map((d) => [d.id, r2(d.x), r2(d.y), r2(d.z), d.r, r2(d.until - this.time)]);
+    const tdmState = this.tdm ? tdmInfo(this) : null;
     this.losCache = new Map();
     for (const viewer of this.players.values()) {
       if (!viewer.socketId) continue;
@@ -2850,6 +2915,7 @@ export class Room {
       const common = { t: r3(this.time), a: alive, ta: aliveTeams, z: zone, p: players, r: roster, fx, la: this.lootAdded, lr: this.lootRemoved, v: vehicles };
       // Versorgungskisten (für alle sichtbar, höchstens 4) und seit dem letzten Snapshot zerstörte Holzteile
       if (airdrops.length) common.ad = airdrops;
+      if (tdmState) common.ev = tdmState;
       if (this.brokenNow.length) common.bk = this.brokenNow;
       // Schildkuppeln in Sichtweite und benutzte Funktürme
       if (domes.length) common.dm = domes.filter((d) => withinRange(viewer, { x: d[1], z: d[3] }, VIS_FAR));

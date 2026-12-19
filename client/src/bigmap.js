@@ -37,6 +37,7 @@ export function zoneLines(z) {
   if (z.st === 'wait') return [`Zone ${z.ph}/${z.n}`, `shrinks in ${fmtTime(z.t)}`];
   if (z.st === 'shrink') return [`Zone ${z.ph}/${z.n}`, `shrinking! ${fmtTime(z.t)}`];
   if (z.st === 'move') return ['Final zone', `moving! ${fmtTime(z.t)}`];
+  if (z.st === 'arena') return ['Arena', 'stay inside'];
   return ['Zone', 'closed'];
 }
 

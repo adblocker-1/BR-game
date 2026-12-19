@@ -200,7 +200,7 @@ test('Partie speichern: XP, Level, Erfolge, Lieblingswaffe und Profil', async (t
   assert.deepEqual(Object.keys(res.awards), [String(acc.id)], 'nur Konten');
   assert.ok(aw.xp.total > 500);
   assert.deepEqual(aw.achievements.sort(), ['first-blood', 'first-win', 'hat-trick', 'long-shot'].sort());
-  assert.equal(aw.xpAfter, aw.xpBefore + aw.xp.total + aw.achievementXp);
+  assert.equal(aw.xpAfter, aw.xpBefore + aw.xp.total + aw.achievementXp + aw.questXp);
   assert.equal(aw.achievementXp, 100 + 300 + 150 + 250);
   assert.ok(aw.level.level >= 3);
   assert.ok(aw.skins.includes('c-sakura'), 'Level 3: Sakura freigeschaltet');
