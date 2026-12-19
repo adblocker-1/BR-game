@@ -139,3 +139,105 @@ test('Neue Aktionen in alter Belegung: Standardtasten nur, wenn sie frei sind', 
   assert.deepEqual(binds.map.ping, ['Mouse1', ''], 'Z gehört schon dem Nachladen');
   assert.deepEqual(binds.map.chat, ['Enter', '']);
 });
+
+// ---------- Controller (1.49.0) ----------
+import { PAD_SLOT } from '../client/src/keybinds.js';
+import { stickDeadzone, padMoveBits, padLook } from '../client/src/padMath.js';
+
+function fakePad(t, state) {
+  const nav = { getGamepads: () => [state.connected === false ? null : { id: 'Test Pad (Vendor: 1)', connected: true, axes: state.axes, buttons: state.buttons.map((v) => ({ value: v, pressed: v > 0.5 })) }] };
+  const old = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  Object.defineProperty(globalThis, 'navigator', { value: nav, configurable: true });
+  t.after(() => Object.defineProperty(globalThis, 'navigator', old));
+}
+
+const idle = () => ({ axes: [0, 0, 0, 0], buttons: Array(17).fill(0) });
+
+test('Controller-Standardbelegung: A springt, RT schießt, LT zielt, Knöpfe in der dritten Spalte', (t) => {
+  fakeBrowser(t);
+  const binds = new Keybinds();
+  assert.equal(binds.get('jump', PAD_SLOT), 'Pad0');
+  assert.equal(binds.get('fire', PAD_SLOT), 'Pad7');
+  assert.equal(binds.actionFor('Pad6'), 'aim');
+  assert.equal(keyName('Pad7'), 'RT');
+  assert.equal(binds.set('jump', 0, 'Pad3'), null, 'Controller-Knopf nicht in die Tastenspalte');
+  assert.equal(binds.get('jump', 0), 'Space');
+  assert.equal(binds.set('jump', PAD_SLOT, 'KeyQ'), null, 'Taste nicht in die Controller-Spalte');
+  assert.equal(binds.set('jump', PAD_SLOT, 'Pad9'), null, 'Menü-Knopf ist reserviert');
+  assert.equal(binds.get('jump', PAD_SLOT), 'Pad0');
+});
+
+test('Controller umbelegen: Knopf wandert, wird gespeichert und wieder geladen', (t) => {
+  const store = fakeBrowser(t);
+  const binds = new Keybinds();
+  assert.equal(binds.set('crouch', PAD_SLOT, 'Pad0'), 'jump', 'A wird beim Springen entfernt');
+  assert.equal(binds.get('jump', PAD_SLOT), '');
+  assert.equal(JSON.parse(store['kumo.pad']).crouch, 'Pad0');
+  const again = new Keybinds();
+  assert.equal(again.actionFor('Pad0'), 'crouch');
+  assert.equal(again.isDefault(), false);
+  again.resetAll();
+  assert.equal(again.actionFor('Pad0'), 'jump');
+});
+
+test('Hinweise zeigen Controller-Knöpfe, sobald der Controller benutzt wird', (t) => {
+  fakeBrowser(t);
+  const binds = new Keybinds();
+  assert.equal(binds.label('use'), 'E');
+  binds.setDevice('pad');
+  assert.equal(binds.label('use'), 'Y');
+  assert.equal(binds.moveLabel(), 'Left stick');
+  assert.equal(binds.label('chat'), 'Enter', 'ohne Controller-Knopf: Taste');
+});
+
+test('Sticks: Totzone, 8 Richtungen, Umsehen mit Kennlinie', () => {
+  assert.deepEqual(stickDeadzone(0.1, -0.05), { x: 0, y: 0 });
+  const full = stickDeadzone(0, -1);
+  assert.ok(Math.abs(full.y + 1) < 1e-9);
+  assert.equal(padMoveBits(0, -0.9), KEY.FWD);
+  assert.equal(padMoveBits(0.7, -0.7), KEY.FWD | KEY.RIGHT);
+  assert.equal(padMoveBits(-0.9, 0.1), KEY.LEFT);
+  assert.equal(padMoveBits(0.1, 0.1), 0);
+  const small = padLook(0.3, 0, 1 / 60);
+  const big = padLook(1, 0, 1 / 60);
+  assert.ok(big.yaw > small.yaw * 8, 'Vollausschlag dreht viel schneller (quadratisch)');
+  assert.equal(padLook(0, 0, 1).yaw, 0);
+});
+
+test('Controller im Spiel: ohne Maus steuerbar, Sprint per Stickklick, Pause mit Menü-Knopf', (t) => {
+  fakeBrowser(t);
+  const st = idle();
+  fakePad(t, st);
+  const input = new Input({});
+  input.enabled = true;
+  let resumes = 0;
+  input.on('pause', () => resumes++);
+  st.buttons[9] = 1;
+  input.pollPad(1 / 60);
+  assert.equal(resumes, 1, 'Menü-Knopf meldet „weiter“');
+  st.buttons[9] = 0;
+  input.pollPad(1 / 60);
+  input.capturePad();
+  assert.equal(input.captured, true);
+  st.axes = [0, -1, 0, 0];
+  st.buttons[7] = 0.8; // RT
+  st.buttons[10] = 1; // L3
+  input.pollPad(1 / 60);
+  assert.equal(input.sample(), KEY.FWD | KEY.FIRE | KEY.SPRINT);
+  st.buttons[10] = 0;
+  input.pollPad(1 / 60);
+  assert.equal(input.sample() & KEY.SPRINT, KEY.SPRINT, 'Sprint bleibt nach dem Loslassen an');
+  st.axes = [0, 0, 1, 0];
+  st.buttons[7] = 0;
+  const yaw0 = input.yaw;
+  input.pollPad(0.1);
+  assert.ok(input.yaw < yaw0, 'rechter Stick dreht nach rechts');
+  assert.equal(input.sample() & KEY.SPRINT, 0, 'Stick los: Sprint aus');
+  st.buttons[5] = 1; // RB
+  input.pollPad(1 / 60);
+  assert.equal(input.takeSlotRequest(1, [1, 1, 1]), 2, 'RB = nächste Waffe');
+  st.buttons[9] = 1;
+  input.pollPad(1 / 60);
+  assert.equal(input.captured, false, 'Menü-Knopf pausiert');
+  assert.equal(input.sample(), 0);
+});

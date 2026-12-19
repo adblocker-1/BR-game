@@ -22,6 +22,7 @@ import { loadTrees } from './scene/trees.js';
 import { buildWeaponIcons } from './weaponIcons.js';
 import './hud.css';
 import { mountKeybindEditor, refreshKeyHints } from './keybinds.js';
+import { PadNav } from './padNav.js';
 import { setupChangelog } from './changelog.js';
 import { setupAuth, fetchAccount, logout } from './auth.js';
 import { ProgressUi } from './profile.js';
@@ -31,6 +32,7 @@ import { SocialUi } from './social.js';
 import { LiveContent } from './live.js';
 import './live.css';
 import { EVENTS } from '../../shared/events.js';
+import { ReplayUi, parseReplayRef, rememberReplay } from './replay.js';
 
 const net = new Net();
 const canvas = $('game');
@@ -40,7 +42,7 @@ const hud = new Hud();
 const minimap = new Minimap($('minimap'));
 const game = new Game({ canvas, input, net, hud, sfx, minimap });
 
-let phase = 'auth'; // auth | menu | joining | lobby | playing | results
+let phase = 'auth'; // auth | menu | joining | lobby | playing | results | replay
 let myId = null;
 let myPlace = null;
 let lastPlay = null;
@@ -329,7 +331,7 @@ function backToMenu(message, { leave = true } = {}) {
 }
 
 function updateLockOverlay() {
-  const show = phase === 'playing' && !game.ended && !input.locked;
+  const show = phase === 'playing' && !game.ended && !input.captured;
   $('lock-overlay').classList.toggle('hidden', !show);
 }
 
@@ -486,6 +488,16 @@ net.on('finale', (d) => {
 
 net.on('matchEnd', (data) => {
   if (phase !== 'playing') return;
+  // Replay der Partie: im Ergebnis anbieten und im Browser merken (auch für Gäste)
+  lastReplay = data.replay || null;
+  $('results-replay').hidden = !lastReplay;
+  if (lastReplay) {
+    const mine = data.standings.find((s) => s.id === myId);
+    rememberReplay({
+      id: lastReplay, createdAt: new Date().toISOString(), map: game.world?.map?.id || null, mode: game.mode, teamSize: data.team || 1,
+      duration: data.duration, winner: data.winner?.name || null, place: mine?.place || null, kills: mine?.kills ?? null,
+    });
+  }
   game.onMatchEnd();
   document.body.classList.remove('slowmo');
   const mine = data.standings.find((s) => s.id === myId);
@@ -519,14 +531,29 @@ net.on('progress', (d) => {
 });
 
 net.on('roomClosed', (d) => {
+  if (d?.cheat && (phase === 'lobby' || phase === 'playing' || phase === 'results')) {
+    backToMenu(`You were ${d.reason}. The match does not count for you.`);
+    return;
+  }
   if (phase === 'lobby' || phase === 'playing') backToMenu(`Room closed: ${d?.reason || 'unknown'}`);
 });
 
 // ---------- Eingabe/Overlay ----------
 
 input.on('lockchange', () => {
-  if (!input.locked) hudChat.close();
+  if (!input.captured) hudChat.close();
   updateLockOverlay();
+});
+// Controller: Start-Knopf (oder A auf dem Pausenbild) setzt die Partie fort; im Replay Pause/weiter
+input.on('pause', () => {
+  if (phase === 'replay') {
+    replayUi.player?.togglePause();
+    return;
+  }
+  if (phase === 'playing' && !game.ended) {
+    sfx.ensure();
+    input.capturePad();
+  }
 });
 input.on('chat', () => {
   if (phase !== 'playing' || hudChat.isOpen) return;
@@ -537,19 +564,65 @@ input.on('ping', () => {
   if (phase === 'playing') game.requestMark();
 });
 input.on('tab', (down) => {
-  if (phase === 'playing') hud.toggleScoreboard(down);
+  if (phase === 'playing' || phase === 'replay') hud.toggleScoreboard(down);
 });
 input.on('map', () => {
   if (phase === 'playing') game.toggleMap();
 });
 
 // Tastenbelegung in den Einstellungen; Hinweise im Spiel folgen der Belegung
-mountKeybindEditor(input.binds, {
+const keyEditor = mountKeybindEditor(input.binds, {
   table: $('keybind-table'),
   reset: $('keybind-reset'),
   note: $('keybind-note'),
   dialog: $('settings'),
 });
+
+// Controller in den Menüs (und im Pausenbild der Partie); A ohne gewähltes Element setzt die Partie fort
+new PadNav({
+  input,
+  active: () => !keyEditor.capturing && !(phase === 'playing' && input.captured) && !hudChat.isOpen,
+  onIdleA: () => {
+    if (phase !== 'playing' || game.ended || input.captured) return false;
+    sfx.ensure();
+    input.capturePad();
+    return true;
+  },
+});
+document.addEventListener('mousemove', (e) => {
+  if (Math.abs(e.movementX) + Math.abs(e.movementY) > 3) document.body.classList.remove('pad-nav');
+});
+
+// Controller-Einstellungen (Empfindlichkeit, invertiert, Vibration)
+{
+  const sens = $('pad-sens');
+  const out = $('pad-sens-out');
+  sens.value = String(input.padSens);
+  out.textContent = input.padSens.toFixed(1);
+  sens.addEventListener('input', () => {
+    input.setPadSensitivity(Number(sens.value));
+    out.textContent = Number(sens.value).toFixed(1);
+  });
+  $('pad-invert').checked = input.padInvert;
+  $('pad-invert').addEventListener('change', (e) => input.setPadInvert(e.target.checked));
+  $('pad-vibrate').checked = input.padVibrate;
+  $('pad-vibrate').addEventListener('change', (e) => input.setPadVibrate(e.target.checked));
+  const status = $('pad-status');
+  const showPad = () => {
+    const gp = input.findPad();
+    status.textContent = gp ? `Connected: ${gp.id.replace(/\s*\(.*$/, '').slice(0, 60) || 'controller'}` : 'No controller found. Connect one and press a button.';
+    status.classList.toggle('ok', !!gp);
+  };
+  showPad();
+  window.addEventListener('gamepadconnected', (e) => {
+    showPad();
+    hud.toast(`Controller connected${e.gamepad?.id ? `: ${e.gamepad.id.replace(/\s*\(.*$/, '').slice(0, 40)}` : ''}`, 2500);
+  });
+  window.addEventListener('gamepaddisconnected', () => {
+    showPad();
+    if (phase === 'playing' && input.padCaptured) input.releasePad();
+  });
+}
 input.binds.onChange(() => refreshKeyHints(input.binds));
 refreshKeyHints(input.binds);
 // Das Tastaturlayout (z. B. QWERTZ) kennt der Browser erst etwas später
@@ -642,7 +715,52 @@ Promise.all([
 ]).then(() => {
   $('loading').classList.add('hidden');
   buildWeaponIcons(game.renderer);
+  if (linkedReplay) replayUi.open(linkedReplay);
 });
 
+// ---------- Replays ----------
+
+let lastReplay = null; // ID der Aufnahme der letzten Partie
+let replayFrom = 'menu'; // wohin „Exit“ zurückführt
+const replayUi = new ReplayUi({
+  game, hud, input,
+  toast: (text) => hud.toast(text, 3500),
+  enter: () => {
+    hudChat.close();
+    if (phase === 'results' || phase === 'lobby') net.leave();
+    replayFrom = phase === 'auth' ? 'auth' : 'menu';
+    game.stop();
+    showVictory(false);
+    showScreen(null);
+    $('lock-overlay').classList.add('hidden');
+    document.body.classList.remove('slowmo', 'training');
+    document.body.classList.add('in-match', 'replaying');
+    sfx.ensure();
+    sfx.setMenuMusic(false);
+    hud.reset();
+    hud.show();
+    phase = 'replay';
+  },
+  exit: () => {
+    document.body.classList.remove('in-match', 'replaying', 'replay-free', 'slowmo');
+    if (new URLSearchParams(location.search).has('replay')) history.replaceState(null, '', location.pathname);
+    phase = 'replay-exit';
+    if (replayFrom === 'auth' && !account) {
+      game.stop();
+      hud.hide();
+      sfx.setMenuMusic(true);
+      game.showMenuScene(menu.selected);
+      showAuth('login');
+      return;
+    }
+    backToMenu();
+  },
+  isSignedIn: () => !!account,
+});
+$('btn-watch-replay').addEventListener('click', () => lastReplay && replayUi.open(lastReplay));
+$('btn-share-replay').addEventListener('click', () => lastReplay && replayUi.copyLink(lastReplay));
+// Link mit ?replay=… öffnet die Aufnahme direkt, sobald das Spiel geladen ist
+const linkedReplay = parseReplayRef(location.search);
+
 // Für automatisierte Tests im Browser (z. B. Playwright) einsehbar
-window.__kumo = { game, net, input, sfx, social, hudChat, lobbyChat, get phase() { return phase; } };
+window.__kumo = { game, net, input, sfx, social, hudChat, lobbyChat, replayUi, get phase() { return phase; } };

@@ -11,6 +11,7 @@ import { Social } from './social.js';
 import { sanitizeInput, sanitizeInputBatch, sanitizeName, defaultName } from './game/validation.js';
 import { createAuthRouter } from './authRoutes.js';
 import { createProfileRouter } from './profileRoutes.js';
+import { ReplayStore, replayRouter } from './replays.js';
 import { legalPages } from './legal.js';
 import { readCookie, hashSessionToken, SESSION_COOKIE } from './auth.js';
 import { resolveClientIp, originAllowed, securityHeaders, createRateLimiter } from './security.js';
@@ -50,6 +51,10 @@ const authRouter = createAuthRouter({ db, requestIp, allowedOrigins: config.allo
 app.use('/api/auth', authRouter);
 // Level, Skins, Statistikseite und Ranked
 app.use('/api', createProfileRouter({ db, allowedOrigins: config.allowedOrigins }));
+// Replays ganzer Partien (Aufnahme im Raum, Dateien im Ordner replays/ neben der Datenbank)
+const replays = new ReplayStore({ dir: config.replayDir, db, log, days: config.replayDays, max: config.replayMax, maxMb: config.replayMaxMb });
+if (replays.enabled) log.info(`[Replay] Aufnahmen in ${config.replayDir} (${config.replayDays} Tage, höchstens ${config.replayMax} bzw. ${config.replayMaxMb} MB)`);
+app.use('/api/replays', replayRouter({ store: replays, db }));
 
 app.get('/api/health', (req, res) => {
   res.json({ ok: true, game: GAME_NAME, protocol: PROTOCOL_VERSION, db: db.available, ...manager.stats(), uptime: Math.round(process.uptime()) });
@@ -95,7 +100,7 @@ const io = new Server(server, {
   allowRequest: (req, callback) => callback(null, originAllowed(req.headers, config.allowedOrigins)),
 });
 
-const manager = new RoomManager({ io, db, log, config });
+const manager = new RoomManager({ io, db, log, config, replays });
 manager.start();
 // Freundesliste, Party und Einladungen
 const social = new Social({ db, manager, log, send: (sid, ev, data) => io.to(sid).emit(ev, data) });

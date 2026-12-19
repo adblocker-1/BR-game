@@ -10,8 +10,9 @@ import { partyFitsMode, randomCode } from '../../shared/social.js';
 import { TDM, EVENTS, sanitizeEvent, eventLive, eventSchedule, eventTimeLabel } from '../../shared/events.js';
 
 export class RoomManager {
-  constructor({ io, db, log, config, clock }) {
+  constructor({ io, db, log, config, clock, replays = null }) {
     this.io = io;
+    this.replays = replays;
     this.db = db;
     this.log = log || console;
     this.config = config;
@@ -132,6 +133,8 @@ export class RoomManager {
       db: this.db,
       log: this.log,
       fillBots: !training,
+      anticheat: this.config.anticheat,
+      replays: this.replays,
     });
     room.creatorIp = ip;
     this.rooms.set(id, room);

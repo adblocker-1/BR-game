@@ -319,6 +319,12 @@ export class ProgressUi {
       vic.textContent = '';
       return;
     }
+    if (d.flagged) {
+      // Anti-Cheat: Diese Partie zählt für die Person nicht
+      box.innerHTML = '<div class="rp-head"><b>0 XP</b><span>The anti-cheat flagged this match for you, so it does not count (no XP, leaderboard or ranked points).</span></div>';
+      vic.textContent = '';
+      return;
+    }
     const total = d.xp.total + (d.achievementXp || 0) + (d.questXp || 0);
     const parts = d.xp.parts.map((x) => `<li><span>${esc(x.label)}</span><b>+${num(x.xp)}</b></li>`).join('')
       + (d.achievementXp ? `<li class="ach"><span>Achievements</span><b>+${num(d.achievementXp)}</b></li>` : '')

@@ -161,6 +161,7 @@ export function respawn(room, p) {
   p.recalling = null;
   giveTdmLoadout(room, p);
   placeTdmPlayer(room, p);
+  p.justMoved = true; // Anti-Cheat: der Sprung zum Startpunkt ist kein Teleport
   if (p.isBot) p.brain = new BotBrain(room, p, mulberry32(room.seed + p.id * 7919 + Math.round(room.time * 10)));
   if (p.socketId) {
     room.transport.toSocket(p.socketId, 'respawned', { x: p.x, y: p.y, z: p.z, yaw: p.yaw, protect: TDM.protect });
