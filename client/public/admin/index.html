@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex, nofollow" />
+    <meta name="referrer" content="no-referrer" />
+    <title>Admin – Kumo Royale</title>
+    <link rel="stylesheet" href="/admin/admin.css" />
+  </head>
+  <body>
+    <form id="login" class="login" hidden>
+      <div class="brand">Kumo <em>Royale</em> · Admin</div>
+      <label>Admin password
+        <input id="login-pass" type="password" autocomplete="current-password" required maxlength="512" />
+      </label>
+      <p id="login-error" class="error" role="alert"></p>
+      <button type="submit">Sign in</button>
+      <p class="muted">The password is set on the server (ADMIN_PASSWORD). Sessions end after 2 hours without activity.</p>
+    </form>
+
+    <div id="app" hidden>
+      <header class="top">
+        <div class="brand">Kumo <em>Royale</em> · Admin</div>
+        <nav class="tabs" role="tablist">
+          <button role="tab" data-tab="overview" aria-selected="true">Overview</button>
+          <button role="tab" data-tab="players">Players</button>
+          <button role="tab" data-tab="bans">Bans</button>
+          <button role="tab" data-tab="reports">Anti-cheat</button>
+          <button role="tab" data-tab="live">Events &amp; messages</button>
+          <button role="tab" data-tab="log">Log</button>
+        </nav>
+        <span id="state" class="pill">…</span>
+        <a href="/status/" target="_blank" rel="noopener" class="link">Status page</a>
+        <button id="logout" class="ghost">Sign out</button>
+      </header>
+
+      <main>
+        <section data-panel="overview">
+          <div class="tiles" id="tiles"></div>
+          <h2>Matches and lobbies</h2>
+          <div id="rooms" class="rooms"></div>
+        </section>
+
+        <section data-panel="players" hidden>
+          <h2>Online now <small id="online-count"></small></h2>
+          <table class="grid">
+            <thead><tr><th>Name</th><th>Account</th><th>Where</th><th>Connected</th><th title="Same number = same address">Addr.</th><th></th></tr></thead>
+            <tbody id="online"></tbody>
+          </table>
+          <h2>Find an account</h2>
+          <form id="acc-form" class="row">
+            <input id="acc-q" type="search" placeholder="Name starts with …" maxlength="32" />
+            <button type="submit">Search</button>
+          </form>
+          <table class="grid">
+            <thead><tr><th>Name</th><th>Level XP</th><th>Created</th><th>Last sign-in</th><th>Anti-cheat</th><th>Ban</th><th></th></tr></thead>
+            <tbody id="accounts"><tr><td colspan="7" class="muted">Search for a name, or leave it empty for recently active accounts.</td></tr></tbody>
+          </table>
+        </section>
+
+        <section data-panel="bans" hidden>
+          <h2>Ban an account</h2>
+          <form id="ban-form" class="row">
+            <input id="ban-name" placeholder="Account name" maxlength="32" required />
+            <button type="submit">Ban …</button>
+          </form>
+          <h2>Bans</h2>
+          <table class="grid">
+            <thead><tr><th>Name</th><th>Reason</th><th>Since</th><th>Until</th><th>Address</th><th>State</th><th></th></tr></thead>
+            <tbody id="bans"></tbody>
+          </table>
+        </section>
+
+        <section data-panel="reports" hidden>
+          <h2>Most reported (7 days)</h2>
+          <table class="grid">
+            <thead><tr><th>Name</th><th>Reports</th><th>Removed</th><th>Last</th><th></th></tr></thead>
+            <tbody id="summary"></tbody>
+          </table>
+          <h2>Reports</h2>
+          <form id="rep-form" class="row">
+            <select id="rep-verdict">
+              <option value="">All verdicts</option>
+              <option value="kicked">Removed from match</option>
+              <option value="flagged">Match not counted</option>
+              <option value="logged">Only logged</option>
+            </select>
+            <input id="rep-name" type="search" placeholder="Name starts with …" maxlength="32" />
+            <button type="submit">Filter</button>
+          </form>
+          <table class="grid">
+            <thead><tr><th>Time</th><th>Name</th><th>Kind</th><th>Verdict</th><th>Match</th><th>Details</th><th></th></tr></thead>
+            <tbody id="reports"></tbody>
+          </table>
+        </section>
+
+        <section data-panel="live" hidden>
+          <div class="cols">
+            <div class="card">
+              <h2>Event in public matchmaking</h2>
+              <p id="ev-now" class="big"></p>
+              <form id="ev-form" class="stack">
+                <label>Event
+                  <select id="ev-id"></select>
+                </label>
+                <label>For
+                  <select id="ev-hours">
+                    <option value="1">1 hour</option>
+                    <option value="2" selected>2 hours</option>
+                    <option value="4">4 hours</option>
+                    <option value="12">12 hours</option>
+                    <option value="24">24 hours</option>
+                    <option value="48">48 hours</option>
+                  </select>
+                </label>
+                <div class="row">
+                  <button type="submit">Start now</button>
+                  <button type="button" id="ev-stop" class="ghost">Stop all events for this time</button>
+                  <button type="button" id="ev-reset" class="ghost">Back to the weekend plan</button>
+                </div>
+              </form>
+              <p class="muted">Starting an event replaces the weekend plan for the chosen time. Matches already running are not changed. Private lobbies can always pick any event.</p>
+            </div>
+            <div class="card">
+              <h2>Announcement to everyone online</h2>
+              <form id="ann-form" class="stack">
+                <textarea id="ann-text" maxlength="200" rows="2" placeholder="e.g. Server restart in 5 minutes"></textarea>
+                <div class="row"><button type="submit">Send now</button><span id="ann-res" class="muted"></span></div>
+              </form>
+              <p class="muted">Shown as a banner for 10 seconds in the menu and in matches.</p>
+              <h2>Notice on the status page and in the menu</h2>
+              <form id="not-form" class="stack">
+                <select id="not-level">
+                  <option value="info">Info</option>
+                  <option value="warning">Warning</option>
+                  <option value="maintenance">Maintenance</option>
+                </select>
+                <textarea id="not-text" maxlength="280" rows="3" placeholder="e.g. Maintenance on Sunday 22:00–22:30"></textarea>
+                <div class="row"><button type="submit">Save notice</button><button type="button" id="not-clear" class="ghost">Remove notice</button></div>
+              </form>
+            </div>
+          </div>
+        </section>
+
+        <section data-panel="log" hidden>
+          <h2>Admin log</h2>
+          <table class="grid">
+            <thead><tr><th>Time</th><th>Action</th><th>Target</th><th>Details</th></tr></thead>
+            <tbody id="log"></tbody>
+          </table>
+        </section>
+      </main>
+    </div>
+
+    <dialog id="ban-dlg">
+      <form id="ban-dlg-form" method="dialog" class="stack">
+        <h2>Ban <span id="bd-name"></span></h2>
+        <label>Duration
+          <select id="bd-hours">
+            <option value="1">1 hour</option>
+            <option value="24" selected>1 day</option>
+            <option value="72">3 days</option>
+            <option value="168">7 days</option>
+            <option value="720">30 days</option>
+            <option value="0">Permanent</option>
+          </select>
+        </label>
+        <label>Reason (the player sees it)
+          <input id="bd-reason" maxlength="200" required placeholder="e.g. Cheating (aimbot)" />
+        </label>
+        <label class="check"><input id="bd-ip" type="checkbox" /> Also block their address (only while online, at most 7 days). Use it for guests and to stop new accounts.</label>
+        <p id="bd-error" class="error" role="alert"></p>
+        <div class="row">
+          <button type="submit" value="ok" class="danger">Ban</button>
+          <button type="button" id="bd-cancel" class="ghost">Cancel</button>
+        </div>
+      </form>
+    </dialog>
+
+    <div id="toast" role="status"></div>
+    <script type="module" src="/admin/admin.js"></script>
+  </body>
+</html>

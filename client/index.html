@@ -23,6 +23,7 @@
           Kumo <em>Royale</em>
         </h1>
         <span id="conn-status" class="conn" role="status">Connecting …</span>
+        <button id="region-chip" class="region-chip" type="button" hidden></button>
         <button data-dialog="changelog" aria-label="What's new">
           <svg viewBox="0 0 24 24"><path d="M5 3H15L19 7V21H5ZM15 3V7H19M8 11H16M8 15H16M8 18H13"/></svg>
           <span>What's new</span>
@@ -54,6 +55,8 @@
           <span>Settings</span>
         </button>
       </header>
+      <div id="region-pop" class="region-pop" hidden></div>
+      <div id="server-notice" class="server-notice" role="status" hidden></div>
       <div id="gpu-warning" class="gpu-warning" role="alert" hidden></div>
       <div class="studio-grid">
         <section class="roster">
@@ -354,6 +357,7 @@
       <nav class="recht-links" aria-label="Legal">
         <a href="/impressum.html" target="_blank" rel="noopener">Legal notice</a>
         <a href="/datenschutz.html" target="_blank" rel="noopener">Privacy</a>
+        <a href="/status/" target="_blank" rel="noopener">Server status</a>
       </nav>
     </section>
 
@@ -388,6 +392,7 @@
       <nav class="recht-links" aria-label="Legal">
         <a href="/impressum.html" target="_blank" rel="noopener">Legal notice</a>
         <a href="/datenschutz.html" target="_blank" rel="noopener">Privacy</a>
+        <a href="/status/" target="_blank" rel="noopener">Server status</a>
       </nav>
     </section>
 
@@ -631,6 +636,12 @@
     </section>
 
     <div id="toast" role="status"></div>
+    <div id="announce" role="alert" aria-live="assertive"></div>
+    <div id="ban-box" class="ban-box" role="alertdialog" aria-labelledby="ban-title" hidden>
+      <b id="ban-title">Banned</b>
+      <p id="ban-text"></p>
+      <p class="ban-small">If you think this is a mistake, contact us via the <a href="/impressum.html" target="_blank" rel="noopener">legal notice</a>.</p>
+    </div>
     <script type="module" src="/src/main.js"></script>
   </body>
 </html>

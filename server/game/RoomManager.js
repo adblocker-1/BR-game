@@ -7,7 +7,10 @@ import { teamPlayerCount, teamModeName } from '../../shared/teams.js';
 import { sanitizeView } from '../../shared/view.js';
 import { getMap } from '../../shared/maps.js';
 import { partyFitsMode, randomCode } from '../../shared/social.js';
-import { TDM, EVENTS, sanitizeEvent, eventLive, eventSchedule, eventTimeLabel } from '../../shared/events.js';
+import { TDM, EVENTS, sanitizeEvent, scheduleWithOverride, sanitizeOverride, eventTimeLabel } from '../../shared/events.js';
+
+// Rechenzeit je Simulationsschritt aller Räume: die letzten TICK_SAMPLES Schritte (60 s) für Statusseite und Admin-Panel
+const TICK_SAMPLES = 1800;
 
 export class RoomManager {
   constructor({ io, db, log, config, clock, replays = null }) {
@@ -22,6 +25,11 @@ export class RoomManager {
     this.timer = null;
     this.accumulator = 0;
     this.lastTime = 0;
+    this.tickMs = new Float32Array(TICK_SAMPLES);
+    this.tickIndex = 0;
+    this.tickCount = 0;
+    // Vom Admin-Panel gestartetes oder gestopptes Event ({ id, from, until } oder null)
+    this.eventOverride = null;
 
     this.transport = {
       toRoom: (roomId, ev, ...args) => this.io?.to(roomId).emit(ev, ...args),
@@ -57,6 +65,35 @@ export class RoomManager {
   }
 
   tickAll() {
+    const t0 = performance.now();
+    this.tickRooms();
+    this.tickMs[this.tickIndex] = performance.now() - t0;
+    this.tickIndex = (this.tickIndex + 1) % TICK_SAMPLES;
+    this.tickCount++;
+  }
+
+  // Rechenzeit der letzten 60 s: Mittel, 95-%-Wert und Höchstwert in ms
+  tickStats() {
+    const n = Math.min(this.tickCount, TICK_SAMPLES);
+    if (!n) return { avg: 0, p95: 0, max: 0, samples: 0 };
+    const v = Array.from(this.tickMs.subarray(0, n)).sort((a, b) => a - b);
+    const avg = v.reduce((a, b) => a + b, 0) / n;
+    const r = (x) => Math.round(x * 100) / 100;
+    return { avg: r(avg), p95: r(v[Math.min(n - 1, Math.floor(n * 0.95))]), max: r(v[n - 1]), samples: n };
+  }
+
+  // Event-Plan mit einem eventuell vom Admin gesetzten Override
+  schedule(ms = this.clock()) {
+    if (this.eventOverride && !sanitizeOverride(this.eventOverride, ms)) this.eventOverride = null; // abgelaufen
+    return scheduleWithOverride(ms, this.eventOverride);
+  }
+
+  setEventOverride(override) {
+    this.eventOverride = override ? sanitizeOverride(override, this.clock()) : null;
+    return this.eventOverride;
+  }
+
+  tickRooms() {
     for (const room of this.rooms.values()) {
       const before = room.state;
       try {
@@ -188,8 +225,9 @@ export class RoomManager {
     const n = members.length;
     if (mode === 'training' && n > 1) return fail('The training ground is just for you. Start it without the party.');
     if (event && data.ranked === true) return fail('Ranked is not available in event modes. Turn off Ranked or the event.');
-    if (event && !code && data.private !== true && !eventLive(event, this.clock())) {
-      const next = eventSchedule(this.clock()).next;
+    const plan = event && !code && data.private !== true ? this.schedule() : null;
+    if (plan && plan.current?.id !== event) {
+      const next = plan.next;
       return fail(`${EVENTS[event].name} is not on right now. Event modes run on weekends, next: ${EVENTS[next.id].name} on ${eventTimeLabel(next.start)}. Private lobbies can play every event at any time.`);
     }
     if (event === 'tdm' ? n > TDM.teamSize : !partyFitsMode(n, teamSize)) {
@@ -328,6 +366,57 @@ export class RoomManager {
   mark(socket, data) {
     const room = this.roomOf(socket);
     return room ? room.mark(socket.id, data) : null;
+  }
+
+  // ---------- Admin-Panel (1.54.0) ----------
+
+  // Alle Räume mit Teilnehmenden (ohne KI) für die Übersicht
+  adminRooms() {
+    const now = Date.now();
+    return [...this.rooms.values()].map((r) => ({
+      id: r.id,
+      mode: r.mode,
+      code: r.code || null,
+      map: r.map.id,
+      mapName: r.map.name,
+      state: r.state,
+      teamSize: r.teamSize,
+      event: r.event || null,
+      ranked: !!r.ranked,
+      maxPlayers: r.maxPlayers,
+      players: r.players.size,
+      alive: r.state === 'playing' ? [...r.players.values()].filter((p) => p.alive).length : null,
+      runningFor: r.startedAt ? Math.round((now - r.startedAt.getTime()) / 1000) : null,
+      humans: r.humans.map((p) => ({
+        id: p.id,
+        name: p.name,
+        account: p.account ? { id: p.account.id, name: p.account.name } : null,
+        socketId: p.socketId || null,
+        connected: !!p.connected,
+        alive: !!p.alive,
+        kills: p.kills || 0,
+        flagged: !!p.cheatFlagged,
+      })),
+    }));
+  }
+
+  // Person aus ihrer Partie nehmen (sie scheidet aus, die Verbindung bleibt)
+  adminKick(socketId, reason = 'removed by an admin') {
+    const room = this.rooms.get(this.socketRoom.get(socketId));
+    if (!room) return false;
+    this.transport.toSocket(socketId, 'roomClosed', { reason, admin: true });
+    this.transport.leaveRoom(socketId, room.id);
+    room.removeHuman(socketId, 'kick');
+    if (room.state === 'closed') this.rooms.delete(room.id);
+    return true;
+  }
+
+  adminCloseRoom(id, reason = 'closed by an admin') {
+    const room = this.rooms.get(id);
+    if (!room) return false;
+    room.close(reason);
+    this.rooms.delete(id);
+    return true;
   }
 
   // Wo ist diese Verbindung gerade? 'menu' | 'lobby' | 'match' | 'watching' (Zuschauen oder Ergebnis)

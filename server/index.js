@@ -14,7 +14,10 @@ import { createProfileRouter } from './profileRoutes.js';
 import { ReplayStore, replayRouter } from './replays.js';
 import { legalPages } from './legal.js';
 import { readCookie, hashSessionToken, SESSION_COOKIE } from './auth.js';
-import { resolveClientIp, originAllowed, securityHeaders, createRateLimiter } from './security.js';
+import { resolveClientIp, originAllowed, createSecurityHeaders, createRateLimiter } from './security.js';
+import { StatusMonitor } from './status.js';
+import { createAdmin, banInfo, banMessage } from './admin.js';
+import { parseRegions } from '../shared/regions.js';
 import { GAME_NAME, PROTOCOL_VERSION } from '../shared/constants.js';
 
 const log = {
@@ -37,9 +40,23 @@ db.purgeExpiredSessions();
 const sessionSweep = setInterval(() => db.purgeExpiredSessions(), 3600 * 1000);
 sessionSweep.unref();
 
+const VERSION = (() => {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(config.root, 'package.json'), 'utf8')).version;
+  } catch {
+    return '?';
+  }
+})();
+
+// Regionen (heute meist nur diese): REGION, REGION_NAME, REGIONS
+const { regions, errors: regionErrors } = parseRegions(config.regions, { id: config.region, name: config.regionName });
+for (const e of regionErrors) log.warn(`[Regionen] REGIONS-Eintrag übersprungen: ${e}`);
+const region = { id: regions[0].id, name: regions[0].name };
+
 const app = express();
 app.disable('x-powered-by');
-app.use(securityHeaders);
+// Seiten dürfen zusätzlich Ping und Status der anderen Regionen abfragen
+app.use(createSecurityHeaders({ connectOrigins: regions.filter((r) => r.url).map((r) => r.url) }));
 
 const proxyOptions = { trustProxy: config.trustProxy, trustedProxies: config.trustedProxies, realIpHeader: config.realIpHeader };
 const requestIp = (req) => resolveClientIp(req.socket.remoteAddress, req.headers, proxyOptions);
@@ -47,17 +64,31 @@ const apiLimiter = createRateLimiter({ windowMs: 10000, max: 40, getIp: requestI
 app.use('/api/', apiLimiter);
 
 // Konten: Registrieren, Anmelden, Abmelden (Sitzung per HttpOnly-Cookie)
-const authRouter = createAuthRouter({ db, requestIp, allowedOrigins: config.allowedOrigins, log });
+const banFor = (who) => admin?.banFor(who) || null;
+const authRouter = createAuthRouter({ db, requestIp, allowedOrigins: config.allowedOrigins, log, banFor, banMessage });
 app.use('/api/auth', authRouter);
 // Level, Skins, Statistikseite und Ranked
-app.use('/api', createProfileRouter({ db, allowedOrigins: config.allowedOrigins }));
+app.use('/api', createProfileRouter({ db, allowedOrigins: config.allowedOrigins, schedule: (now) => manager.schedule(now) }));
 // Replays ganzer Partien (Aufnahme im Raum, Dateien im Ordner replays/ neben der Datenbank)
 const replays = new ReplayStore({ dir: config.replayDir, db, log, days: config.replayDays, max: config.replayMax, maxMb: config.replayMaxMb });
 if (replays.enabled) log.info(`[Replay] Aufnahmen in ${config.replayDir} (${config.replayDays} Tage, höchstens ${config.replayMax} bzw. ${config.replayMaxMb} MB)`);
 app.use('/api/replays', replayRouter({ store: replays, db }));
 
 app.get('/api/health', (req, res) => {
-  res.json({ ok: true, game: GAME_NAME, protocol: PROTOCOL_VERSION, db: db.available, ...manager.stats(), uptime: Math.round(process.uptime()) });
+  res.json({ ok: true, game: GAME_NAME, version: VERSION, protocol: PROTOCOL_VERSION, db: db.available, ...manager.stats(), uptime: Math.round(process.uptime()) });
+});
+
+// Statusseite (/status), Ping und Regionen; Admin-Panel (/admin, nur mit ADMIN_PASSWORD).
+// Beide werden erst unten mit Raumverwaltung und Socket.IO verbunden (Routen müssen vor der Seitenauslieferung stehen).
+let status = null;
+let admin = null;
+app.use('/api', (req, res, next) => (status ? status.router()(req, res, next) : next()));
+app.use('/api/admin', (req, res, next) => (admin ? admin.router(req, res, next) : res.status(503).json({ ok: false })));
+// Admin- und Statusseite nicht in Suchmaschinen
+app.use(['/admin', '/status'], (req, res, next) => {
+  res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+  if (req.path === '/' || req.path === '') res.setHeader('Cache-Control', 'no-cache');
+  next();
 });
 
 app.get('/api/leaderboard', (req, res) => {
@@ -101,7 +132,17 @@ const io = new Server(server, {
 });
 
 const manager = new RoomManager({ io, db, log, config, replays });
+// Vom Admin gestartetes Event übersteht einen Neustart
+manager.setEventOverride(db.admin?.getSetting('eventOverride') || null);
 manager.start();
+status = new StatusMonitor({ manager, db, io, replays, version: VERSION, protocol: PROTOCOL_VERSION, region, regions });
+status.start();
+const statusRouter = status.router();
+status.router = () => statusRouter;
+admin = createAdmin({
+  db, manager, io, status, requestIp, log,
+  config: { password: config.adminPassword, allowIps: config.adminIps, allowedOrigins: config.allowedOrigins },
+});
 // Freundesliste, Party und Einladungen
 const social = new Social({ db, manager, log, send: (sid, ev, data) => io.to(sid).emit(ev, data) });
 manager.onRoomState = (room, before) => {
@@ -129,13 +170,27 @@ io.on('connection', (socket) => {
     return;
   }
   connectionsPerIp.set(ip, count);
+  socket.data.connectedAt = Date.now();
 
   // Sitzung aus dem Cookie des Verbindungsaufbaus. Nach An- oder Abmelden verbindet sich der
   // Browser neu. Beim Beitritt prüft der Server die Sitzung erneut (abgemeldet = Gast).
   socket.data.sessionHash = hashSessionToken(readCookie(socket.handshake.headers.cookie, SESSION_COOKIE));
   socket.data.guestName = defaultName();
   const account = db.sessionAccount(socket.data.sessionHash);
+  socket.data.accountId = account?.id || null;
+  socket.data.accountName = account?.name || null;
+  // Gesperrt (Konto oder Adresse): Meldung zeigen und trennen
+  const ban = admin.banFor({ accountId: account?.id, ip });
+  if (ban) {
+    const c = (connectionsPerIp.get(ip) || 1) - 1;
+    if (c <= 0) connectionsPerIp.delete(ip);
+    else connectionsPerIp.set(ip, c);
+    socket.emit('banned', banInfo(ban));
+    setTimeout(() => socket.disconnect(true), 50);
+    return;
+  }
   socket.emit('session', { account: account ? { name: account.name } : null, guestName: socket.data.guestName });
+  if (status.notice) socket.emit('serverNotice', status.notice);
   social.connect(socket, account);
 
   // Einfache Flutbegrenzung: max. 90 Nachrichten pro Sekunde und Verbindung
@@ -324,6 +379,8 @@ function shutdown(signal, code = 0) {
   shuttingDown = true;
   log.info(`${signal} empfangen – fahre herunter …`);
   manager.stop();
+  status?.stop();
+  admin?.stop();
   apiLimiter.stop();
   authRouter.stop();
   io.close();

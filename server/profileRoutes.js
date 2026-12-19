@@ -10,7 +10,7 @@ import { eventSchedule } from '../shared/events.js';
 import { nameKey, readCookie, hashSessionToken, SESSION_COOKIE } from './auth.js';
 import { originAllowed } from './security.js';
 
-export function createProfileRouter({ db, allowedOrigins = [] }) {
+export function createProfileRouter({ db, allowedOrigins = [], schedule = eventSchedule }) {
   const router = express.Router();
   const body = express.json({ limit: '1kb', strict: true });
 
@@ -67,7 +67,7 @@ export function createProfileRouter({ db, allowedOrigins = [] }) {
   router.get('/events', (req, res) => {
     res.set('Cache-Control', 'no-store');
     const now = Date.now();
-    res.json({ ok: true, now, ...eventSchedule(now) });
+    res.json({ ok: true, now, ...schedule(now) });
   });
 
   return router;

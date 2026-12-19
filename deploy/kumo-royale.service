@@ -25,6 +25,15 @@ Environment=MAX_ROOMS_PER_IP=3
 # Weitere Proxys (andere Rechner) bzw. zusätzliche Domains, kommagetrennt:
 # Environment=TRUSTED_PROXIES=10.0.0.5
 # Environment=ALLOWED_ORIGINS=https://spiel.example.de
+# Admin-Panel unter /admin (1.54.0): aus, solange ADMIN_PASSWORD fehlt (mindestens 12 Zeichen).
+# Das Passwort besser NICHT hier eintragen, sondern per Drop-in: sudo systemctl edit kumo-royale
+# Environment=ADMIN_PASSWORD=ein-langes-zufaelliges-passwort
+# Optional nur diese Adressen ins Admin-Panel lassen (kommagetrennt):
+# Environment=ADMIN_IPS=203.0.113.7
+# Region dieses Servers (Anzeige im Menü und auf /status) und weitere Regionen:
+# Environment=REGION=eu
+# Environment=REGION_NAME=Europe (Spain)
+# Environment=REGIONS=eu|Europe (Spain)|https://kumo.example.de,us|North America|https://us.kumo.example.de
 ExecStart=/usr/bin/node server/index.js
 Restart=on-failure
 RestartSec=3

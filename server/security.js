@@ -73,6 +73,19 @@ export const KTX2_WORKER = '/basis/ktx2-worker.js';
 
 /** Sicherheits-Kopfzeilen für alle HTTP-Antworten (Content Security Policy u. a.). */
 export function securityHeaders(req, res, next) {
+  return withSecurityHeaders(req, res, next, []);
+}
+
+/**
+ * Wie securityHeaders, zusätzlich dürfen Seiten diese Ursprünge abfragen (Ping und Status der anderen
+ * Regionen, z. B. https://us.kumo.example.de).
+ */
+export function createSecurityHeaders({ connectOrigins = [] } = {}) {
+  const extra = connectOrigins.filter((o) => /^https?:\/\/[a-z0-9.:[\]-]+$/i.test(o));
+  return (req, res, next) => withSecurityHeaders(req, res, next, extra);
+}
+
+function withSecurityHeaders(req, res, next, connectOrigins) {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'same-origin');
   res.setHeader('X-Frame-Options', 'DENY');
@@ -87,7 +100,7 @@ export function securityHeaders(req, res, next) {
     "img-src 'self' data: blob:",
     "font-src 'self' data:",
     // blob: GLTFLoader/KTX2Loader holen in GLB eingebettete Texturen per fetch über blob:-URLs
-    "connect-src 'self' ws: wss: blob:",
+    ["connect-src 'self' ws: wss: blob:", ...connectOrigins].join(' '),
     "media-src 'self' data: blob:",
     "worker-src 'self' blob:",
     "object-src 'none'",

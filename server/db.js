@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { isGenericName } from './game/validation.js';
 import { createProgress, PROGRESS_SCHEMA, migrateProgress } from './progress.js';
+import { createAdminStore } from './adminStore.js';
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS matches (
@@ -143,6 +144,7 @@ function nullDb(reason) {
     quests() { return null; },
     anticheatReport() {},
     anticheatReports() { return []; },
+    admin: null, // Sperren, Admin-Protokoll, Einstellungen (1.54.0) brauchen die Datenbank
     saveReplay() { return false; },
     replayInfo() { return null; },
     myReplays() { return []; },
@@ -403,6 +405,7 @@ export async function openDatabase(dbPath, log = console) {
   const purgeTx = createPurger(db, st);
   const accountTx = createAccountTx(db, st);
   const friendTx = createFriendTx(db, st);
+  const adminStore = createAdminStore(db);
   log.info(`[DB] SQLite-Datenbank geöffnet: ${path.resolve(dbPath)}`);
 
   // Datenbankfehler protokollieren statt das Spiel zu stören
@@ -495,6 +498,8 @@ export async function openDatabase(dbPath, log = console) {
       st.deleteRequest.run(other, me).changes + st.deleteRequest.run(me, other).changes > 0
     )),
     removeFriend: guarded('Freundschaft konnte nicht gelöscht werden', false, (me, other) => st.deleteFriendship.run(...pair(me, other)).changes > 0),
+    // Admin-Panel und Statusseite (1.54.0): jede Methode abgesichert wie oben
+    admin: Object.fromEntries(Object.entries(adminStore).map(([k, fn]) => [k, guarded(`Admin-Daten (${k})`, null, fn)])),
     close() {
       try { db.close(); } catch { /* ignorieren */ }
     },

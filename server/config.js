@@ -62,4 +62,12 @@ export const config = {
   replayDays: intEnv('REPLAY_DAYS', 14, 0, 365),
   replayMax: intEnv('REPLAY_MAX', 500, 0, 100000),
   replayMaxMb: intEnv('REPLAY_MAX_MB', 2000, 10, 1000000),
+  // Admin-Panel unter /admin (1.54.0): aus, solange ADMIN_PASSWORD fehlt oder kürzer als 12 Zeichen ist.
+  // ADMIN_IPS: optional nur diese Adressen (kommagetrennt), alle anderen sehen nichts.
+  adminPassword: process.env.ADMIN_PASSWORD || '',
+  adminIps: listEnv('ADMIN_IPS'),
+  // Region dieses Servers und optional alle Regionen für die Auswahl im Menü (siehe shared/regions.js)
+  region: (process.env.REGION || 'eu').trim().toLowerCase(),
+  regionName: (process.env.REGION_NAME || '').trim(),
+  regions: process.env.REGIONS || '',
 };
