@@ -169,3 +169,25 @@ test('Aufräumen: zu alte und überzählige Aufnahmen werden mit Datei gelöscht
   assert.deepEqual(deleted, ['AAAAAAAAAAAA']);
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+test('Kodierung: Kuppeln, Funktürme und TDM-Stand bleiben erhalten und verschwinden wieder', () => {
+  const enc = new ReplayEncoder();
+  const dec = new ReplayDecoder();
+  const base = { a: 2, ta: 2, z: [0, 0, 100], p: [], r: [], fx: [], la: [], lr: [], v: [] };
+  const f1 = { ...base, t: 1, dm: [[5, 10, 2, 20, 6, 8]], bu: [3], ev: { s: [1, 2], t: 120 } };
+  const f2 = { ...base, t: 1.1, dm: [[5, 10, 2, 20, 6, 7.9]], bu: [3], ev: { s: [1, 2], t: 120 } };
+  const f3 = { ...base, t: 1.2, bu: [3, 4] };
+  const out1 = dec.decode(enc.encode(f1));
+  assert.deepEqual(out1.dm, f1.dm);
+  assert.deepEqual(out1.bu, [3]);
+  assert.deepEqual(out1.ev, f1.ev);
+  const e2 = enc.encode(f2);
+  assert.equal('bu' in e2, false, 'unveränderte Funktürme werden nicht wiederholt');
+  const out2 = dec.decode(e2);
+  assert.deepEqual(out2.dm, f2.dm);
+  assert.deepEqual(out2.bu, [3]);
+  const out3 = dec.decode(enc.encode(f3));
+  assert.equal(out3.dm, undefined);
+  assert.equal(out3.ev, undefined);
+  assert.deepEqual(out3.bu, [3, 4]);
+});

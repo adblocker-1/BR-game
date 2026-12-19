@@ -93,7 +93,7 @@ export class ReplayEncoder {
     }
     if (v.length) out.v = v;
     if (vr.length) out.vr = vr;
-    for (const k of ['z', 'a', 'ta', 'ad', 'ev']) {
+    for (const k of ['z', 'a', 'ta', 'ad', 'ev', 'dm', 'bu']) {
       if (c[k] === undefined) {
         if (this.last[k] !== undefined) out[k] = null; // entfallen (z. B. letzte Kiste geöffnet)
         delete this.last[k];
@@ -172,7 +172,7 @@ export class ReplayDecoder {
     for (const id of [...this.players.keys()]) if (!seen.has(id)) this.players.delete(id);
     for (const entry of f.v || []) this.vehicles.set(entry[0], entry);
     for (const id of f.vr || []) this.vehicles.delete(id);
-    for (const k of ['z', 'a', 'ta', 'ad', 'ev']) {
+    for (const k of ['z', 'a', 'ta', 'ad', 'ev', 'dm', 'bu']) {
       if (!(k in f)) continue;
       if (f[k] === null) delete this.last[k];
       else this.last[k] = f[k];
@@ -192,6 +192,8 @@ export class ReplayDecoder {
     };
     if (this.last.ad) out.ad = this.last.ad;
     if (this.last.ev) out.ev = this.last.ev;
+    if (this.last.dm) out.dm = this.last.dm;
+    if (this.last.bu) out.bu = this.last.bu;
     if (f.bk) out.bk = f.bk;
     return out;
   }
