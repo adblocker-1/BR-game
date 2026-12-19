@@ -204,7 +204,9 @@ export class Hud {
         const melee = W.type === 'melee';
         const [mag, all] = on ? predicted : [s[3] ?? s[1], s[1]];
         const low = !melee && on && mag <= Math.ceil((W.mag || 0) * 0.25);
-        const ammo = melee ? '<big>∞</big>' : `<big>${mag}</big><small>/ ${Math.max(0, all - mag)}</small>`;
+        // Trainingsplatz: Munition geht nie aus (Server füllt auf 999 auf), Vorrat als ∞
+        const rest = Math.max(0, all - mag);
+        const ammo = melee ? '<big>∞</big>' : `<big>${mag}</big><small>/ ${rest >= 900 && document.body.classList.contains('training') ? '∞' : rest}</small>`;
         const tier = melee ? '' : `<span class="tier">${RARITY_NAMES[W.rarity]}</span>`;
         cls += ` r${W.rarity}${low ? ' low' : ''}`;
         rc = RARITY_COLORS[W.rarity];
@@ -599,6 +601,7 @@ export class Menu {
     });
     $('btn-single').addEventListener('click', () => this.play('single'));
     $('btn-multi').addEventListener('click', () => this.play('multi'));
+    $('btn-training').addEventListener('click', () => this.play('training'));
     // Neue private Lobby mit zufälligem Code (Karte und Modus wie gewählt, in der Lobby änderbar)
     $('btn-private').addEventListener('click', () => {
       this.error('');
@@ -686,6 +689,7 @@ export class Menu {
     const off = this.busy || !!this.partyLock;
     for (const id of ['btn-single', 'btn-multi', 'btn-private']) $(id).disabled = off;
     $('code-input').disabled = !!this.partyLock;
+    $('btn-training').disabled = this.busy; // Training geht auch in einer Party (allein)
     // Party-Mitglied: Startknöpfe weg, der Party-Zettel sagt, wer startet
     document.querySelector('#menu .launch').classList.toggle('party-follower', !!this.partyLock);
   }
@@ -755,12 +759,13 @@ export class LobbyView {
   }
 
   render(info, myId) {
-    const single = info.mode === 'single';
+    const training = info.mode === 'training';
+    const single = info.mode === 'single' || training;
     const isPrivate = !!info.private;
     const host = info.hostId === myId;
-    const where = single ? 'Single player match' : isPrivate ? 'Private lobby' : info.code ? `Private room ${info.code}` : info.ranked ? 'Ranked lobby' : 'Public multiplayer lobby';
+    const where = training ? 'Training ground' : single ? 'Single player match' : isPrivate ? 'Private lobby' : info.code ? `Private room ${info.code}` : info.ranked ? 'Ranked lobby' : 'Public multiplayer lobby';
     const team = sanitizeTeamSize(info.team);
-    $('lobby-title').textContent = `${where} · ${getMap(info.map).name} · ${teamModeName(team)}`;
+    $('lobby-title').textContent = training ? `${where} · shooting range` : `${where} · ${getMap(info.map).name} · ${teamModeName(team)}`;
     let status;
     const count = `${info.humans} ${info.humans === 1 ? 'human' : 'humans'} + ${info.bots} AI = ${info.max} players${team > 1 ? ` in ${info.max / team} teams` : ''}`;
     if (info.state === 'countdown') status = `Match starts in ${info.countdown} …`;
@@ -788,7 +793,7 @@ export class LobbyView {
     $('lobby-players').innerHTML = players.join('');
     const teamNote = team > 1 ? ` Teams of ${team}: parties stay together, everyone else is grouped in the order they join, AI takes the free team slots.` : '';
     $('lobby-notice').textContent = (info.humans <= 1
-      ? (single
+      ? (training ? 'Targets instead of opponents: they do not shoot back and stand up again.' : single
         ? `Single player: all ${info.bots} opponents are AI-controlled.`
         : `No other human players connected yet. All ${info.bots} free slots will be filled with AI opponents at the start.`)
       : `${info.humans} human players connected. All ${info.bots} free slots will be filled with AI opponents.`) + teamNote;

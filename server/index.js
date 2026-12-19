@@ -169,7 +169,8 @@ io.on('connection', (socket) => {
         return;
       }
       const party = social.partyOf(socket);
-      if (party && party.members.length > 1) {
+      // Trainingsplatz geht immer allein, auch in einer Party
+      if (party && party.members.length > 1 && payload?.mode !== 'training') {
         // Party: Die Führung startet für alle, die anderen kommen automatisch mit
         if (party.leader !== socket.id) {
           reply({ ok: false, error: 'You are in a party: the party leader starts the match. Leave the party to play alone.' });

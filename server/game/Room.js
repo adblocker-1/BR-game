@@ -35,6 +35,8 @@ import { createDragonRoute, dragonAt, dragonYaw } from '../../shared/dragon.js';
 import { Zone } from './Zone.js';
 import { getMap } from '../../shared/maps.js';
 import { BotBrain } from './Bot.js';
+import { addTrainingTargets, placeTrainingPlayers, spawnTrainingRacks, tickTraining, trainingDepleted, trainingHurt } from './training.js';
+import { matchConditions, sightFactor } from '../../shared/conditions.js';
 import { FIRE, fireAt } from '../../shared/ruins.js';
 import { shinkansenSchedule, shinkansenAt, shinkansenHits } from '../../shared/shinkansen.js';
 
@@ -98,7 +100,7 @@ export class Room {
   /**
    * @param {object} opts
    * @param {string} opts.id
-   * @param {'single'|'multi'} opts.mode
+   * @param {'single'|'multi'|'training'} opts.mode
    * @param {string|null} opts.code  Raumcode für private Lobbys (nur Mehrspieler)
    * @param {number} opts.maxPlayers
    * @param {number} opts.lobbyWait Sekunden Wartezeit in öffentlichen Lobbys
@@ -131,6 +133,10 @@ export class Room {
     this.seed = (opts.seed ?? Math.floor(Math.random() * 2 ** 31)) >>> 0;
     this.map = getMap(opts.map);
     this.rand = mulberry32(this.seed ^ 0x5bd1e995);
+    // Tageszeit und Wetter der Partie (fest aus dem Seed, shared/conditions.js); die KI sieht nachts und
+    // im Nebel weniger weit
+    this.conditions = matchConditions(this.seed, this.map.id);
+    this.sight = sightFactor(this.conditions);
 
     this.state = 'lobby';
     this.players = new Map();
@@ -255,7 +261,9 @@ export class Room {
     this.bySocket.set(socketId, p);
     if (this.hostId === null) this.hostId = p.id;
     this.lobbyDirty = true;
-    if (this.mode === 'single') {
+    if (this.mode === 'training') {
+      this.beginCountdown(1);
+    } else if (this.mode === 'single') {
       this.beginCountdown(3);
     } else if (this.humans.length >= this.maxPlayers && this.state === 'lobby') {
       this.beginCountdown(5);
@@ -509,15 +517,20 @@ export class Room {
       }
     }
 
+    // Trainingsplatz: Zielfiguren statt KI, kein Drache, alle stehen gleich am Startpunkt (server/game/training.js)
+    const training = this.mode === 'training';
+    if (training) addTrainingTargets(this);
+
     this.assignTeams();
 
     // Alle starten auf dem Drachen, der in gerader Linie über die Karte fliegt (Leertaste: abspringen)
-    this.dragon = createDragonRoute(mulberry32(this.seed ^ 0x6d2b79f5), this.map.half, this.map.dragon?.offset);
-    this.shinkansen = shinkansenSchedule(this.seed, this.world);
+    this.dragon = training ? null : createDragonRoute(mulberry32(this.seed ^ 0x6d2b79f5), this.map.half, this.map.dragon?.offset);
+    this.shinkansen = training ? null : shinkansenSchedule(this.seed, this.world);
     // Schnelle Karten: alle starten mit einer Pistole im zweiten Feld
     const startWeapon = this.map.fast?.startWeapon;
-    const seat = dragonAt(this.dragon, 0);
-    for (const p of this.players.values()) {
+    const seat = training ? null : dragonAt(this.dragon, 0);
+    if (training) placeTrainingPlayers(this);
+    else for (const p of this.players.values()) {
       p.x = seat.x;
       p.y = seat.y;
       p.z = seat.z;
@@ -535,10 +548,11 @@ export class Room {
     this.rocketsSpawned = 0;
     this.grenades = [];
     this.smokes = [];
-    this.spawnLoot();
+    if (training) spawnTrainingRacks(this);
+    else this.spawnLoot();
     this.spawnVehicles();
     this.airdrops = [];
-    this.airdropsLeft = airdropCount(this.map);
+    this.airdropsLeft = training ? 0 : airdropCount(this.map); // Trainingsplatz: keine Versorgungskisten
     this.nextAirdropAt = this.map.fast ? AIRDROP.firstFast : AIRDROP.first;
     this.airdropRand = mulberry32(this.seed ^ 0xa1d409);
     this.state = 'playing';
@@ -567,6 +581,7 @@ export class Room {
         team: this.teamSize,
         teams: this.teamCount,
         view: this.view,
+        cond: this.conditions,
         ranked: this.ranked,
       });
     }
@@ -749,6 +764,7 @@ export class Room {
     for (const p of this.players.values()) {
       if (!p.alive) continue;
       if (p.isBot) {
+        if (!p.brain) continue; // Zielfiguren auf dem Trainingsplatz (bewegt in tickTraining)
         let input;
         try {
           input = p.brain.think(sdt);
@@ -774,6 +790,7 @@ export class Room {
     if (this.teamSize > 1) this.updateTeams(sdt);
     if (this.state !== 'playing') return;
 
+    if (this.mode === 'training') tickTraining(this, sdt);
     this.recordHistory();
     this.zone.update(sdt);
     const dps = this.zone.dps;
@@ -803,7 +820,7 @@ export class Room {
         this.endMatch(this.finale.winner);
         return;
       }
-    } else this.checkEnd();
+    } else if (this.mode !== 'training') this.checkEnd();
 
     if (this.state === 'playing' && this.tickCount % SNAPSHOT_EVERY_TICKS === 0) this.sendSnapshot();
   }
@@ -1056,6 +1073,7 @@ export class Room {
   // Lebenspunkte aufgebraucht: im Team erst niederschlagen, sonst (oder schon am Boden) ausscheiden
   hpDepleted(v, attacker, cause) {
     if (!v.alive) return;
+    if (this.mode === 'training' && trainingDepleted(this, v, attacker, cause)) return;
     if (v.downed) {
       // Am Boden erledigt: Die Eliminierung zählt für den Angreifer, sonst für den, der niedergeschlagen hat
       this.eliminate(v, attacker || v.downedBy, attacker ? cause : v.downCause || cause);
@@ -1979,6 +1997,7 @@ export class Room {
     if (attacker && head && attacker !== v) attacker.headshots += 1;
     this.fx.push({ k: 'h', v: v.id, a: attacker ? attacker.id : 0, d: amount, hs: head ? 1 : 0 });
     if (v.brain && attacker) v.brain.onDamaged(attacker);
+    if (this.mode === 'training') trainingHurt(v, this.time);
     if (v.hp <= 0) this.hpDepleted(v, attacker, weaponId);
   }
 

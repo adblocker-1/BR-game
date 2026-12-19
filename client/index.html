@@ -88,11 +88,14 @@
             <div id="party-strip" class="party-strip" hidden aria-live="polite"></div>
             <button id="btn-single"><span>Single player<small id="single-hint">Against AI</small></span><i></i></button>
             <button id="btn-multi"><span>Multiplayer<small id="multi-hint">Online with up to 50 players</small></span><i></i></button>
-            <label class="ranked-toggle">
-              <input id="ranked-input" type="checkbox" />
-              <span class="rt-switch" aria-hidden="true"></span>
-              <span class="rt-text"><b>Ranked</b> <small id="ranked-hint"></small></span>
-            </label>
+            <div class="extra-row">
+              <label class="ranked-toggle">
+                <input id="ranked-input" type="checkbox" />
+                <span class="rt-switch" aria-hidden="true"></span>
+                <span class="rt-text"><b>Ranked</b> <small id="ranked-hint"></small></span>
+              </label>
+              <button id="btn-training" class="training-btn" title="Shooting range with every weapon, targets up to 150 m, infinite ammo"><span>Training<small>Shooting range</small></span><i></i></button>
+            </div>
             <div class="room-row">
               <label class="room">Room code
                 <input id="code-input" type="text" maxlength="8" placeholder="Optional" autocomplete="off" />
@@ -387,6 +390,8 @@
           <span id="zone-distance"></span>
         </div>
         <div id="ai-notice" class="pill notice small hidden"></div>
+        <!-- Trainingsplatz: Trefferstatistik und Tasten für Tageszeit und Wetter -->
+        <div id="training-panel" class="training-panel hidden" aria-live="off"></div>
       </div>
       <!-- Oben rechts: Übrige, Teams, K. o., darunter die Abschussliste -->
       <div class="hud-tr">

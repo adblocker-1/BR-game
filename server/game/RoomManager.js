@@ -104,8 +104,10 @@ export class RoomManager {
   }
 
   createRoom(mode, code, ip = null, mapId = undefined, teamSize = 1, view = 'third', ranked = false) {
-    const id = `${mode === 'single' ? 'S' : 'M'}-${randomBytes(4).toString('hex')}`;
-    const map = getMap(mapId);
+    const id = `${mode === 'single' ? 'S' : mode === 'training' ? 'T' : 'M'}-${randomBytes(4).toString('hex')}`;
+    // Trainingsplatz: eigene Karte, allein, keine KI (nur Zielfiguren)
+    const training = mode === 'training';
+    const map = getMap(training ? 'training' : mapId);
     const team = sanitizeTeam(teamSize);
     // Jede Partie hat so viele Teilnehmende, wie die Karte vorsieht; alle freien Plätze bekommen KI-Gegner.
     // Bewusst ohne Servereinstellung, damit eine alte MAX_PLAYERS-Zeile die Partien nicht verkleinert.
@@ -115,7 +117,7 @@ export class RoomManager {
       code,
       map: map.id,
       // Duo/Squad: nur volle Teams (z. B. Bergtal im Squad 48 statt 50)
-      maxPlayers: teamPlayerCount(mode === 'single' ? map.singlePlayers : map.maxPlayers, team),
+      maxPlayers: training ? 1 : teamPlayerCount(mode === 'single' ? map.singlePlayers : map.maxPlayers, team),
       teamSize: team,
       view: sanitizeView(view),
       ranked: !!ranked,
@@ -123,7 +125,7 @@ export class RoomManager {
       transport: this.transport,
       db: this.db,
       log: this.log,
-      fillBots: true,
+      fillBots: !training,
     });
     room.creatorIp = ip;
     this.rooms.set(id, room);
@@ -172,6 +174,7 @@ export class RoomManager {
       return fail('Invalid room code (4–8 characters, letters A–Z and digits).');
     }
     const n = members.length;
+    if (mode === 'training' && n > 1) return fail('The training ground is just for you. Start it without the party.');
     if (!partyFitsMode(n, teamSize)) {
       return fail(`Your party has ${n} players, that is too many for ${teamModeName(teamSize)}. Choose ${n <= 2 ? 'Duo or ' : ''}Squad, or Solo.`);
     }
@@ -179,7 +182,7 @@ export class RoomManager {
     for (const m of members.slice(1)) {
       const r = this.roomOf(m.socket);
       const p = r?.bySocket.get(m.socket.id);
-      if (r && r.state === 'playing' && p?.alive) return fail(`${p.name} is still playing a match. Wait until it ends.`);
+      if (r && r.mode !== 'training' && r.state === 'playing' && p?.alive) return fail(`${p.name} is still playing a match. Wait until it ends.`);
     }
 
     // Ranked: nur Mehrspieler im öffentlichen Matchmaking, nur mit Konto (die Wertung gehört zum Konto)
@@ -198,11 +201,11 @@ export class RoomManager {
     for (const m of members) this.leave(m.socket, 'rejoin');
 
     let room = null;
-    if (mode === 'single') {
-      // Einzelspieler mit Party: gemeinsame Partie nur gegen KI
+    if (mode === 'single' || mode === 'training') {
+      // Einzelspieler mit Party: gemeinsame Partie nur gegen KI; Trainingsplatz immer allein
       const refused = this.canCreateRoom(ip);
       if (refused) return fail(refused);
-      room = this.createRoom('single', null, ip, mapId, teamSize, view);
+      room = this.createRoom(mode, null, ip, mapId, mode === 'training' ? 1 : teamSize, view);
     } else if (code) {
       room = [...this.rooms.values()].find((r) => r.mode === 'multi' && r.code === code && r.state !== 'closed');
       if (room && !room.canJoin(n, key)) {
