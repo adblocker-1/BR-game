@@ -3,6 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { isGenericName } from './game/validation.js';
+import { createProgress, PROGRESS_SCHEMA, migrateProgress } from './progress.js';
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS matches (
@@ -59,7 +60,27 @@ CREATE TABLE IF NOT EXISTS player_stats (
   best_place INTEGER,
   last_played TEXT
 );
+-- Freundesliste (1.41.0): offene Anfragen und bestätigte Freundschaften (a_id < b_id, je Paar eine Zeile)
+CREATE TABLE IF NOT EXISTS friend_requests (
+  from_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  to_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (from_id, to_id)
+);
+CREATE INDEX IF NOT EXISTS idx_friend_requests_to ON friend_requests(to_id);
+CREATE TABLE IF NOT EXISTS friendships (
+  a_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  b_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (a_id, b_id),
+  CHECK (a_id < b_id)
+);
+CREATE INDEX IF NOT EXISTS idx_friendships_b ON friendships(b_id);
 `;
+
+// Obergrenzen der Freundesliste je Konto
+export const FRIENDS_MAX = 200;
+export const FRIEND_REQUESTS_MAX = 50;
 
 function nullDb(reason) {
   return {
@@ -77,6 +98,17 @@ function nullDb(reason) {
     sessionAccount() { return null; },
     deleteSession() {},
     purgeExpiredSessions() { return 0; },
+    loadout() { return null; },
+    profile() { return null; },
+    publicProfile() { return null; },
+    setSkins() { return null; },
+    rankedLeaderboard() { return { season: null, players: [] }; },
+    friendsOf() { return []; },
+    friendRequests() { return { incoming: [], outgoing: [] }; },
+    requestFriend() { return 'unavailable'; },
+    acceptFriend() { return 'unavailable'; },
+    declineFriend() { return false; },
+    removeFriend() { return false; },
     close() {},
   };
 }
@@ -102,6 +134,8 @@ function openFile(Database, dbPath, log) {
     db.pragma('foreign_keys = ON');
     db.pragma('busy_timeout = 2000');
     db.exec(SCHEMA);
+    db.exec(PROGRESS_SCHEMA);
+    migrateProgress(db);
     return { db };
   } catch (err) {
     log.error(`[DB] Datenbank ${dbPath} konnte nicht geöffnet werden: ${err.message}. Statistiken werden NICHT gespeichert.`);
@@ -114,11 +148,11 @@ function prepareStatements(db) {
   const columns = 'name, matches, wins, kills, deaths, damage, best_place AS bestPlace, last_played AS lastPlayed';
   return {
     insertMatch: db.prepare(`INSERT INTO matches
-      (room_id, mode, seed, started_at, ended_at, duration_s, winner_name, winner_is_bot, participants, humans)
-      VALUES (@roomId, @mode, @seed, @startedAt, @endedAt, @duration, @winner, @winnerIsBot, @participants, @humans)`),
+      (room_id, mode, seed, started_at, ended_at, duration_s, winner_name, winner_is_bot, participants, humans, map, ranked, team_size)
+      VALUES (@roomId, @mode, @seed, @startedAt, @endedAt, @duration, @winner, @winnerIsBot, @participants, @humans, @map, @ranked, @teamSize)`),
     insertPlayer: db.prepare(`INSERT INTO match_players
-      (match_id, name, character, is_bot, place, kills, damage)
-      VALUES (@matchId, @name, @character, @isBot, @place, @kills, @damage)`),
+      (match_id, name, character, is_bot, place, kills, damage, account_id)
+      VALUES (@matchId, @name, @character, @isBot, @place, @kills, @damage, @accountId)`),
     upsertStats: db.prepare(`INSERT INTO player_stats (name, matches, wins, kills, deaths, damage, best_place, last_played)
       VALUES (@name, 1, @win, @kills, @death, @damage, @place, @now)
       ON CONFLICT(name) DO UPDATE SET
@@ -143,13 +177,29 @@ function prepareStatements(db) {
     selectSpielerNames: db.prepare("SELECT name FROM player_stats WHERE name LIKE 'spieler%' OR name LIKE 'player%' UNION SELECT name FROM name_owners WHERE name LIKE 'spieler%' OR name LIKE 'player%'"),
     deleteStats: db.prepare('DELETE FROM player_stats WHERE name = ?'),
     deleteOwner: db.prepare('DELETE FROM name_owners WHERE name = ?'),
+    selectFriends: db.prepare(`SELECT a.id, a.name FROM friendships f
+      JOIN accounts a ON a.id = CASE WHEN f.a_id = @me THEN f.b_id ELSE f.a_id END
+      WHERE f.a_id = @me OR f.b_id = @me ORDER BY a.name COLLATE NOCASE`),
+    countFriends: db.prepare('SELECT COUNT(*) AS n FROM friendships WHERE a_id = @me OR b_id = @me'),
+    selectFriendship: db.prepare('SELECT 1 FROM friendships WHERE a_id = ? AND b_id = ?'),
+    insertFriendship: db.prepare('INSERT OR IGNORE INTO friendships (a_id, b_id, created_at) VALUES (?, ?, ?)'),
+    deleteFriendship: db.prepare('DELETE FROM friendships WHERE a_id = ? AND b_id = ?'),
+    selectIncoming: db.prepare(`SELECT a.id, a.name FROM friend_requests r JOIN accounts a ON a.id = r.from_id
+      WHERE r.to_id = ? ORDER BY r.created_at`),
+    selectOutgoing: db.prepare(`SELECT a.id, a.name FROM friend_requests r JOIN accounts a ON a.id = r.to_id
+      WHERE r.from_id = ? ORDER BY r.created_at`),
+    countOutgoing: db.prepare('SELECT COUNT(*) AS n FROM friend_requests WHERE from_id = ?'),
+    selectRequest: db.prepare('SELECT 1 FROM friend_requests WHERE from_id = ? AND to_id = ?'),
+    insertRequest: db.prepare('INSERT OR IGNORE INTO friend_requests (from_id, to_id, created_at) VALUES (?, ?, ?)'),
+    deleteRequest: db.prepare('DELETE FROM friend_requests WHERE from_id = ? AND to_id = ?'),
     selectRecent: db.prepare(`SELECT id, mode, ended_at AS endedAt, duration_s AS duration, winner_name AS winner,
       winner_is_bot AS winnerIsBot, participants, humans FROM matches ORDER BY id DESC LIMIT ?`),
   };
 }
 
-// Eine Partie samt Teilnehmern und Statistik in einer Transaktion speichern
-function createRecorder(db, st) {
+// Eine Partie samt Teilnehmern und Statistik in einer Transaktion speichern. Liefert die ID der Partie und
+// je Konto die Belohnungen (XP, Level, Erfolge, Skins, Ranked), siehe progress.js.
+function createRecorder(db, st, progress) {
   const recordHuman = (p, endedAt) => {
     // In die Rangliste kommen nur angemeldete Spieler (Konto); Gäste werden nicht gewertet
     if (!p.accountId) return;
@@ -176,8 +226,14 @@ function createRecorder(db, st) {
       winnerIsBot: m.winnerIsBot ? 1 : 0,
       participants: m.participants.length,
       humans: m.participants.filter((p) => !p.isBot).length,
+      map: m.map || null,
+      ranked: m.ranked ? 1 : 0,
+      teamSize: m.teamSize || 1,
     });
     const matchId = info.lastInsertRowid;
+    // Ranked: Elo aus den Wertungen vor der Partie
+    const ranked = m.ranked ? progress.rankedResults(m) : null;
+    const awards = {};
     for (const p of m.participants) {
       st.insertPlayer.run({
         matchId,
@@ -187,10 +243,15 @@ function createRecorder(db, st) {
         place: p.place,
         kills: p.kills,
         damage: p.damage,
+        accountId: !p.isBot && p.accountId ? p.accountId : null,
       });
+      // Fortschritt vor der Statistik anlegen: Sonst zählte diese Partie als „alte“ Statistik (legacyXp)
+      if (!p.isBot && p.accountId) progress.ensure(p.accountId, p.accountName || p.name);
       if (!p.isBot) recordHuman(p, m.endedAt);
+      const award = !p.isBot && p.accountId ? progress.award(p, m, ranked) : null;
+      if (award) awards[p.accountId] = award;
     }
-    return matchId;
+    return { matchId: Number(matchId), awards };
   });
 }
 
@@ -219,6 +280,41 @@ function createAccountTx(db, st) {
   });
 }
 
+// Freundschaften: je Paar eine Zeile mit der kleineren ID zuerst
+const pair = (x, y) => (x < y ? [x, y] : [y, x]);
+
+function createFriendTx(db, st) {
+  const isFriend = (x, y) => !!st.selectFriendship.get(...pair(x, y));
+  const full = (id) => st.countFriends.get({ me: id }).n >= FRIENDS_MAX;
+  const befriend = (x, y) => {
+    st.deleteRequest.run(x, y);
+    st.deleteRequest.run(y, x);
+    st.insertFriendship.run(...pair(x, y), new Date().toISOString());
+  };
+  // Anfrage senden. Liegt schon eine Anfrage der anderen Person vor, sind beide sofort befreundet.
+  const request = db.transaction((from, to) => {
+    if (from === to) return 'self';
+    if (isFriend(from, to)) return 'already';
+    if (st.selectRequest.get(to, from)) {
+      if (full(from) || full(to)) return 'limit';
+      befriend(from, to);
+      return 'accepted';
+    }
+    if (st.selectRequest.get(from, to)) return 'pending';
+    if (full(from) || st.countOutgoing.get(from).n >= FRIEND_REQUESTS_MAX) return 'limit';
+    st.insertRequest.run(from, to, new Date().toISOString());
+    return 'sent';
+  });
+  // Anfrage von other annehmen
+  const accept = db.transaction((me, other) => {
+    if (!st.selectRequest.get(other, me)) return isFriend(me, other) ? 'already' : 'missing';
+    if (full(me) || full(other)) return 'limit';
+    befriend(me, other);
+    return 'accepted';
+  });
+  return { request, accept };
+}
+
 const clampLimit = (limit) => Math.max(1, Math.min(50, limit | 0));
 
 export async function openDatabase(dbPath, log = console) {
@@ -227,9 +323,11 @@ export async function openDatabase(dbPath, log = console) {
   const { db, error } = openFile(Database, dbPath, log);
   if (error) return nullDb(error);
   const st = prepareStatements(db);
-  const recordTx = createRecorder(db, st);
+  const progress = createProgress(db);
+  const recordTx = createRecorder(db, st, progress);
   const purgeTx = createPurger(db, st);
   const accountTx = createAccountTx(db, st);
+  const friendTx = createFriendTx(db, st);
   log.info(`[DB] SQLite-Datenbank geöffnet: ${path.resolve(dbPath)}`);
 
   // Datenbankfehler protokollieren statt das Spiel zu stören
@@ -267,6 +365,27 @@ export async function openDatabase(dbPath, log = console) {
     sessionAccount: guarded('Sitzung konnte nicht gelesen werden', null, (tokenHash) => (tokenHash ? st.selectSession.get(tokenHash, Date.now()) || null : null)),
     deleteSession: guarded('Sitzung konnte nicht gelöscht werden', null, (tokenHash) => { if (tokenHash) st.deleteSession.run(tokenHash); }),
     purgeExpiredSessions: guarded('Alte Sitzungen konnten nicht gelöscht werden', 0, () => st.deleteExpiredSessions.run(Date.now()).changes),
+    // Fortschritt (Level, Skins, Statistikseite, Ranked)
+    loadout: guarded('Ausrüstung konnte nicht gelesen werden', null, (accountId, name) => progress.loadout(accountId, name)),
+    profile: guarded('Profil konnte nicht gelesen werden', null, (accountId) => progress.profile(accountId)),
+    publicProfile: guarded('Profil konnte nicht gelesen werden', null, (key) => progress.publicProfile(key)),
+    setSkins: guarded('Skins konnten nicht gespeichert werden', null, (accountId, name, wanted) => progress.setSkins(accountId, name, wanted)),
+    rankedLeaderboard: guarded('Ranked-Rangliste konnte nicht gelesen werden', { season: null, players: [] }, (limit = 10) => progress.rankedLeaderboard(clampLimit(limit))),
+    // Freundesliste (Konto-IDs)
+    friendsOf: guarded('Freunde konnten nicht gelesen werden', [], (id) => st.selectFriends.all({ me: id })),
+    friendRequests: guarded('Freundschaftsanfragen konnten nicht gelesen werden', { incoming: [], outgoing: [] }, (id) => ({
+      incoming: st.selectIncoming.all(id),
+      outgoing: st.selectOutgoing.all(id),
+    })),
+    // 'sent' | 'accepted' | 'already' | 'pending' | 'self' | 'limit'
+    requestFriend: guarded('Freundschaftsanfrage konnte nicht gespeichert werden', 'error', (from, to) => friendTx.request(from, to)),
+    // 'accepted' | 'already' | 'missing' | 'limit'
+    acceptFriend: guarded('Freundschaft konnte nicht gespeichert werden', 'error', (me, other) => friendTx.accept(me, other)),
+    // Eingehende Anfrage ablehnen oder eigene zurückziehen
+    declineFriend: guarded('Anfrage konnte nicht gelöscht werden', false, (me, other) => (
+      st.deleteRequest.run(other, me).changes + st.deleteRequest.run(me, other).changes > 0
+    )),
+    removeFriend: guarded('Freundschaft konnte nicht gelöscht werden', false, (me, other) => st.deleteFriendship.run(...pair(me, other)).changes > 0),
     close() {
       try { db.close(); } catch { /* ignorieren */ }
     },

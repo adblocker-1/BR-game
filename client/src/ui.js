@@ -5,6 +5,12 @@ import { MAX_HP, MAX_ARMOR, TEAM_SIZES, DOWN_HP } from '../../shared/constants.j
 import { MAPS, getMap } from '../../shared/maps.js';
 import { sanitizeTeamSize, teamModeName, teamPlayerCount } from '../../shared/teams.js';
 import { mountSettingsTabs, mountGraphicsPanel } from './settingsUi.js';
+import { tierBadge } from './profile.js';
+import { HEAL_KINDS, HEALS, TIER_COLORS, vestShield } from '../../shared/gear.js';
+
+// Kleine Symbole für Weste und Helm (Stempel neben dem Namen)
+const VEST_SVG = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 1h2l1 1.5L7 1h2l2 2v8H1V3z"/></svg>';
+const HELMET_SVG = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M1 8a5 5 0 0 1 10 0v1H1z"/><rect x="0" y="9" width="12" height="1.6"/></svg>';
 
 const $ = (id) => document.getElementById(id);
 
@@ -70,6 +76,9 @@ export class Hud {
     $('team-panel').innerHTML = '';
     $('team-panel').classList.add('hidden');
     $('revive-panel').classList.add('hidden');
+    $('heals').innerHTML = '';
+    $('gear').innerHTML = '';
+    $('heal-bar').classList.add('hidden');
     this.root.classList.remove('downed');
   }
 
@@ -131,6 +140,40 @@ export class Hud {
     $('armor-text').textContent = armor > 0 ? `Shield ${armor}` : 'no shield';
     $('armor-text').classList.toggle('none', armor <= 0);
     $('hp-fill').parentElement.classList.toggle('low', hp <= 30);
+  }
+
+  // Weste und Helm neben dem Namen; die Schildplatten über der Westengrenze sind gesperrt (schraffiert)
+  setGear(vest, helmet) {
+    const key = `${vest}|${helmet}`;
+    if (this.cache.gear === key) return;
+    this.cache.gear = key;
+    const badge = (svg, t, name) => (t ? `<span class="gb" style="--tc:${TIER_COLORS[t]}" title="${name} level ${t}">${svg}${t}</span>` : '');
+    $('gear').innerHTML = badge(VEST_SVG, vest, 'Vest') + badge(HELMET_SVG, helmet, 'Helmet');
+    $('armor-cap').style.setProperty('--locked', `${(1 - vestShield(vest) / MAX_ARMOR) * 100}%`);
+    $('armor-cap').style.display = vest >= 3 ? 'none' : '';
+  }
+
+  // Heil-Items: Anzahl und Taste je Art; active = Index des gerade benutzten Items (oder -1)
+  setHeals(heals, keys, active = -1, healKey = 'Q') {
+    const key = `${heals.join(',')}|${keys.join(',')}|${active}|${healKey}`;
+    if (this.cache.heals === key) return;
+    this.cache.heals = key;
+    const chips = HEAL_KINDS.map((k, i) => `<div class="heal ${k}${heals[i] ? '' : ' empty'}${active === i ? ' on' : ''}" title="${HEALS[k].name}"><span class="hicon"></span><span class="n">${heals[i]}</span><span class="key">${escapeHtml(keys[i])}</span></div>`).join('');
+    const any = heals.some((n) => n > 0);
+    $('heals').innerHTML = chips + (any ? `<span class="qhint"><kbd>${escapeHtml(healKey)}</kbd> heal</span>` : '');
+  }
+
+  // Heilen: { name, left (s), progress 0–1, shield } oder null
+  setHealing(info) {
+    const key = info ? `${info.name}|${Math.ceil(info.left * 10)}|${Math.round(info.progress * 60)}` : '';
+    if (this.cache.healing === key) return;
+    this.cache.healing = key;
+    const el = $('heal-bar');
+    el.classList.toggle('hidden', !info);
+    if (!info) return;
+    el.classList.toggle('shield', !!info.shield);
+    $('heal-text').textContent = `${info.name} · ${info.left.toFixed(1)} s`;
+    $('heal-fill').style.width = `${Math.round(info.progress * 100)}%`;
   }
 
   // Waffen unten rechts: alle Plätze untereinander (Taste, Waffenbild, Name, Munition), die aktive Waffe größer
@@ -334,6 +377,23 @@ export class Hud {
     if (text) $('spectate-text').textContent = text;
   }
 
+  // Killcam: Leiste mit der Person, die ausgeschaltet hat (k = eliminated.killer), null = ausblenden
+  killcam(k) {
+    const el = $('killcam');
+    el.classList.toggle('hidden', !k);
+    document.body.classList.toggle('killcam', !!k);
+    if (!k) return;
+    const ch = getCharacter(k.character);
+    $('kc-portrait').src = `${import.meta.env.BASE_URL}portraits/${ch.id}.webp`;
+    $('kc-name').textContent = k.name;
+    $('kc-level').textContent = k.bot ? 'AI' : k.lvl ? `Lv ${k.lvl}` : 'Guest';
+    const weapon = WEAPONS[k.weapon] ? WEAPONS[k.weapon].name : CAUSE_TEXT[k.weapon] || k.weapon || '';
+    $('kc-weapon').textContent = `${weapon} · ${k.dist} m`;
+    $('kc-hp').style.width = `${Math.max(0, Math.min(100, (k.hp / (k.maxHp || MAX_HP)) * 100))}%`;
+    $('kc-armor').style.width = `${Math.max(0, Math.min(100, (k.armor / MAX_ARMOR) * 100))}%`;
+    $('kc-hptext').textContent = `${k.hp} HP${k.armor ? ` · ${k.armor} shield` : ''} left`;
+  }
+
   // mates: IDs des eigenen Teams (werden grün hervorgehoben)
   addFeed(feed, myId, mates = null) {
     const cls = (id) => (id === myId ? 'me' : mates?.has(id) ? 'mate' : '');
@@ -432,8 +492,12 @@ export class Hud {
 }
 
 export class Menu {
-  constructor({ onPlay, onCharacterChange, onInspect, onSensitivity, getGraphics, onGraphics }) {
+  constructor({ onPlay, onCharacterChange, onInspect, onSensitivity, getGraphics, onGraphics, onPrefs, onPlayer }) {
     this.onPlay = onPlay;
+    this.onPlayer = onPlayer;
+    this.onPrefs = onPrefs; // Auswahl geändert (für die Party)
+    this.partyLock = null; // Text, solange die Party-Führung startet (Knöpfe gesperrt)
+    this.busy = false;
     this.onCharacterChange = onCharacterChange;
     this.selected = localStorage.getItem('kumo.char') || CHARACTERS[0].id;
     if (!CHARACTERS.some((c) => c.id === this.selected)) this.selected = CHARACTERS[0].id;
@@ -523,9 +587,26 @@ export class Menu {
     mountSettingsTabs($('settings'));
     mountGraphicsPanel({ root: $('gfx-options'), presets: document.querySelector('#settings .gfx-presets'), reset: $('gfx-reset'), get: getGraphics, onChange: onGraphics });
 
+    document.addEventListener('kumo:hints', () => this.updateHints());
+    // Rangliste: Reiter „Overall“ und „Ranked“; Klick auf einen Namen öffnet dessen Profil
+    for (const b of document.querySelectorAll('[data-lbtab]')) {
+      b.addEventListener('click', () => {
+        for (const t of document.querySelectorAll('[data-lbtab]')) t.setAttribute('aria-selected', String(t === b));
+        for (const p of document.querySelectorAll('[data-lbpanel]')) p.hidden = p.dataset.lbpanel !== b.dataset.lbtab;
+      });
+    }
+    $('scores').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-player]');
+      if (btn) this.onPlayer?.(btn.dataset.player);
+    });
     $('btn-single').addEventListener('click', () => this.play('single'));
     $('btn-multi').addEventListener('click', () => this.play('multi'));
     $('btn-training').addEventListener('click', () => this.play('training'));
+    // Neue private Lobby mit zufälligem Code (Karte und Modus wie gewählt, in der Lobby änderbar)
+    $('btn-private').addEventListener('click', () => {
+      this.error('');
+      this.onPlay('multi', { ...this.values(), code: '', private: true });
+    });
     $('code-input').addEventListener('input', (e) => {
       e.target.value = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '');
     });
@@ -541,6 +622,7 @@ export class Menu {
     $('map-stage').style.setProperty('--map-img', `url('${import.meta.env.BASE_URL}${m.preview}')`);
     $('map-stage').dataset.map = m.id;
     this.updateHints();
+    this.onPrefs?.();
   }
 
   selectTeam(size) {
@@ -548,11 +630,14 @@ export class Menu {
     localStorage.setItem('kumo.team', String(this.team));
     for (const el of document.querySelectorAll('#team-list .team-card')) el.setAttribute('aria-checked', el.dataset.team === String(this.team));
     this.updateHints();
+    this.onPrefs?.();
   }
 
   // Untertitel der Startknöpfe passend zu Karte und Modus
   updateHints() {
     if (!this.team) return;
+    // Ranked eingeschaltet: Hinweis kommt von profile.js
+    if ($('ranked-input')?.checked && !$('ranked-input').disabled) return;
     const m = getMap(this.map);
     const n = teamPlayerCount(m.maxPlayers, this.team);
     $('multi-hint').textContent = this.team === 1 ? `Online with up to ${n} players` : `${n / this.team} teams of ${this.team} · AI fills up`;
@@ -570,6 +655,7 @@ export class Menu {
     const traits = characterTraits(id).map((t) => `<li class="${t.good ? 'pro' : 'con'}"><i aria-hidden="true">${t.good ? '+' : '−'}</i>${t.text}</li>`).join('');
     $('char-desc').innerHTML = `<h2>${c.name}</h2><span>${c.title}</span><ul class="char-traits" aria-label="Traits">${traits}</ul>`;
     this.onCharacterChange?.(id);
+    this.onPrefs?.();
   }
 
   values() {
@@ -589,9 +675,23 @@ export class Menu {
   }
 
   setBusy(busy) {
-    $('btn-single').disabled = busy;
-    $('btn-multi').disabled = busy;
-    $('btn-training').disabled = busy;
+    this.busy = busy;
+    this.applyLock();
+  }
+
+  // In einer Party startet nur die Führung: text = Hinweis für alle anderen, null = frei
+  setPartyLock(text) {
+    this.partyLock = text;
+    this.applyLock();
+  }
+
+  applyLock() {
+    const off = this.busy || !!this.partyLock;
+    for (const id of ['btn-single', 'btn-multi', 'btn-private']) $(id).disabled = off;
+    $('code-input').disabled = !!this.partyLock;
+    $('btn-training').disabled = this.busy; // Training geht auch in einer Party (allein)
+    // Party-Mitglied: Startknöpfe weg, der Party-Zettel sagt, wer startet
+    document.querySelector('#menu .launch').classList.toggle('party-follower', !!this.partyLock);
   }
 
   error(text) {
@@ -616,9 +716,16 @@ export class Menu {
         list.innerHTML = '<li class="muted">No matches played yet.</li>';
       } else {
         list.innerHTML = data.leaderboard
-          .map((r) => `<li><b>${escapeHtml(r.name)}</b> <span>· ${r.wins} wins · ${r.kills} kills · ${r.matches} matches</span></li>`)
+          .map((r) => `<li><button type="button" class="name-link" data-player="${escapeHtml(r.name)}">${escapeHtml(r.name)}</button> <span>· ${r.wins} wins · ${r.kills} kills · ${r.matches} matches</span></li>`)
           .join('');
       }
+      const rk = data.ranked || { players: [] };
+      $('ranked-season').textContent = rk.season ? `Season ${rk.season} · highest Elo rating` : '';
+      $('ranked-board').innerHTML = !data.db
+        ? '<li class="muted">Database unavailable.</li>'
+        : rk.players.length
+          ? rk.players.map((r) => `<li><button type="button" class="name-link" data-player="${escapeHtml(r.name)}">${escapeHtml(r.name)}</button> ${tierBadge(r.rating, { small: true })} <span>· ${r.games} ${r.games === 1 ? 'match' : 'matches'} · ${r.wins} ${r.wins === 1 ? 'win' : 'wins'}</span></li>`).join('')
+          : '<li class="muted">No ranked matches this season yet.</li>';
       const name = this.accountName;
       if (name) {
         const s = await (await fetch(`/api/stats/${encodeURIComponent(name)}`, { cache: 'no-store' })).json();
@@ -633,35 +740,74 @@ export class Menu {
 }
 
 export class LobbyView {
-  constructor({ onStartNow, onLeave }) {
+  constructor({ onStartNow, onLeave, onOptions }) {
     $('btn-start-now').addEventListener('click', onStartNow);
     $('btn-lobby-leave').addEventListener('click', onLeave);
+    // Private Lobby: Karte und Modus (nur die gastgebende Person kann sie ändern)
+    for (const m of Object.values(MAPS)) $('lobby-map').add(new Option(m.name, m.id));
+    for (const size of TEAM_SIZES) $('lobby-team').add(new Option(teamModeName(size), String(size)));
+    const change = () => onOptions?.({ map: $('lobby-map').value, team: Number($('lobby-team').value) });
+    $('lobby-map').addEventListener('change', change);
+    $('lobby-team').addEventListener('change', change);
+    $('lobby-copy').addEventListener('click', () => {
+      const code = $('lobby-code').textContent;
+      if (!code) return;
+      navigator.clipboard?.writeText(code).catch(() => {});
+      $('lobby-copy').textContent = 'Copied';
+      setTimeout(() => { $('lobby-copy').textContent = 'Copy'; }, 1400);
+    });
   }
 
   render(info, myId) {
     const training = info.mode === 'training';
     const single = info.mode === 'single' || training;
-    const where = training ? 'Training ground' : single ? 'Single player match' : info.code ? `Private room ${info.code}` : 'Public multiplayer lobby';
+    const isPrivate = !!info.private;
+    const host = info.hostId === myId;
+    const where = training ? 'Training ground' : single ? 'Single player match' : isPrivate ? 'Private lobby' : info.code ? `Private room ${info.code}` : info.ranked ? 'Ranked lobby' : 'Public multiplayer lobby';
     const team = sanitizeTeamSize(info.team);
     $('lobby-title').textContent = training ? `${where} · shooting range` : `${where} · ${getMap(info.map).name} · ${teamModeName(team)}`;
     let status;
+    const count = `${info.humans} ${info.humans === 1 ? 'human' : 'humans'} + ${info.bots} AI = ${info.max} players${team > 1 ? ` in ${info.max / team} teams` : ''}`;
     if (info.state === 'countdown') status = `Match starts in ${info.countdown} …`;
     else if (single) status = 'Preparing match …';
-    else status = `${info.humans} ${info.humans === 1 ? 'human' : 'humans'} + ${info.bots} AI = ${info.max} players${team > 1 ? ` in ${info.max / team} teams` : ''} · Start in ${info.lobbyTimer}s`;
+    else if (isPrivate) status = `${count} · ${host ? 'start when everyone is here' : 'the host starts the match'}`;
+    else status = `${count} · Start in ${info.lobbyTimer}s`;
     $('lobby-status').textContent = status;
-    const players = info.players.map((p) => `<li>${team > 1 && p.team ? `<span class="team-tag">Team ${p.team}</span> ` : ''}${escapeHtml(p.name)}${p.id === myId ? ' (you)' : ''}${p.id === info.hostId ? ' ★' : ''}</li>`);
+
+    $('lobby-private').hidden = !isPrivate;
+    if (isPrivate) {
+      $('lobby-code').textContent = info.code || '';
+      const editable = host && info.state === 'lobby';
+      $('lobby-map').value = info.map;
+      $('lobby-team').value = String(team);
+      $('lobby-map').disabled = !editable;
+      $('lobby-team').disabled = !editable;
+    }
+
+    const players = info.players.map((p) => `<li>${team > 1 && p.team ? `<span class="team-tag">Team ${p.team}</span> ` : ''}`
+      + `${p.party ? `<span class="party-tag" title="Party ${p.party}">Party ${p.party}</span> ` : ''}`
+      + `${p.lvl ? `<span class="lvl-tag">Lv ${p.lvl}</span> ` : ''}${escapeHtml(p.name)}${p.id === myId ? ' (you)' : ''}${p.id === info.hostId ? ' ★' : ''}</li>`);
     // Viele KI-Plätze (bis zu 99) als eine Kachel zusammenfassen statt die Lobby zu fluten
     if (info.bots > 6) players.push(`<li class="bot">+ ${info.bots} AI opponents</li>`);
     else for (let i = 0; i < info.bots; i++) players.push('<li class="bot">AI opponent</li>');
     $('lobby-players').innerHTML = players.join('');
-    const teamNote = team > 1 ? ` Teams of ${team}: humans are grouped in the order they join, AI takes the free team slots.` : '';
+    const teamNote = team > 1 ? ` Teams of ${team}: parties stay together, everyone else is grouped in the order they join, AI takes the free team slots.` : '';
     $('lobby-notice').textContent = (info.humans <= 1
       ? (training ? 'Targets instead of opponents: they do not shoot back and stand up again.' : single
         ? `Single player: all ${info.bots} opponents are AI-controlled.`
         : `No other human players connected yet. All ${info.bots} free slots will be filled with AI opponents at the start.`)
       : `${info.humans} human players connected. All ${info.bots} free slots will be filled with AI opponents.`) + teamNote;
-    $('lobby-share').textContent = single ? '' : `Other devices: open ${window.location.origin}, choose “Multiplayer”${info.code ? ` and enter room code ${info.code}` : ' (without a room code)'}.`;
-    $('btn-start-now').classList.toggle('hidden', single || info.hostId !== myId || info.state !== 'lobby');
+    $('lobby-share').textContent = single
+      ? ''
+      : info.code
+        ? `Friends join with “Multiplayer” and room code ${info.code} on ${window.location.origin}.`
+        : 'Public lobby: other players join through “Multiplayer” without a room code.';
+    $('btn-start-now').classList.toggle('hidden', single || !host || info.state !== 'lobby');
+  }
+
+  // Fehlermeldung beim Ändern der privaten Lobby
+  error(text) {
+    $('lobby-error').textContent = text || '';
   }
 }
 

@@ -7,6 +7,7 @@ import './changelog.css';
 import './victory.css';
 import './squad.css';
 import './auth.css';
+import './social.css';
 import { Net } from './net.js';
 import { Input } from './input.js';
 import { Sfx } from './audio.js';
@@ -23,6 +24,10 @@ import './hud.css';
 import { mountKeybindEditor, refreshKeyHints } from './keybinds.js';
 import { setupChangelog } from './changelog.js';
 import { setupAuth, fetchAccount, logout } from './auth.js';
+import { ProgressUi } from './profile.js';
+import './progress.css';
+import { ChatBox } from './chat.js';
+import { SocialUi } from './social.js';
 
 const net = new Net();
 const canvas = $('game');
@@ -37,6 +42,7 @@ let myId = null;
 let myPlace = null;
 let lastPlay = null;
 
+let social = null; // Freunde und Party (unten angelegt; das Menü meldet seine Auswahl schon beim Aufbau)
 const menu = new Menu({
   onPlay: (mode, values) => play(mode, values),
   onInspect: (delta, view) => game.inspectCharacter(delta, view),
@@ -44,6 +50,8 @@ const menu = new Menu({
   onSensitivity: (v) => input.setSensitivity(v),
   getGraphics: () => game.graphics,
   onGraphics: (next) => game.setGraphics(next),
+  onPlayer: (name) => progress.open('stats', name),
+  onPrefs: () => social?.sendPrefs(),
 });
 setupChangelog(document.querySelector('[data-dialog="changelog"]'), $('changelog'));
 showGpuInfo(game.gpu);
@@ -70,9 +78,91 @@ function showGpuInfo(gpu) {
 function escapeHtml(t) {
   return String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 }
+// Level, Statistikseite, Skins und Ranked (profile.js)
+const progress = new ProgressUi({
+  getAccount: () => account,
+  getCharacter: () => menu.selected,
+  onLook: (look) => game.setMenuLook(look),
+  onSignIn: () => {
+    backToMenu();
+    showAuth('login');
+  },
+});
+$('btn-profile').addEventListener('click', () => progress.open('stats'));
+
 const lobby = new LobbyView({
   onStartNow: () => net.startNow(),
   onLeave: () => backToMenu(),
+  onOptions: async (opts) => {
+    const res = await net.request('lobbyOptions', opts);
+    lobby.error(res.ok ? '' : res.error);
+  },
+});
+
+// ---------- Freunde, Party, Chat ----------
+
+social = new SocialUi({
+  net,
+  prefs: () => ({ character: menu.selected, map: menu.map, team: menu.team }),
+  // Einladung in eine private Lobby angenommen: mit deren Code beitreten
+  onJoinRoom: (code, invite) => {
+    if (phase === 'playing' || phase === 'joining' || phase === 'auth') return;
+    if (phase !== 'menu') backToMenu();
+    play('multi', { ...menu.values(), code, map: invite.map, team: invite.team });
+  },
+  onPartyChange: () => updatePartyLock(),
+  toast: (text) => hud.toast(text, 3500),
+  inMatch: () => phase === 'playing',
+});
+document.querySelector('[data-dialog="social"]').addEventListener('click', () => social.refreshFriends());
+
+// In einer Party startet nur die Führung; alle anderen sehen, auf wen sie warten
+function updatePartyLock() {
+  menu.setPartyLock(social.follower ? `${social.leaderName()} leads your party and starts the match for everyone.` : null);
+}
+
+// Chat im Spiel (Enter, schließt nach dem Senden), in der Lobby (immer offen)
+const hudChat = new ChatBox($('hud-chat'), {
+  fades: true,
+  onSend: (text) => net.send('chat', { text }),
+  onClose: () => input.endTyping(),
+});
+const lobbyChat = new ChatBox($('lobby-chat'), { onSend: (text) => net.send('chat', { text }) });
+
+net.on('chat', (m) => {
+  if (!m || typeof m.text !== 'string') return;
+  const msg = { ch: m.ch, name: typeof m.name === 'string' ? m.name : '', text: m.text };
+  if (phase === 'playing' && m.id != null) {
+    msg.color = m.id === myId ? (game.mateColors?.get(myId) || '') : game.mateColors?.get(m.id) || '';
+  }
+  if (m.ch === 'party') {
+    social.partyChat.add(msg);
+    if (phase === 'playing') hudChat.add(msg);
+  } else if (m.ch === 'lobby') {
+    lobbyChat.add(msg);
+  } else if (m.ch === 'sys') {
+    (phase === 'playing' || phase === 'results' ? hudChat : phase === 'lobby' ? lobbyChat : social.partyChat).add(msg);
+  } else {
+    hudChat.add(msg);
+  }
+  if (m.ch !== 'sys' && !(m.id != null && m.id === myId)) sfx.chatMessage();
+});
+
+// Markierung eines Teammitglieds
+net.on('mark', (m) => {
+  if (phase !== 'playing') return;
+  const ping = game.onMark(m);
+  if (ping) hudChat.add({ ch: 'ping', name: ping.name, color: ping.color, text: ping.label });
+});
+
+// Die Party-Führung hat eine Partie gestartet: mitkommen
+net.on('partyJoined', (res) => {
+  if (!res?.ok || phase === 'auth') return;
+  if (phase !== 'menu') backToMenu('', { leave: false });
+  sfx.ensure();
+  sfx.setMenuMusic(false);
+  lastPlay = null;
+  enterLobby(res);
 });
 
 // ---------- Konto / Startbildschirm ----------
@@ -83,11 +173,14 @@ let sessionWaiters = [];
 
 function setAccount(next) {
   account = next;
+  social?.setAccount(account);
   menu.accountName = account ? account.name : null;
   $('account-label').textContent = account ? 'Signed in as' : 'Guest:';
   $('account-name').textContent = account ? account.name : (guestName || 'random name');
   $('account-badge').hidden = !account;
   $('account-action').textContent = account ? 'Sign out' : 'Sign in';
+  // Level, Skins und Ranked-Wertung des Kontos laden (Gast: alles zurücksetzen)
+  progress.refresh();
 }
 
 // Nach An- oder Abmelden neu verbinden und warten, bis der Server die Sitzung bestätigt
@@ -144,6 +237,13 @@ net.on('session', (s) => {
   for (const fn of waiters) fn(s);
 });
 
+// Killcam an/aus (Einstellungen > General), gespeichert im Browser
+function killcamEnabled() {
+  return localStorage.getItem('kumo.killcam') !== 'off';
+}
+$('killcam-toggle').checked = killcamEnabled();
+$('killcam-toggle').addEventListener('change', (e) => localStorage.setItem('kumo.killcam', e.target.checked ? 'on' : 'off'));
+
 // ---------- Ablaufsteuerung ----------
 
 async function play(mode, values) {
@@ -155,7 +255,10 @@ async function play(mode, values) {
   menu.setBusy(true);
   // Während des Beitritts den Hauptthread für die Serverantwort freihalten.
   game.joining = true;
-  const res = await net.join({ mode, character: values.character, code: values.code, map: values.map, team: values.team, view: 'first' });
+  const ranked = mode === 'multi' && values.private !== true && progress.ranked();
+  const res = await net.join({
+    mode, character: values.character, code: ranked ? '' : values.code, map: values.map, team: values.team, view: 'first', private: values.private === true, ranked,
+  });
   game.joining = false;
   menu.setBusy(false);
   if (phase !== 'joining') return;
@@ -166,6 +269,12 @@ async function play(mode, values) {
     menu.error(res.error || 'Could not join.');
     return;
   }
+  // Neue private Lobby: „Nochmal spielen“ kommt mit demselben Code wieder zusammen
+  if (res.code) lastPlay = { mode, values: { ...values, code: res.code, private: false } };
+  enterLobby(res);
+}
+
+function enterLobby(res) {
   myId = res.playerId;
   myPlace = null;
   if (res.guest && account) {
@@ -174,12 +283,17 @@ async function play(mode, values) {
     hud.toast(`Your sign-in has expired, you are playing as guest “${res.name}”.`, 4500);
   }
   phase = 'lobby';
+  lobbyChat.clear();
+  lobby.error('');
   lobby.render(res.lobby, myId);
+  social.renderLobbyInvites(!!res.lobby?.private);
   showScreen('lobby');
 }
 
-function backToMenu(message) {
-  if (phase !== 'menu') net.leave();
+// leave: false, wenn der Server einen schon in einen anderen Raum gebracht hat (Party)
+function backToMenu(message, { leave = true } = {}) {
+  hudChat.close();
+  if (phase !== 'menu' && leave) net.leave();
   phase = 'menu';
   document.body.classList.remove('in-match', 'training');
   game.stop();
@@ -192,6 +306,7 @@ function backToMenu(message) {
   game.showMenuScene(menu.selected);
   menu.error(message || '');
   menu.loadLeaderboard();
+  progress.refresh(); // neues Level und neue Skins nach der Partie
 }
 
 function updateLockOverlay() {
@@ -217,7 +332,9 @@ net.on('disconnect', () => {
 net.on('serverError', (e) => hud.toast(e?.error || 'Server error'));
 
 net.on('lobby', (info) => {
-  if (phase === 'lobby') lobby.render(info, myId);
+  if (phase !== 'lobby') return;
+  lobby.render(info, myId);
+  social.renderLobbyInvites(!!info.private);
 });
 
 net.on('matchStart', (data) => {
@@ -229,7 +346,9 @@ net.on('matchStart', (data) => {
   myId = data.you;
   showScreen(null);
   hud.reset();
+  hudChat.clear();
   hud.show();
+  progress.renderResult(null);
   game.start(data);
   const bots = data.players.filter((p) => p.bot).length;
   const team = data.team || 1;
@@ -243,7 +362,7 @@ net.on('matchStart', (data) => {
   else if (data.mode === 'single') notice = `Solo · ${bots} AI opponents`;
   else if (data.humans <= 1) notice = `AI opponents only · ${bots} bots`;
   else notice = `${data.humans} humans · ${bots} AI opponents`;
-  hud.setAiNotice(notice);
+  hud.setAiNotice(data.ranked ? `Ranked · ${notice}` : notice);
   // Tageszeit und Wetter der Partie kurz ansagen (nicht bei Tag und klarem Himmel)
   const cond = game.conditions;
   if (data.mode !== 'training' && cond && (cond.time !== 'day' || cond.weather !== 'clear')) {
@@ -271,6 +390,8 @@ net.on('eliminated', (d) => {
   if (phase !== 'playing') return;
   myPlace = d.place;
   game.onEliminated();
+  // Killcam: die letzten Sekunden aus der Sicht der Person, die ausgeschaltet hat (abschaltbar in den Einstellungen)
+  const killcam = killcamEnabled() && game.startKillcam(d);
   const SELF_CAUSE = {
     zone: 'Caught by the zone', fall: 'Fell too far', bleed: 'Bled out', fire: 'Burned',
     rocket: 'Hit by your own rocket', frag: 'Hit by your own grenade', explosion: 'Caught in an explosion', crash: 'Caught in an accident',
@@ -279,11 +400,11 @@ net.on('eliminated', (d) => {
   const reason = d.by ? `Eliminated by ${d.by}` : SELF_CAUSE[d.cause] || 'You left the match';
   if (!d.place) {
     // Duo/Squad: Das Team spielt weiter, man schaut zu
-    hud.center('Eliminated, your team fights on', `${reason} · ${d.kills} eliminations · you are spectating your team`, 6000);
+    hud.center('Eliminated, your team fights on', `${reason} · ${d.kills} eliminations · you are spectating your team`, killcam ? 2500 : 6000);
     return;
   }
   const what = (d.team || 1) > 1 ? 'Your team is out' : 'Eliminated';
-  hud.center(`${what} · place ${d.place} of ${d.total}`, `${reason} · ${d.kills} eliminations`, 6000);
+  hud.center(`${what} · place ${d.place} of ${d.total}`, `${reason} · ${d.kills} eliminations`, killcam ? 2500 : 6000);
 });
 
 // Duo/Squad: Das restliche Team ist auch ausgeschieden (man war schon vorher raus)
@@ -337,13 +458,30 @@ net.on('matchEnd', (data) => {
   }, 1800);
 });
 
+// Nach der Partie: XP, Level, Erfolge, neue Skins und Ranked-Wertung (kommt direkt nach matchEnd)
+net.on('progress', (d) => {
+  if (phase !== 'results' && phase !== 'playing') return;
+  progress.renderResult(d);
+});
+
 net.on('roomClosed', (d) => {
   if (phase === 'lobby' || phase === 'playing') backToMenu(`Room closed: ${d?.reason || 'unknown'}`);
 });
 
 // ---------- Eingabe/Overlay ----------
 
-input.on('lockchange', () => updateLockOverlay());
+input.on('lockchange', () => {
+  if (!input.locked) hudChat.close();
+  updateLockOverlay();
+});
+input.on('chat', () => {
+  if (phase !== 'playing' || hudChat.isOpen) return;
+  input.beginTyping();
+  hudChat.open(game.teamSize > 1 ? 'Team' : 'All');
+});
+input.on('ping', () => {
+  if (phase === 'playing') game.requestMark();
+});
 input.on('tab', (down) => {
   if (phase === 'playing') hud.toggleScoreboard(down);
 });
@@ -385,7 +523,8 @@ $('btn-results-menu').addEventListener('click', () => backToMenu());
 const playAgain = () => {
   const again = lastPlay;
   backToMenu();
-  if (again) setTimeout(() => play(again.mode, again.values), 300);
+  // In einer Party startet die Führung für alle
+  if (again && !social.follower) setTimeout(() => play(again.mode, again.values), 300);
 };
 $('btn-again').addEventListener('click', playAgain);
 $('btn-victory-again').addEventListener('click', playAgain);
@@ -452,4 +591,4 @@ Promise.all([
 });
 
 // Für automatisierte Tests im Browser (z. B. Playwright) einsehbar
-window.__kumo = { game, net, input, sfx, get phase() { return phase; } };
+window.__kumo = { game, net, input, sfx, social, hudChat, lobbyChat, get phase() { return phase; } };

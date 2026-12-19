@@ -140,8 +140,8 @@ test('Echte Verbindung: bei zwei Eingaben pro Bild kommt jede an (früher nur je
   assert.ok(oldWay < 80, `alter Weg verliert Eingaben (${oldWay} von 80 angekommen)`);
 });
 
-test('Protokoll 19: gesammelte Eingaben, Ping-Messung, Granaten, Magazine, Drachenhöhe, Klettern mit Sprungtaste', () => {
-  assert.equal(PROTOCOL_VERSION, 19);
+test('Protokoll 23: gesammelte Eingaben, Ping-Messung, Granaten, Magazine, Drachenhöhe, Klettern mit Sprungtaste, Markierungen, Chat, Party, Westen/Helme/Heil-Items, Airdrops, zerstörbare Holzdeckung, Ranked/Skins/Killcam, Wetter, Training', () => {
+  assert.equal(PROTOCOL_VERSION, 23);
 });
 
 // ---------- Uhr und Puffer ----------

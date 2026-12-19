@@ -1,6 +1,8 @@
 // Spielansicht: Three.js-Szene, Client-Vorhersage mit Server-Abgleich, Interpolation, Kamera, Effekte.
 import * as THREE from 'three';
-import { createWorld, groundHeight, reachableLoot, aimPivot, aimDirection, raycastWorld, canOpenChute, eyeHeight } from '../../shared/world.js';
+import { createWorld, groundHeight, reachableLoot, aimPivot, aimDirection, raycastWorld, canOpenChute, eyeHeight, breakBreakable } from '../../shared/world.js';
+import { HEAL_KINDS, HEALS, pickHeal, healUseful, vestShield, TIER_NAMES, TIER_COLORS, AIRDROP } from '../../shared/gear.js';
+import { BreakablesView, AirdropView, HeldHeal } from './scene/gear.js';
 import { TICK_DT, FLAG, WATER_LEVEL, PICKUP_RANGE, KEY, MAX_PITCH, DOWN_HP, DOWN_BLEED, REVIVE_RANGE, CHUTE_AUTO_HEIGHT, DRAGON_HEIGHT, EYE_HEIGHT, CLIMB_REGRIP } from '../../shared/constants.js';
 import { WEAPON_IDS, RARITY_COLORS, weaponStats, weaponLabel, addBloom, decayBloom, spreadFactor, aimSpreadFactor, canReload, reloadCount } from '../../shared/weapons.js';
 import { reloadPlan, reloadPose, reloadState, setSpent } from './scene/reload.js';
@@ -29,6 +31,7 @@ import { characterStats } from '../../shared/characters.js';
 import { VEHICLE_KINDS, ENTER_RANGE, hasCabin, vehicleStats, vehicleDistance, rayVehicle, seatPosition, leanOutSpot } from '../../shared/vehicles.js';
 import { VehicleModel } from './scene/vehicles.js';
 import { MateMarker } from './scene/mateMarker.js';
+import { Pings, pickPingTarget, pingInfo } from './pings.js';
 import { RocketView } from './scene/rockets.js';
 import { GrenadeView } from './scene/grenades.js';
 import { throwOrigin, throwVelocity, smokeBlocks, GRENADE_KINDS, THROW } from '../../shared/grenades.js';
@@ -65,6 +68,9 @@ const ENGINE_RANGE = 80; // m: so weit hört man Motoren
 const MAX_ENGINES = 4; // gleichzeitig laufende Motorgeräusche
 const STEP_RANGE = 30; // m: so weit hört man Schritte anderer Figuren
 const CAM_FOLLOW_AFTER = 1200; // ms ohne Umsehen, dann dreht die Kamera hinter das Fahrzeug
+export const KILLCAM_SECONDS = 5; // so viele Sekunden vor dem Ausscheiden zeigt die Killcam
+const SNAPSHOT_KEEP = 200; // Snapshots im Puffer (~13 s bei 15/s): reicht für Killcam und deren Wiedergabe
+const REPLAY_FX = new Set(['t', 'm', 'h']); // in der Killcam erneut abgespielt: Schüsse, Hiebe, Treffer
 
 const escapeKey = (s) => s.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]);
 
@@ -147,6 +153,7 @@ export class Game {
     this.heldMap = new HeldMap(this.camera); // große Karte in der Hand (Taste M)
     this.heldGren = new HeldGrenade(this.camera); // Granate in der Hand: Stift ziehen, ausholen, werfen
     this.climbHands = new ClimbHands(this.camera); // Klettern: Hände greifen die Wand hoch, Waffe ist weg
+    this.heldHeal = new HeldHeal(this.camera); // Heil-Item in beiden Händen (Verband, Medikit, Schildtrank)
     this.heldGren.onPin = () => this.sfx.grenadePin();
     this.heldGren.onRelease = () => { this.localThrowCd = THROW.cooldown; }; // Wurfpause wie auf dem Server
     this.mapOpen = false;
@@ -267,7 +274,7 @@ export class Game {
       clearTimeout(this.rebuildTimer);
       this.rebuildTimer = setTimeout(() => {
         if (!this.menu || this.active) return;
-        const selected = this.menu.selected;
+        const selected = this.menu.selectedId;
         this.hideMenuScene();
         this.showMenuScene(selected);
       }, 350);
@@ -293,22 +300,40 @@ export class Game {
       this.camera.updateProjectionMatrix();
     }
     const menu=this.menu;
-    if (menu.selected === selectedId) return;
+    // Skins der Figur und der Waffe (Hauptmenü und Skin-Auswahl); weapon = gezeigte Waffe (Code wie im Snapshot)
+    const look = this.menuLook || {};
+    const key = `${selectedId}|${look.skin || ''}|${look.weaponSkin || ''}`;
+    if (menu.selected === key) {
+      menu.models.get(key).setWeapon(look.weapon || 0);
+      return;
+    }
+    const sameFigure = menu.selectedId === selectedId;
     if (menu.selected) menu.models.get(menu.selected).root.visible = false;
-    if (!menu.models.has(selectedId)) {
-      const model = new CharacterModel(selectedId, { nameTag: false });
+    if (!menu.models.has(key)) {
+      const model = new CharacterModel(selectedId, { nameTag: false, skin: look.skin, weaponSkin: look.weaponSkin });
       model.root.position.set(0, menu.world.heightAt(0, -5.6)+0.05, -5.6);
       model.shadow.visible = true;
       model.shadow.position.y = 0.012;
       model.shadow.material.opacity = 0.5;
-      model.setWeapon(0);
       this.scene.add(model.root);
-      menu.models.set(selectedId,model);
+      menu.models.set(key,model);
     }
-    menu.selected = selectedId;
-    menu.models.get(selectedId).root.visible = true;
-    menu.angle = -0.32;
-    menu.drag = 0;
+    menu.selected = key;
+    menu.selectedId = selectedId;
+    const model = menu.models.get(key);
+    model.root.visible = true;
+    model.setWeapon(look.weapon || 0);
+    // Nur ein Skin-Wechsel: Drehung beibehalten
+    if (!sameFigure) {
+      menu.angle = -0.32;
+      menu.drag = 0;
+    }
+  }
+
+  // Skins und gezeigte Waffe der Figur im Hauptmenü (Skin-Auswahl zeigt die Waffe in der Hand)
+  setMenuLook(look) {
+    this.menuLook = { ...look };
+    if (this.menu?.selectedId) this.showMenuScene(this.menu.selectedId);
   }
 
   inspectCharacter(delta, view) {
@@ -530,6 +555,10 @@ export class Game {
   // ---------- Partie starten/beenden ----------
 
   start(data) {
+    // Markierungen (Pings) der letzten Partie entfernen
+    this.marks ??= new Pings(document.getElementById('pings'));
+    this.marks.clear();
+    this.markSeq = 0;
     this.cleanup();
     this.hideMenuScene();
     this.myId = data.you;
@@ -563,7 +592,7 @@ export class Game {
     this.players = new Map();
     for (const p of data.players) {
       const mate = this.mates.has(p.id);
-      const model = new CharacterModel(p.character, { name: p.name, isBot: p.bot, nameTag: p.id !== this.myId && !mate });
+      const model = new CharacterModel(p.character, { name: p.name, isBot: p.bot, nameTag: p.id !== this.myId && !mate, skin: p.skin?.[0], weaponSkin: p.skin?.[1] });
       this.scene.add(model.root);
       this.players.set(p.id, {
         ...p, model, alive: true, kills: 0, hp: 100, armor: 0, flags: FLAG.ALIVE | FLAG.GLIDING,
@@ -579,6 +608,11 @@ export class Game {
     }
     this.loot = new Map();
     for (const it of data.loot) this.addLoot(it);
+    // Zerstörbare Holzdeckung und Versorgungskisten (1.42.0)
+    this.breakables = new BreakablesView(this.world, this.scene);
+    this.airdrops = new AirdropView(this.scene, this.world, { effects: this.effects, sfx: this.sfx });
+    this.airdrops.onNew = (d) => this.onAirdrop(d);
+    this.healShown = null;
     // Fahrzeuge der Karte (Tokio: Autos und Motorräder, Bergtal: Motorräder)
     this.vehicles = new Map();
     this.seatOf = new Map(); // Spieler-ID → { v: Fahrzeug-ID, seat: Platz } (aus dem letzten Snapshot)
@@ -590,6 +624,8 @@ export class Game {
     this.lastKeys = 0;
 
     this.snapshots = [];
+    this.fxLog = []; // Schüsse, Hiebe und Treffer der letzten Sekunden (Killcam)
+    this.killcam = null;
     this.clock.reset();
     const mine = data.players.find((p) => p.id === this.myId);
     this.myStats = characterStats(mine?.character);
@@ -678,6 +714,11 @@ export class Game {
   }
 
   cleanup() {
+    if (this.killcam) {
+      this.killcam = null;
+      this.hud.killcam(null);
+    }
+    this.marks?.clear();
     if (this.players) {
       for (const p of this.players.values()) {
         p.model.dispose();
@@ -685,6 +726,10 @@ export class Game {
       }
     }
     if (this.loot) for (const l of this.loot.values()) disposeObject(l.mesh);
+    this.breakables?.dispose();
+    this.breakables = null;
+    this.airdrops?.dispose();
+    this.airdrops = null;
     if (this.worldGroup) this.disposeWorldGroup(this.worldGroup);
     if (this.zoneMesh) this.zoneMesh.wall.removeFromParent();
     if (this.dragon) this.dragon.dispose();
@@ -761,7 +806,12 @@ export class Game {
     for (const arr of common.v || []) vmap.set(arr[0], arr);
     this.snapshots.push({ t: common.t, players: map, vehicles: vmap });
     this.onVehicles(vmap);
-    if (this.snapshots.length > 40) this.snapshots.shift();
+    // Für die Killcam rund 13 s aufheben (15 Snapshots/s): 5 s vor dem Ausscheiden plus die Wiedergabezeit
+    if (this.snapshots.length > SNAPSHOT_KEEP) this.snapshots.shift();
+    if (common.fx) {
+      for (const f of common.fx) if (REPLAY_FX.has(f.k)) this.fxLog.push({ t: common.t, f });
+      while (this.fxLog.length && this.fxLog[0].t < common.t - 14) this.fxLog.shift();
+    }
     this.zone = common.z;
     this.aliveCount = common.a;
     this.aliveTeams = common.ta ?? common.a;
@@ -790,6 +840,8 @@ export class Game {
 
     if (common.la) for (const it of common.la) this.addLoot(it);
     if (common.lr) for (const id of common.lr) this.removeLoot(id);
+    if (common.ad) this.airdrops.sync(common.ad);
+    if (common.bk) for (const id of common.bk) this.breakWood(id);
     if (common.fx) for (const f of common.fx) this.handleFx(f);
     if (me) this.reconcile(me);
   }
@@ -817,13 +869,17 @@ export class Game {
   reconcile(me) {
     const prevMe = this.me;
     this.me = me;
+    this.healAge = 0; // Heilfortschritt seit diesem Snapshot im Bild weiterzählen
     const held = me.sl[me.ac];
     this.predictedAmmo = held ? held[1] : 0;
     this.activeSlot = me.ac;
     this.syncReload(me, held);
     if (prevMe) {
       const countAmmo = (m) => m.sl.reduce((a, s) => a + (s ? s[1] : 0), 0);
-      if (me.hp > prevMe.hp || me.ar > prevMe.ar || countAmmo(me) > countAmmo(prevMe) || me.sl.filter(Boolean).length > prevMe.sl.filter(Boolean).length
+      // LP und Schild steigen jetzt durch Heil-Items (eigener Klang), Westen und Helme haben ebenfalls einen eigenen
+      const countHeals = (m) => (m.hi ? m.hi[0] + m.hi[1] + m.hi[2] : 0);
+      if (countAmmo(me) > countAmmo(prevMe) || me.sl.filter(Boolean).length > prevMe.sl.filter(Boolean).length
+        || countHeals(me) > countHeals(prevMe)
         || (me.gr && prevMe.gr && me.gr[0] + me.gr[1] > prevMe.gr[0] + prevMe.gr[1])) this.sfx.pickup();
     }
     // Eigenes Fahrzeug (am Steuer oder als Mitfahrer) und Platz
@@ -842,6 +898,97 @@ export class Game {
       const p = this.players.get(this.myId);
       if (p) this.prediction.blendFrom(p.pos);
     }
+  }
+
+  // ---------- Ausrüstung, Heilung, Holzdeckung, Versorgungskisten (1.42.0) ----------
+
+  // Taste Q (req -2: passendes Item), 5/6/7 (Index). Liefert h für die Eingabe (Index + 1) oder 0.
+  // Q während einer Heilung bricht sie ab (gleiches Item noch einmal).
+  healRequest(req, canControl) {
+    if (req === -1 || !canControl || !this.me || !this.local) return 0;
+    const me = this.me;
+    const s = { hp: me.hp, maxHp: this.myStats?.hp ?? 100, armor: me.ar, vest: me.eq ? me.eq[0] : 0, heals: me.hi || [0, 0, 0] };
+    if (me.hl) return (req === -2 ? me.hl[0] : req) + 1;
+    const i = req === -2 ? pickHeal(s) : req;
+    if (i < 0) {
+      this.hud.toast(s.heals.some((n) => n > 0) ? 'Already at full health and shield' : 'No healing items');
+      return 0;
+    }
+    const H = HEALS[HEAL_KINDS[i]];
+    if (!s.heals[i]) {
+      this.hud.toast(`No ${H.name.toLowerCase()}s`);
+      return 0;
+    }
+    if (!healUseful(i, s)) {
+      this.hud.toast(H.shield ? (s.vest ? 'Shield is already full' : 'You need a vest for shield') : 'Health is already full');
+      return 0;
+    }
+    if (this.local.drive) {
+      this.hud.toast('Can’t heal while driving');
+      return 0;
+    }
+    return i + 1;
+  }
+
+  handleGearFx(f) {
+    if (f.k === 'wh') {
+      // Klinge trifft Holz
+      const at = this.tmpV.set(f.x, f.y, f.z);
+      this.effects.impact(at, '#c99a5e', 6);
+      this.sfx.woodHit(this.sfx.spot(f.x, f.z, 40, 1, f.y));
+      return;
+    }
+    const self = f.s === this.myId;
+    const p = this.players.get(f.s);
+    const spot = self ? 1 : p ? this.sfx.spot(p.pos.x, p.pos.z, 25, 0.8, p.pos.y) : 0;
+    if (f.k === 'eq') {
+      if (self) {
+        this.sfx.gearOn(f.t === 1);
+        this.hud.toast(`${f.t === 1 ? 'Helmet' : 'Vest'} ${TIER_NAMES[f.r]} equipped`);
+      }
+      return;
+    }
+    // Heilen: Anfang (e 0), fertig (e 1), abgebrochen (e 2)
+    if (f.e === 0 && spot) this.sfx.healStart(f.n, spot);
+    if (f.e === 1) {
+      if (spot) this.sfx.healDone(f.n, spot);
+      if (p && p.inView) {
+        const at = this.tmpV.copy(p.pos).setY(p.pos.y + 1.1);
+        this.effects.impact(at, f.n === 2 ? '#6fb8ff' : '#7dff9a', 8);
+        this.effects.star(at, f.n === 2 ? '#bfe2ff' : '#d8ffe0', 0.6);
+      }
+    }
+  }
+
+  // Holzteil zerbrochen (Server). War es schon durch die eigene Fahrzeugvorhersage weg, nur noch das Bild
+  breakWood(id) {
+    const fresh = breakBreakable(this.world, id);
+    if (!this.breakables || this.breakables.shattered?.has(id)) return;
+    this.breakables.shattered = this.breakables.shattered || new Set();
+    this.breakables.shattered.add(id);
+    const b = this.world.breakables[id];
+    // Bretter fliegen vom nächsten Schützen weg (grob: von der Kamera weg)
+    const push = b ? this.tmpV2.set(b.x - this.camera.position.x, 0, b.z - this.camera.position.z).normalize() : null;
+    this.breakables.shatter(id, this.effects, push);
+    if (b) this.sfx.woodBreak(this.sfx.spot(b.x, b.z, 70, 1, b.y0 + 1));
+    void fresh;
+  }
+
+  // Eigenes Fahrzeug bricht in der Vorhersage durch Holz: gleich zeigen (der Server meldet es kurz danach)
+  updateVehicleBreaks() {
+    const v = this.prediction?.state?.drive;
+    if (!v?.broke?.length) return;
+    for (const id of v.broke) this.breakWood(id);
+    v.broke.length = 0;
+  }
+
+  // Neue Versorgungskiste: Hinweis, Klang
+  onAirdrop(d) {
+    if (!this.myAlive && this.spectateId === null) return;
+    const me = this.players.get(this.myId);
+    const dist = me ? Math.round(Math.hypot(d.x - me.pos.x, d.z - me.pos.z)) : 0;
+    this.hud.center('Supply drop incoming', `Red smoke · ${dist} m · legendary loot`, 3200);
+    this.sfx.airdropAlert();
   }
 
   // Eigenes Ein- und Aussteigen (vom Server bestätigt). seat 0 = am Steuer, > 0 = Mitfahrer
@@ -886,6 +1033,8 @@ export class Game {
   }
 
   handleFx(f) {
+    // Killcam: Schüsse, Hiebe und Treffer kommen aus der Aufnahme (replayKillcamFx), nicht live
+    if (this.killcam && !this.replaying && REPLAY_FX.has(f.k)) return;
     if (this.training) this.training.onFx(f, this.myId, (id) => this.trainingTarget(id));
     if (f.k === 'dn' || f.k === 'rs' || f.k === 'rv') {
       this.handleTeamFx(f);
@@ -937,6 +1086,10 @@ export class Game {
       this.handleGrenadeFx(f);
       return;
     }
+    if (f.k === 'hl' || f.k === 'eq' || f.k === 'wh') {
+      this.handleGearFx(f);
+      return;
+    }
     if (f.k === 'vd') {
       // Treffer auf eine Karosserie
       const at = this.tmpV.set(f.x, f.y, f.z);
@@ -953,8 +1106,14 @@ export class Game {
       if (f.h === 2 || f.h === 3) {
         this.effects.impact(to, f.h === 3 ? '#ffd36b' : '#fff2b0', 3);
         this.effects.star(to, '#fff6c8', 0.5);
+      } else if (f.h === 4) {
+        // Holzdeckung getroffen: Splitter
+        this.effects.impact(to, '#c99a5e', 5);
+        this.effects.dust(to, 2, '#e0c9a6', 0.5);
+        this.sfx.woodHit(this.sfx.spot(to.x, to.z, 45, 1, to.y));
       }
-      if (f.s === this.myId || !p || !p.inView) return; // eigene Schüsse lokal dargestellt; unsichtbare Schützen ohne Leuchtspur
+      // Eigene Schüsse lokal dargestellt; unsichtbare Schützen ohne Leuchtspur. Killcam: alles aus der Aufnahme
+      if (!p || (!this.replaying && (f.s === this.myId || !p.inView)) || (this.replaying && !p.model.root.visible && this.specFp !== p)) return;
       // Beim Zuschauen in der Ich-Sicht kommt der Schuss aus der Mündung des Waffenbilds (die Figur ist ausgeblendet)
       const vm = this.specVm(p);
       const from = vm ? viewPointToWorld(vm, vm.muzzle, this.camera) : p.model.muzzleWorldPosition(new THREE.Vector3());
@@ -982,24 +1141,24 @@ export class Game {
       if (f.s !== this.myId && p && p.inView) this.airJumpPuff(p, this.camera.position.distanceTo(p.pos));
     } else if (f.k === 'm') {
       const p = this.players.get(f.s);
-      if (p && f.s !== this.myId) {
+      if (p && (f.s !== this.myId || this.replaying)) {
         p.model.swing();
         this.sfx.shotAt('blade', p.pos.x, p.pos.z);
       }
     } else if (f.k === 'h') {
       const v = this.players.get(f.v);
-      if (v && (v.inView || f.v === this.myId)) {
+      if (v && (v.inView || f.v === this.myId || this.replaying)) {
         v.model.flashHit();
         const hitPos = this.tmpV.copy(v.pos).add(new THREE.Vector3(0, f.hs ? 1.7 : 1.2, 0));
         this.effects.star(hitPos, f.hs ? '#ffe27a' : '#ffffff', f.hs ? 1.6 : 1.15);
         this.effects.impact(hitPos, '#ff7aa8', 4);
       }
-      if (f.v === this.myId) {
+      if (f.v === this.myId && !this.replaying) {
         this.hud.damageFlash();
         this.sfx.hurt();
         this.trauma = Math.min(1, this.trauma + 0.3 + Math.min(0.4, f.d / 120));
       }
-      if (f.a === this.myId && v) {
+      if (f.a === this.myId && v && !this.replaying) {
         this.hud.hitmarker(!!f.hs);
         this.sfx.hit(!!f.hs);
         const sp = this.tmpV.copy(v.pos).add(new THREE.Vector3((Math.random() - 0.5) * 0.6, 2.1, 0)).project(this.camera);
@@ -1333,7 +1492,7 @@ export class Game {
     if (!this.active || feed.down) return; // Niederschlagen ist noch kein Ausscheiden
     if (this.training && feed.training && feed.killerId === this.myId) this.training.onDown();
     if (feed.victimId === this.myId) this.killerId = feed.killerId;
-    if (this.spectateId === feed.victimId) {
+    if (this.spectateId === feed.victimId && !this.killcam) {
       // Im Team zuerst einem anderen Teammitglied zuschauen
       const mate = this.aliveMate(feed.victimId);
       this.spectateId = mate ? mate.id : feed.killerId && this.players.get(feed.killerId)?.alive ? feed.killerId : null;
@@ -1347,6 +1506,42 @@ export class Game {
       if (p && p.alive && id !== except) return p;
     }
     return null;
+  }
+
+  // ---------- Markierungen (Pings) ----------
+
+  // Eigene Markierung unter dem Fadenkreuz setzen (Taste Q / mittlere Maustaste). Im Team geht sie an alle
+  // Teammitglieder, im Solo sieht man sie nur selbst.
+  requestMark() {
+    if (!this.active || this.ended || !this.myAlive || !this.world || !this.players || !this.marks) return null;
+    this.camera.updateMatrixWorld();
+    const origin = this.camera.getWorldPosition(new THREE.Vector3());
+    const dir = this.camera.getWorldDirection(new THREE.Vector3());
+    const target = pickPingTarget({
+      world: this.world, origin, dir, players: this.players, myId: this.myId, mates: this.mates, loot: this.loot, vehicles: this.vehicles,
+    });
+    if (!target) {
+      this.hud.toast('Nothing to mark there, it is too far away.', 1500);
+      return null;
+    }
+    const m = { m: -(++this.markSeq), by: this.myId, ...target };
+    const color = this.mateColors.get(this.myId) || '#fff3a8';
+    const ping = this.marks.add(m, { name: 'You', ...pingInfo(m, { loot: this.loot, vehicles: this.vehicles, color }) });
+    this.sfx.ping(target.k);
+    if (this.teamSize > 1) {
+      const r = (v) => Math.round(v * 100) / 100;
+      this.net.socket?.emit('mark', { k: target.k, t: target.t, x: r(target.x), y: r(target.y), z: r(target.z) });
+    }
+    return ping;
+  }
+
+  // Markierung eines Teammitglieds (vom Server)
+  onMark(m) {
+    if (!this.active || !this.players || !this.marks || !m || !this.mates.has(m.by)) return null;
+    const from = this.players.get(m.by);
+    const ping = this.marks.add(m, { name: from?.name || '?', ...pingInfo(m, { loot: this.loot, vehicles: this.vehicles, color: this.mateColors.get(m.by) || '#fff3a8' }) });
+    if (ping) this.sfx.ping(m.k);
+    return ping;
   }
 
   // Große Karte (Taste M) auf- oder zuklappen. Nur lebend und solange die Partie läuft.
@@ -1374,6 +1569,7 @@ export class Game {
   // Letzte Person übrig: alles läuft in Zeitlupe weiter, die Steuerung bleibt aktiv
   onFinale(data) {
     if (!this.active) return;
+    this.endKillcam();
     this.finale = data;
     this.timeScale = data.scale;
     this.prediction.timeScale = data.scale;
@@ -1382,6 +1578,7 @@ export class Game {
   }
 
   onMatchEnd() {
+    this.endKillcam();
     this.ended = true;
     this.setMapOpen(false);
     this.timeScale = 1;
@@ -1399,7 +1596,8 @@ export class Game {
 
   onClick() {
     if (!this.active || this.ended) return;
-    if (!this.myAlive) this.nextSpectate();
+    if (this.killcam) this.endKillcam(); // Klick überspringt die Killcam
+    else if (!this.myAlive) this.nextSpectate();
   }
 
   nextSpectate() {
@@ -1427,6 +1625,8 @@ export class Game {
     }
     const yaw = ((this.input.yaw % TWO_PI) + TWO_PI) % TWO_PI;
     const inp = { s: ++this.seq, k: keys, y: yaw, p: Math.max(-MAX_PITCH, Math.min(MAX_PITCH, this.input.pitch)), w };
+    const h = this.healRequest(this.input.takeHealRequest(), canControl);
+    if (h) inp.h = h;
     // Ansichtszeit: Zu diesem Serverzeitpunkt sieht der Spieler die Gegner gerade (Lag-Ausgleich beim Treffen)
     if (this.timeOffset !== null) inp.v = Math.max(0, Math.round((this.serverNow() - this.clock.delay) * 1000) / 1000);
     this.net.sendInput(inp);
@@ -1571,6 +1771,9 @@ export class Game {
     this.updateCamera(dt);
     this.sfx.setListener(this.camera);
     this.updateWorldFx(sdt);
+    this.breakables?.update(sdt);
+    this.airdrops?.update(sdt, this.serverNow(), this.time);
+    this.updateVehicleBreaks();
     this.updateHud(dt);
     this.paperFigures();
     this.pipeline.render();
@@ -1685,6 +1888,68 @@ export class Game {
     }
   }
 
+  // Darstellungszeit für Figuren und Fahrzeuge: normal kurz hinter dem Server, in der Killcam die Sekunden vor dem Ausscheiden
+  viewTime() {
+    const now = performance.now() / 1000;
+    const K = this.killcam;
+    if (!K) return this.clock.renderTime(now);
+    const t = K.from + (now - K.wall0);
+    if (t > K.to) {
+      this.endKillcam();
+      return this.clock.renderTime(now);
+    }
+    return t;
+  }
+
+  // Wird die Figur gerade lebend gezeigt? (In der Killcam zählt der Stand in der Aufnahme)
+  shownAlive(p) {
+    return !!p && (this.killcam ? !!p.shownAlive : p.alive);
+  }
+
+  // ---------- Killcam ----------
+
+  // Nach dem Ausscheiden durch eine andere Figur: die letzten Sekunden aus ihren Augen noch einmal zeigen.
+  // d = Daten aus "eliminated" (killer, t). Liefert true, wenn die Aufnahme reicht und die Killcam läuft.
+  startKillcam(d) {
+    const k = d?.killer;
+    if (!this.active || this.ended || !k || k.id === this.myId || !this.snapshots.length) return false;
+    const end = Math.min(d.t ?? Infinity, this.snapshots[this.snapshots.length - 1].t);
+    const first = this.snapshots.find((sn) => sn.t >= end - KILLCAM_SECONDS && sn.players.has(k.id));
+    if (!first || end - first.t < 1.2) return false; // Die Figur war vorher (fast) nicht zu sehen
+    this.killcam = { killerId: k.id, info: k, from: first.t, to: end + 0.35, wall0: performance.now() / 1000, fxAt: first.t };
+    this.spectateId = k.id;
+    this.headT = 0;
+    this.hud.killcam(k, this.players.get(k.id)?.character);
+    return true;
+  }
+
+  endKillcam() {
+    if (!this.killcam) return;
+    this.killcam = null;
+    this.hud.killcam(null);
+    // Danach wie gewohnt zuschauen: Teammitglied, sonst die Figur, die ausgeschaltet hat (falls sie noch lebt)
+    const mate = this.aliveMate();
+    const killer = this.players.get(this.killerId);
+    this.spectateId = mate ? mate.id : killer && killer.alive ? killer.id : null;
+    for (const p of this.players.values()) p.shownAlive = p.alive;
+  }
+
+  // Aufgezeichnete Schüsse, Hiebe und Treffer zur Zeit der Killcam abspielen
+  replayKillcamFx(t) {
+    const K = this.killcam;
+    if (!K) return;
+    this.replaying = true;
+    try {
+      for (const e of this.fxLog) {
+        if (e.t <= K.fxAt || e.t > t) continue;
+        this.handleFx(e.f);
+      }
+    } finally {
+      this.replaying = false;
+    }
+    K.fxAt = Math.max(K.fxAt, t);
+  }
+
   interpolated(id, renderT) {
     const pair = pickSnapshots(this.snapshots, renderT);
     if (!pair) return null;
@@ -1728,7 +1993,7 @@ export class Game {
   // Fahrzeuge bewegen (eigenes aus der Vorhersage, fremde interpoliert), Rauch, Motorgeräusche
   updateVehicles(dt, realDt) {
     if (!this.vehicles?.size) return;
-    const renderT = this.clock.renderTime(performance.now() / 1000);
+    const renderT = this.viewTime();
     const D = this.myAlive ? this.local?.drive : null;
     const rideId = this.myAlive ? this.local?.passenger?.id : 0;
     const cam = this.camera.position;
@@ -1816,7 +2081,8 @@ export class Game {
   }
 
   updatePlayers(dt) {
-    const renderT = this.clock.renderTime(performance.now() / 1000);
+    const renderT = this.viewTime();
+    this.replayKillcamFx(renderT);
     // Sichtbereich der Kamera (Stand des letzten Bilds; der Rand in CULL_NEAR und im Radius fängt Drehungen ab)
     this.camera.updateMatrixWorld();
     _frustum.setFromProjectionMatrix(_projView.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse.copy(this.camera.matrixWorld).invert()));
@@ -1835,6 +2101,7 @@ export class Game {
       let lean = false; // Mitfahrer lehnt sich zum Schießen aus dem Autofenster
       let twist = 0; // Oberkörperdrehung gegenüber der Sitzrichtung
       let downed = false;
+      let alive = p.alive; // in der Killcam: Stand in der Aufnahme
       if (p.marker) p.marker.sprite.visible = false;
       if (p.id === this.myId && this.local && this.myAlive) {
         if (this.local.drive) car = this.vehicles.get(this.local.drive.id) || null;
@@ -1885,8 +2152,10 @@ export class Game {
         const s = this.interpolated(p.id, renderT);
         if (!s) {
           m.root.visible = false;
+          p.shownAlive = this.killcam ? false : p.alive;
           continue;
         }
+        if (this.killcam) alive = (s.flags & FLAG.ALIVE) !== 0;
         if (!p.seen) {
           p.prev.set(s.x, s.y, s.z);
           p.seen = true;
@@ -1928,6 +2197,7 @@ export class Game {
         p.sprinting = sprint;
         p.crouching = crouch;
       }
+      p.shownAlive = alive;
       // Geschwindigkeit und Bewegungsrichtung relativ zur Blickrichtung (für Lauf-, Rückwärts- und Seitwärtsschritte)
       const inv = 1 / Math.max(dt, 1e-3);
       const vx = (p.pos.x - p.prev.x) * inv;
@@ -1948,7 +2218,7 @@ export class Game {
       p.vy += (Math.max(-30, Math.min(30, vyRaw)) - p.vy) * Math.min(1, dt * 14);
       p.prev.copy(p.pos);
       // Staub bei Landung und beim Sprinten
-      if (p.alive && !gliding) {
+      if (alive && !gliding) {
         const wet = grounded && p.pos.y < WATER_LEVEL;
         if (wet && (p.airTime > 0.3 || p.speed>0.6) && this.camera.position.distanceToSquared(p.pos)<35**2) {
           p.dustT -= dt;
@@ -1996,7 +2266,7 @@ export class Game {
         }
       }
       p.airTime = grounded || gliding ? 0 : p.airTime + dt;
-      m.root.visible = p.alive || this.time - p.deadAt < 6;
+      m.root.visible = alive || this.time - p.deadAt < 6;
       m.root.position.copy(p.pos);
       // Das Pflaster im Zentrum liegt 5 cm über dem Gelände.
       if (grounded && Math.hypot(p.pos.x,p.pos.z)<13.5) m.root.position.y+=0.05;
@@ -2025,12 +2295,12 @@ export class Game {
         }
       }
       const gap = p.pos.y - groundHeight(this.world, p.pos.x, p.pos.z, p.pos.y);
-      m.shadow.visible = p.alive && !riding && gap < 4 && gap > -0.15;
+      m.shadow.visible = alive && !riding && gap < 4 && gap > -0.15;
       m.shadow.position.y = 0.028 - gap;
       m.shadow.material.opacity = 0.54 * (1 - THREE.MathUtils.clamp(gap / 4, 0, 1));
       m.setWeapon(p.weapon);
       // Eigene Figur bei sehr naher Kamera ausblenden (z. B. an Wänden)
-      if (p.id === this.myId) m.root.visible = m.root.visible && (this.viewDist > 1.0 || this.headCamId === p.id);
+      if (p.id === this.myId && !this.killcam) m.root.visible = m.root.visible && (this.viewDist > 1.0 || this.headCamId === p.id);
       const camD2 = p.pos.distanceToSquared(this.camera.position);
       const distant = p.id !== this.myId && camD2 > 55 ** 2;
       p.climb = climb; // Zuschauen in der Ich-Sicht: Kletterhände der beobachteten Figur
@@ -2043,15 +2313,15 @@ export class Game {
       if (culled) m.root.visible = false;
       p.idleDt = (p.idleDt || 0) + dt;
       if (!culled || p.idleDt >= 0.1) {
-        m.update(Math.min(p.idleDt, 0.25), { distant, heightAt:this.world.heightAt, speed: riding ? 0 : p.speed, moveF: p.moveF, moveR: p.moveR, vy: riding ? 0 : p.vy, grounded: grounded || riding, gliding, freefall, alive: p.alive, pitch: p.pitch, sprint, crouch, slide, riding, climb, downed: downed && p.alive, twist, seated: !!car && hasCabin(car.type) && (car.type === 'sport' ? 'low' : true), bars: !!car && car.type === 'moto' && seat === 0, grips: car && seat === 0 ? (p.grips = car.model.driverGrips(p.grips)) : null });
+        m.update(Math.min(p.idleDt, 0.25), { distant, heightAt:this.world.heightAt, speed: riding ? 0 : p.speed, moveF: p.moveF, moveR: p.moveR, vy: riding ? 0 : p.vy, grounded: grounded || riding, gliding, freefall, alive: alive, pitch: p.pitch, sprint, crouch, slide, riding, climb, downed: downed && alive, twist, seated: !!car && hasCabin(car.type) && (car.type === 'sport' ? 'low' : true), bars: !!car && car.type === 'moto' && seat === 0, grips: car && seat === 0 ? (p.grips = car.model.driverGrips(p.grips)) : null });
         p.idleDt = 0;
       }
-      p.downed = downed && p.alive;
+      p.downed = downed && alive;
       if (m.nameTag) {
         const d = p.pos.distanceTo(this.camera.position);
-        m.nameTag.visible = p.alive && d < 45 && !this.inSmoke(p.pos) && this.headCamId !== p.id;
+        m.nameTag.visible = alive && d < 45 && !this.inSmoke(p.pos) && this.headCamId !== p.id;
       }
-      if (p.marker && p.alive) {
+      if (p.marker && alive) {
         // Teammitglied: Markierung über dem Kopf (am Boden tiefer und rot), nicht direkt vor der Kamera
         const d = p.pos.distanceTo(this.camera.position);
         p.marker.sprite.visible = d > 3.5 && !this.ended;
@@ -2076,7 +2346,7 @@ export class Game {
       riding = this.riding;
     } else {
       const s = this.players.get(this.spectateId);
-      if (s && s.alive) target = s.pos;
+      if (this.shownAlive(s)) target = s.pos;
       else {
         const me = this.players.get(this.myId);
         target = me ? me.pos : null;
@@ -2134,7 +2404,7 @@ export class Game {
     // Freier Fall, Schirm, Fahrersitz und Zuschauen: Kamera in den Augen der Figur (headCam). Auf dem Drachen bleibt
     // die Schulterkamera (Überblick über die Karte); nach dem Absprung fährt sie langsam in den Kopf (HEAD_BLEND_JUMP).
     this.headCamWanted = this.firstPerson && !this.ended && !fpWanted
-      ? (this.myAlive ? (this.local && !riding && (gliding || drive) ? this.myId : null) : (this.players.get(this.spectateId)?.alive ? this.spectateId : null))
+      ? (this.myAlive ? (this.local && !riding && (gliding || drive) ? this.myId : null) : (this.shownAlive(this.players.get(this.spectateId)) ? this.spectateId : null))
       : null;
     this.headJump = this.myAlive && gliding && !riding;
     this.fpT = THREE.MathUtils.clamp(this.fpT + (fpWanted ? dt * 4 : -dt * 3), 0, 1);
@@ -2349,7 +2619,12 @@ export class Game {
     const me0 = spec || this.players.get(this.myId);
     const climbing = !!(this.viewDist < 1.0 && this.heldMap.t <= 0 && !this.mapOpen && (spec ? spec.climb : this.myAlive && !this.ended && this.local?.climbing));
     this.climbHands.update(dt, { climbing, vy: spec ? spec.vy || 0 : this.local?.vy || 0, pitch: this.camera.rotation.x, def: me0?.model.def || null });
-    const down = Math.max(THREE.MathUtils.smootherstep(this.heldGren.weaponDown, 0, 1), THREE.MathUtils.smootherstep(this.climbHands.k, 0, 0.6));
+    // Heil-Item in den Händen (nur die eigene Figur, nicht beim Zuschauen)
+    this.healAge = (this.healAge || 0) + dt;
+    const healing = !spec && this.myAlive && !this.ended && this.me?.hl && this.viewDist < 1.0 && !this.mapOpen ? this.me.hl : null;
+    if (healing) this.healShown = [healing[0], healing[1] + (this.healAge || 0), healing[2]];
+    this.heldHeal.update(dt, healing ? this.healShown : null, (spec || this.players.get(this.myId))?.model.def || null);
+    const down = Math.max(THREE.MathUtils.smootherstep(this.heldGren.weaponDown, 0, 1), THREE.MathUtils.smootherstep(this.climbHands.k, 0, 0.6), THREE.MathUtils.smootherstep(this.heldHeal.t, 0, 0.7));
     const show = !!(id && this.viewDist < 1.0 && !this.mapOpen && this.heldMap.t <= 0 && down < 0.98 && (spec || (this.scopeT > 0 && aimable) || this.fpT > 0.5));
     this.vmKick = Math.max(0, this.vmKick - dt * 9);
     this.vmSwing = Math.max(0, this.vmSwing - dt / 0.34);
@@ -2370,14 +2645,15 @@ export class Game {
     }
     const me = spec || this.players.get(this.myId);
     const def = me?.model.def || null;
-    const key = `${id}:${held[2] || 0}:${def?.id}:${weaponModelEpoch()}`;
+    const wskin = me?.model.weaponSkin || null;
+    const key = `${id}:${held[2] || 0}:${def?.id}:${def?.skin || ''}:${wskin || ''}:${weaponModelEpoch()}`;
     if (this.viewModel?.key !== key) {
       if (this.viewModel) {
         this.camera.remove(this.viewModel.group);
         disposeObject(this.viewModel.group);
       }
       if (this.viewModel?.id !== id) this.vmBolt = 0; // Waffe gewechselt: Durchladen abgebrochen
-      this.viewModel = { key, id, ...createViewModel(id, held[2] || 0, def) };
+      this.viewModel = { key, id, ...createViewModel(id, held[2] || 0, def, wskin) };
       this.camera.add(this.viewModel.group);
     }
     const vm = this.viewModel;
@@ -2555,6 +2831,16 @@ export class Game {
       hud.setHealth(me.hp, me.ar, downed ? DOWN_HP : this.myStats?.hp, downed);
       hud.setReload(this.localReload ? Math.min(1, this.localReload.el / this.localReload.plan.time) : null);
       hud.setSlots(me.sl, this.activeSlot, [this.predictedMag, this.predictedAmmo], me.gr, [this.input.binds.label('frag'), this.input.binds.label('smoke')]);
+      // Ausrüstung und Heil-Items (1.42.0)
+      const b = this.input.binds;
+      hud.setGear(me.eq ? me.eq[0] : 0, me.eq ? me.eq[1] : 0);
+      hud.setHeals(me.hi || [0, 0, 0], [b.label('bandage'), b.label('medkit'), b.label('potion')], me.hl ? me.hl[0] : -1, b.label('heal'));
+      const hl = this.myAlive && !this.ended ? me.hl : null;
+      if (hl) {
+        const H = HEALS[HEAL_KINDS[hl[0]]];
+        const el = Math.min(hl[2], hl[1] + (this.healAge || 0));
+        hud.setHealing({ name: H.name, left: Math.max(0, hl[2] - el), progress: el / hl[2], shield: hl[0] === 2 });
+      } else hud.setHealing(null);
       if (me.hp < this.lastHp && me.out) hud.damageFlash(0.35);
       this.lastHp = me.hp;
       hud.setNavigation(this.zone, this.myAlive ? this.local : null, this.input.yaw, !!me.out);
@@ -2591,6 +2877,10 @@ export class Game {
       // Wiederbeleben hat Vorrang vor dem Aufnehmen (gleiche Taste)
       prompt = `[${this.input.binds.label('use')}] Revive: ${reviveMate.name}`;
       hud.setPromptColor('#5ff2a0');
+    } else if (this.myAlive && this.local && !this.local.gliding && !drive && !downed && me && this.airdrops?.nearest(this.local)) {
+      // Versorgungskiste öffnen (gleiche Taste wie Aufnehmen)
+      prompt = `[${this.input.binds.label('use')}] Open supply drop`;
+      hud.setPromptColor('#ff8a7a');
     } else if (this.myAlive && this.local && !this.local.gliding && !drive && !downed && me) {
       let best = null;
       let bestD = (PICKUP_RANGE + 0.2) ** 2;
@@ -2646,7 +2936,8 @@ export class Game {
     if (!this.myAlive && !this.ended) {
       const s = this.players.get(this.spectateId);
       const teamText = this.mates.has(this.spectateId) ? ' (your team)' : '';
-      hud.setSpectate(s && s.alive ? `Spectating ${s.name}${teamText} · click: next player` : 'Spectator mode');
+      if (this.killcam) hud.setSpectate(null); // die Killcam hat ihre eigene Leiste
+      else hud.setSpectate(s && s.alive ? `Spectating ${s.name}${teamText} · click: next player` : 'Spectator mode');
     } else {
       hud.setSpectate(null);
     }
@@ -2665,6 +2956,13 @@ export class Game {
     for (const id of this.mates) {
       const p = this.players.get(id);
       if (p && p.alive && p.seen) markers.push({ x: p.pos.x, z: p.pos.z, color: p.downed ? '#c4392f' : this.mateColors.get(id), r: 4.5, ring: true });
+    }
+    if (this.airdrops) markers.push(...this.airdrops.markers());
+    // Markierungen (Pings): im Bild und als Raute auf den Karten
+    if (this.marks) {
+      this.camera.updateMatrixWorld();
+      this.marks.update(this.camera, selfP && this.myAlive ? selfP.pos : this.camera.position, this.loot);
+      markers.push(...this.marks.markers());
     }
     this.minimap.draw(selfP && this.myAlive ? { x: selfP.pos.x, z: selfP.pos.z } : null, this.input.yaw, this.zone, markers, dragonPos);
     this.updateHeldMap(dt, selfP, markers, dragonPos);
