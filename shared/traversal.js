@@ -111,6 +111,7 @@ function highAnchors(world, rand) {
   const out = [];
   for (const d of world.decor) {
     if (d.type === 'tower') out.push({ x: d.x, z: d.z, y: d.y0 + d.deck + 0.3, half: 2.3, kind: 'tower' });
+    else if (d.type === 'lighthouse') out.push({ x: d.x, z: d.z, y: d.y0 + d.deck + 0.3, half: d.gallery, kind: 'lighthouse' });
     else if (d.type === 'building' && d.h >= 10 && Math.min(d.hx, d.hz) >= 5) out.push({ x: d.x, z: d.z, y: d.y0 + d.h, hx: d.hx, hz: d.hz, kind: 'roof' });
   }
   if (world.map.kind !== 'city') {
@@ -169,9 +170,11 @@ function placeZiplines(world, rand, count, used, freeOf) {
       const ux = Math.cos(ang), uz = Math.sin(ang);
       // Mast oben: an der Kante der Plattform bzw. des Dachs in Richtung des unteren Endes
       let ax = A.x, az = A.z;
-      if (A.kind === 'tower') {
-        ax += ux * 1.2;
-        az += uz * 1.2;
+      if (A.kind === 'tower' || A.kind === 'lighthouse') {
+        // Leuchtturm: Mast am Rand der Galerie, außerhalb des Laternenraums
+        const o = A.kind === 'lighthouse' ? 2.4 : 1.2;
+        ax += ux * o;
+        az += uz * o;
       } else if (A.kind === 'roof') {
         const e = Math.min((A.hx - 1) / Math.max(1e-6, Math.abs(ux)), (A.hz - 1) / Math.max(1e-6, Math.abs(uz)));
         ax += ux * e;

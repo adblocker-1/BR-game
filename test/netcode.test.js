@@ -140,8 +140,8 @@ test('Echte Verbindung: bei zwei Eingaben pro Bild kommt jede an (früher nur je
   assert.ok(oldWay < 80, `alter Weg verliert Eingaben (${oldWay} von 80 angekommen)`);
 });
 
-test('Protokoll 27: Replays, Anti-Cheat; davor gesammelte Eingaben, Ping-Messung, Granaten, Magazine, Drachenhöhe, Klettern mit Sprungtaste, Markierungen, Chat, Party, Westen/Helme/Heil-Items, Airdrops, zerstörbare Holzdeckung, Ranked/Skins/Killcam, Wetter, Training, Rucksäcke, Waffenaufsätze, Seilrutschen/Sprungpads/Funktürme/Fähigkeiten, Event-Modi/Aufgaben', () => {
-  assert.equal(PROTOCOL_VERSION, 27);
+test('Protokoll 28: Karte Schneeinsel; davor Replays, Anti-Cheat, gesammelte Eingaben, Ping-Messung, Granaten, Magazine, Drachenhöhe, Klettern mit Sprungtaste, Markierungen, Chat, Party, Westen/Helme/Heil-Items, Airdrops, zerstörbare Holzdeckung, Ranked/Skins/Killcam, Wetter, Training, Rucksäcke, Waffenaufsätze, Seilrutschen/Sprungpads/Funktürme/Fähigkeiten, Event-Modi/Aufgaben', () => {
+  assert.equal(PROTOCOL_VERSION, 28);
 });
 
 // ---------- Uhr und Puffer ----------

@@ -6,6 +6,18 @@
 
 export const CHANGELOG = [
   {
+    version: '1.52.0',
+    date: '2026-12-19',
+    title: 'New map: Snow Island',
+    changes: [
+      { type: 'neu', text: 'New map Snow Island: a frozen island of 700 × 700 m for 60 players and rounds of about 7 minutes. Pick it in the map selection next to Mountain Valley, Cherry Grove and Tokyo, in solo, duo and squad, in public matches, ranked and private lobbies.' },
+      { type: 'neu', text: 'Snow lies everywhere, pine forests cover the hills and the island ends in a rocky coast with icy shallows and drifting ice floes. The weather is clear, foggy or snowing, never rain.' },
+      { type: 'neu', text: 'Places to fight over: Polar Station, Frost Lodge and Ice Archive, the Ice Fort and Frost Keep ruins, Fish Market, Glacier Quarry, Hunters Camp, Sled Camp and villages with wells and shrines.' },
+      { type: 'neu', text: 'Three red and white lighthouses on the coast: climb up to the gallery for a wide view, and ride the zipline back down. Jeeps and motorbikes stand near the villages, plus jump pads and radio towers.' },
+      { type: 'besser', text: 'The zone on Snow Island always closes over land, not out on the sea.' },
+    ],
+  },
+  {
     version: '1.49.1',
     date: '2026-12-19',
     title: 'Replays show shield domes and radio towers',

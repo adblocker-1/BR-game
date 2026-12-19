@@ -88,7 +88,7 @@ test('Partiestart schickt Tageszeit und Wetter mit, die KI-Sicht folgt ihnen', (
 });
 
 test('Trainingskarte: nicht in der Kartenwahl, flache Bahn, alle Ziele vom Start aus sichtbar', () => {
-  assert.deepEqual(MAP_IDS, ['bergtal', 'kirschhof', 'tokio']);
+  assert.deepEqual(MAP_IDS, ['bergtal', 'kirschhof', 'tokio', 'schneeinsel']);
   assert.equal(getMap('training').id, 'training');
   assert.equal(sanitizeMode('training'), 'training');
   assert.equal(sanitizeMode('anything'), 'single');

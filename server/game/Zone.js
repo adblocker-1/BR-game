@@ -10,6 +10,8 @@ export class Zone {
     this.move = move;
     this.half = map ? map.half : ARENA_HALF;
     this.finalDps = map?.zone?.finalDps ?? ZONE_FINAL_DPS;
+    // Insel (Schneeinsel): Zonenmitte bleibt über Land, nicht draußen im Meer
+    this.island = map?.island?.r ?? 0;
     this.phase = 0; // Index der aktuellen Phase
     this.stage = 'wait'; // wait | shrink | move (Endzone wandert) | final
     this.timer = phases.length ? phases[0].wait : 0;
@@ -33,6 +35,7 @@ export class Zone {
     const lim = Math.max(0, this.half - p.radius - 4);
     cx = Math.max(-lim, Math.min(lim, cx));
     cz = Math.max(-lim, Math.min(lim, cz));
+    [cx, cz] = this.onIsland(cx, cz, p.radius);
     return { cx, cz, r: p.radius };
   }
 
@@ -96,6 +99,14 @@ export class Zone {
     this.pickHop();
   }
 
+  // Mitte höchstens so weit draußen, dass der Kreis zum größten Teil über der Insel liegt
+  onIsland(cx, cz, r) {
+    if (!this.island) return [cx, cz];
+    const max = Math.max(0, this.island * 0.78 - r * 0.6);
+    const d = Math.hypot(cx, cz);
+    return d > max ? [cx * max / d, cz * max / d] : [cx, cz];
+  }
+
   pickHop() {
     const a = this.rand() * Math.PI * 2;
     const d = this.move.hop * this.move.speed * (0.6 + this.rand() * 0.4);
@@ -105,6 +116,7 @@ export class Zone {
       cz: Math.max(-lim, Math.min(lim, this.cz + Math.sin(a) * d)),
       r: this.from.r * Math.max(0, this.timer - this.move.hop) / this.move.time,
     };
+    [this.to.cx, this.to.cz] = this.onIsland(this.to.cx, this.to.cz, this.to.r);
   }
 
   updateMove(dt) {

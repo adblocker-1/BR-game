@@ -4,7 +4,7 @@
 
 Kumo Royale is an original, anime-inspired 3D battle royale for desktop browsers. Every match is played in first person, in single player against AI or online with other people. Free seats are always filled with AI opponents, so a match never waits for a full lobby.
 
-- **Three maps:** Mountain Valley (50 players), Cherry Grove (32 players, quick rounds) and Tokyo (100 players), plus a training ground.
+- **Four maps:** Mountain Valley (50 players), Cherry Grove (32 players, quick rounds), Tokyo (100 players) and Snow Island (60 players), plus a training ground.
 - **Solo, Duo and Squad**, with knock-downs, revives, pings, team chat, parties, friends and private lobbies.
 - **Accounts with progression:** levels, achievements, skins, profile page, leaderboard and Ranked seasons.
 - **Runs on one Node.js server:** game, API and WebSocket share one port. SQLite stores accounts and statistics. No external service is needed at runtime.
@@ -50,7 +50,7 @@ Before the main menu you sign in, create an account (only a username and a passw
 ![Main menu with character, map and mode selection](docs/screenshots/main-menu.jpg)
 
 1. **Character (left):** six characters with different stats and an ability on `V`. Drag the 3D model to turn it.
-2. **Map and mode (right):** pick Mountain Valley, Cherry Grove or Tokyo, then Solo, Duo or Squad.
+2. **Map and mode (right):** pick Mountain Valley, Cherry Grove, Tokyo or Snow Island, then Solo, Duo or Squad.
 3. **Play:** *Single player* starts at once against AI. *Multiplayer* joins public matchmaking for the chosen map and mode. The *Ranked* switch (accounts only) and the *Training* button sit below.
 4. **Private games:** "+ Private lobby" creates a lobby with its own code. Anyone who enters that code under *Room code* joins it.
 5. **Top bar:** What's new (in-game changelog), Friends, Quests, Leaderboard, Replays, Profile and Settings.
@@ -127,11 +127,14 @@ In Duo and Squad there is no friendly fire. A player who loses all health is kno
 
 ![Motorbike, jeep and sports car](docs/screenshots/vehicles.jpg)
 
-Tokyo has jeeps, sports cars and motorbikes, Mountain Valley has motorbikes, and Cherry Grove has no vehicles. `F` gets in and out and `X` switches seats. Passengers can lean out and shoot. Vehicles take damage and explode when destroyed.
+Tokyo has jeeps, sports cars and motorbikes, Snow Island has jeeps and motorbikes, Mountain Valley has motorbikes, and Cherry Grove has no vehicles. `F` gets in and out and `X` switches seats. Passengers can lean out and shoot. Vehicles take damage and explode when destroyed.
 
 ### More features
 
 - **Tokyo** has a Shinkansen on the elevated railway, ruins and fires that hurt.
+- **Snow Island** is always snowy, with pine forests, a coast with ice floes and three lighthouses you can climb (with a zipline back down). The zone always closes over land.
+
+  ![Lighthouse on Snow Island](docs/screenshots/snow-island.jpg)
 - **Moving around:** sprint, slide, double jump, climbing walls (hold `Space`), ziplines, jump pads, and radio towers that bring eliminated teammates back by parachute (Duo and Squad).
 - **Day and night, rain, fog, snow and storm** change from match to match.
 - **Killcam:** after you are eliminated you see the last 5 seconds from your opponent's view.
@@ -240,7 +243,7 @@ Interpolates other players                  • matchmaking, lobbies, parties (R
 - **Shared code (`shared/`).** Map generator (deterministic per seed), movement, collision, vehicles and ray tests run on server *and* client. The client predicts its own movement exactly and reconciles it with the server.
 - **Single player** is a private room on the same server: one human plus AI up to the map's player count. It works without other browsers.
 - **Multiplayer** uses public matchmaking per map and team size, private lobbies with a code, or a party (up to 4 people, joined by code or invitation).
-- **Player count comes from the map:** Mountain Valley 50, Cherry Grove 32, Tokyo 100. Free seats are always filled with AI, and only full teams are formed (for example 48 instead of 50 in Squad). A full Tokyo match costs about 1.5 ms per tick.
+- **Player count comes from the map:** Mountain Valley 50, Cherry Grove 32, Tokyo 100, Snow Island 60. Free seats are always filled with AI, and only full teams are formed (for example 48 instead of 50 in Squad). A full Tokyo match costs about 1.5 ms per tick.
 - **Anti-cheat:** the server checks movement, fire rate and other values. Matches with cheats do not count, and players are kicked (`ANTICHEAT`).
 - **Visibility filter against wallhacks:** each player only receives positions of enemies they can actually see (line of sight, up to 260 m, always within 22 m).
 - **Models, animations, effects and sounds** are mostly generated in code. Painted textures, tree and weapon models are fixed files in the repository (see [section 13](#13-assets-licences-and-claude-code-skills)).

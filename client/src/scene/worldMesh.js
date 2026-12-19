@@ -13,7 +13,7 @@ import { CITY_TERRAIN_GLSL } from '../../../shared/city.js';
 import { buildCityGround, addCityDecor, buildCitySkyline, cityGlowMaterials } from './city.js';
 import { buildAmbience, buildFires } from './ambience.js';
 import { mulberry32 } from '../../../shared/rng.js';
-import { HILL_BASE, HILL_VAR } from '../../../shared/world.js';
+import { HILL_BASE, HILL_VAR, ISLAND_SEA } from '../../../shared/world.js';
 
 // GLSL-Portierung von shared/world.js -> terrainHeight (für Gras und Wasser), je Karte erzeugt
 const MAX_HILLS = 24;
@@ -49,11 +49,26 @@ function terrainGlsl(world) {
       float d = length(p - k.xy);
       if (d < k.z) v += k.w * smoothstep(k.z, k.z * uHillTop[i], d);
     }
+    ${islandGlsl(world)}
     float f = ${(WATER_LEVEL - 0.05).toFixed(3)};
     if (v < f) v = f - 0.45 * (1.0 - exp((v - f) * 1.5));
     return v;
   }
 `;
+}
+
+// Inselküste (shared/world.js -> islandRadius, ISLAND_SEA)
+function islandGlsl(world) {
+  const I = world.island;
+  if (!I) return '';
+  const n = (v) => v.toFixed(4);
+  return `
+    {
+      float ia = atan(p.y, p.x);
+      float iR = ${n(I.r)} * (1.0 + 0.06 * sin(3.0 * ia + ${n(I.p1)}) + 0.035 * sin(5.0 * ia + ${n(I.p2)}) + 0.02 * sin(11.0 * ia + ${n(I.p3)}));
+      float it = 1.0 - smoothstep(iR - ${n(I.shore)}, iR, length(p)); // = smoothstep(iR, iR - shore, d) in JS
+      v = ${n(ISLAND_SEA)} + (v - ${n(ISLAND_SEA)}) * it;
+    }`;
 }
 
 // Kuppen der Welt als Shader-Uniforms (gleiche Formel wie shared/world.js -> terrainHeight)
@@ -218,7 +233,10 @@ export function buildWorldMesh(world, { grass = 60000, reflections = false, terr
 
   const city = world.map?.kind === 'city';
   // Stadt: gemalter Straßenplan statt Wiese, kein Gras und keine Wildblumen
+  const low = grass === 0; // niedrige Grafikstufe (kein Gras eingestellt)
   if (city) grass = 0;
+  // Schneeinsel: Gras und Wildblumen lägen ohnehin unter der Schneedecke
+  if (world.map?.snowy) grass = 0;
   const land = city ? null : landscapeMap(world);
   if (city) {
     const ground = buildCityGround(world, terrainStep);
@@ -229,7 +247,7 @@ export function buildWorldMesh(world, { grass = 60000, reflections = false, terr
     group.add(buildTerrain(world, land, terrainStep));
     shrineFlags(group, animated, world);
   }
-  plantValley(group, world, animated, grass === 0, tile('bark.jpg'));
+  plantValley(group, world, animated, low, tile('bark.jpg'));
   if (grass > 0) wildflowers(world,group,land);
   const water = buildWater(world, reflections);
   group.userData.water = water;
@@ -313,6 +331,9 @@ export function buildWorldMesh(world, { grass = 60000, reflections = false, terr
         break;
       case 'tower':
         addTower(b, fine, d);
+        break;
+      case 'lighthouse':
+        addLighthouse(b, fine, d);
         break;
       case 'shrine':
         addShrine(b, fine, d);
@@ -580,6 +601,37 @@ function addWell(b, fine, d, stoneMat) {
 }
 
 // Wachturm: vier Pfosten, Plattform (zum Landen), Geländer, Spitzdach, Leiter und Laterne
+// Leuchtturm (Schneeinsel): rot-weiß gestreifter Turm, Galerie mit Geländer (begehbar, shared/world.js -> LIGHTHOUSE),
+// gläserner Laternenraum mit Licht und Kuppeldach
+function addLighthouse(b, fine, d) {
+  const { x, z, y0: y, deck, r } = d;
+  const bands = 5;
+  const h = deck / bands;
+  for (let i = 0; i < bands; i++) {
+    const r0 = r * (1.18 - 0.18 * (i / bands)), r1 = r * (1.18 - 0.18 * ((i + 1) / bands));
+    b.add(new THREE.CylinderGeometry(r1, r0, h, 20), mat(x, y + h * (i + 0.5), z), i % 2 ? '#c83b3b' : '#f3f1ec');
+  }
+  b.add(new THREE.CylinderGeometry(r * 1.32, r * 1.4, 0.7, 20), mat(x, y + 0.35, z), '#6e6a73');
+  // Tür und Fenster
+  fine.add(new THREE.BoxGeometry(0.1, 1.9, 1.0), mat(x + r * 1.17, y + 1.25, z), '#4a3a36');
+  for (const k of [0.35, 0.65]) fine.add(new THREE.BoxGeometry(0.1, 0.7, 0.5), mat(x - r * (1.15 - 0.18 * k), y + deck * k, z), '#2f4a63');
+  // Galerie: quadratische Plattform genau wie der Kollider (Oberkante = y0 + deck + 0,3), Geländer an den Kanten
+  const g = d.gallery;
+  b.add(new THREE.BoxGeometry(g * 2, 0.3, g * 2), mat(x, y + deck + 0.15, z), '#3d3f48');
+  for (const [ax, az, rot] of [[0, -g, 0], [0, g, 0], [-g, 0, Math.PI / 2], [g, 0, Math.PI / 2]]) {
+    b.add(new THREE.BoxGeometry(g * 2, 0.08, 0.08), mat(x + ax, y + deck + 1.3, z + az, 0, rot, 0), '#2c2e36');
+    for (let t = -g + 0.3; t < g; t += 0.75) {
+      const ox = rot ? 0 : t, oz = rot ? t : 0;
+      fine.add(new THREE.BoxGeometry(0.06, 1.0, 0.06), mat(x + ax + ox, y + deck + 0.8, z + az + oz), '#2c2e36');
+    }
+  }
+  // Laternenraum: Glas mit Licht, Kuppel, Spitze
+  b.add(new THREE.CylinderGeometry(1.3, 1.3, 0.5, 16), mat(x, y + deck + 0.55, z), '#c83b3b');
+  b.add(new THREE.CylinderGeometry(1.15, 1.15, 1.9, 12), mat(x, y + deck + 1.75, z), GLOW);
+  b.add(new THREE.SphereGeometry(1.35, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), mat(x, y + deck + 2.7, z), '#c83b3b');
+  fine.add(new THREE.ConeGeometry(0.18, 0.9, 8), mat(x, y + deck + 4.35, z), '#2c2e36');
+}
+
 function addTower(b, fine, d) {
   const y = d.y0;
   const top = d.deck + 2.6;
@@ -869,7 +921,9 @@ function buildTerrain(world, land, step = 1.5) {
 }
 
 function buildWater(world, reflections) {
-  const size = world.half * 2 + 24;
+  // Insel: das Meer reicht bis zum Horizont (statt Boden jenseits des Kartenrands)
+  const size = world.island ? 2600 : world.half * 2 + 24;
+  const I = world.island;
   const material = new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
@@ -907,7 +961,8 @@ function buildWater(world, reflections) {
       ${terrainGlsl(world)}
       #include <fog_pars_fragment>
       void main() {
-        float depth = ${WATER_LEVEL.toFixed(2)} - terrainH(vWorld);
+        ${I ? `float depth = length(vWorld) > ${(I.r * 1.15 + 5).toFixed(1)} ? 0.45 : ${WATER_LEVEL.toFixed(2)} - terrainH(vWorld);`
+          : `float depth = ${WATER_LEVEL.toFixed(2)} - terrainH(vWorld);`}
         if (depth < 0.0) discard;
         vec2 p = vWorld + 0.63 * sin(vWorld.yx * 0.71 + sin(vWorld*0.37)) + 0.17 * cos(vWorld * 4.2 + uTime*0.42);
         vec2 swell = vec2(sin(dot(p,vec2(1.7,2.1))+uTime*1.2), cos(dot(p,vec2(-2.2,0.8))-uTime));
@@ -930,6 +985,7 @@ function buildWater(world, reflections) {
         vec3 R = reflect(-V,normal);
         float fresnel = pow(1.-clamp(dot(normal,V),0.,1.),3.);
         vec3 bed = mix(vec3(0.13,0.27,0.22),vec3(0.016,0.147,0.16),smoothstep(0.,0.39,depth));
+        ${I ? 'bed = mix(bed, vec3(0.02, 0.1, 0.17), 0.75 * smoothstep(0.2, 0.44, depth)); // kaltes, tiefes Meer' : ''}
         vec3 sky = mix(uSkyLow,uSkyHigh,smoothstep(0.,0.58,R.y));
         if (mirror > 0. && projected.w > 0.) {
           vec2 uv = projected.xy / projected.w;
@@ -1177,6 +1233,11 @@ function buildOuterLand(world) {
   if (world.map?.kind === 'city') {
     ground.material.color.set('#4b5058');
     buildCitySkyline(skyline, world);
+  } else if (world.island) {
+    // Insel: ringsum Meer mit Eisschollen, die Berge stehen als ferne Küsten weiter draußen
+    ground.material.color.set('#1d3d50');
+    foothills(g,world);
+    iceFloes(g,world);
   } else {
     foothills(g,world);
     addPagoda(skyline,-80,-world.half-49,5);
@@ -1200,6 +1261,32 @@ function buildOuterLand(world) {
   g.userData.mountains = ring;
   g.userData.ground = ground;
   return g;
+}
+
+// Eisschollen auf dem Meer vor der Inselküste (nur Darstellung, jenseits der Kartengrenze und im flachen Wasser)
+function iceFloes(group, world) {
+  const rand = mulberry32(world.seed ^ 0x1cef);
+  const I = world.island;
+  const geo = new THREE.CylinderGeometry(1, 1.08, 1, 7);
+  const mat = new THREE.MeshLambertMaterial({ color: '#e9f1f8' });
+  const items = [];
+  const m = new THREE.Matrix4();
+  const q = new THREE.Quaternion();
+  for (let i = 0; i < 260 && items.length < 140; i++) {
+    const a = rand() * Math.PI * 2;
+    const d = I.r * 1.12 + 6 + rand() * 420;
+    const x = Math.cos(a) * d, z = Math.sin(a) * d;
+    // Innerhalb der Karte nur im Wasser (Kollision gibt es dort nicht, die Scholle ist flach)
+    if (Math.abs(x) < world.half + 4 && Math.abs(z) < world.half + 4 && world.heightAt(x, z) > WATER_LEVEL - 0.3) continue;
+    const r = 1.5 + rand() * rand() * 9;
+    q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rand() * Math.PI);
+    m.compose(new THREE.Vector3(x, WATER_LEVEL - 0.05, z), q, new THREE.Vector3(r, 0.35, r * (0.6 + rand() * 0.5)));
+    items.push(m.clone());
+  }
+  const mesh = new THREE.InstancedMesh(geo, mat, items.length);
+  items.forEach((it, i) => mesh.setMatrixAt(i, it));
+  mesh.receiveShadow = true;
+  group.add(mesh);
 }
 
 export const HEX_GLSL = `

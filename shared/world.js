@@ -235,7 +235,7 @@ function placeCoverAndNature({ world, isFree, occupy, isDry, addBox, addCyl }, r
     occupy(x, z, 2.2);
     addCyl(x, z, 0.45, 7, {
       type: 'tree',
-      kind: rand() < 0.55 ? 'cherry' : 'pine',
+      kind: rand() < 0.55 && !world.map.snowy ? 'cherry' : 'pine', // Schneeinsel: nur Nadelbäume
       scale: randRange(rand, 0.85, 1.25),
       rot: rand() * Math.PI * 2,
     });
@@ -268,7 +268,7 @@ function placeGroves({ world, isFree, occupy, isDry, addCyl }) {
     if (!isFree(x,z,2.1) || !isDry(x,z,0.6)) return;
     if (world.lootSpots.some(p=>Math.hypot(p.x-x,p.z-z)<1.6)) return;
     occupy(x,z,2.1);
-    addCyl(x,z,0.45,7,{type:'tree',kind:'cherry',scale,rot:grove()*Math.PI*2});
+    addCyl(x,z,0.45,7,{type:'tree',kind:world.map.snowy?'pine':'cherry',scale,rot:grove()*Math.PI*2});
   };
   for (const sign of [-1,1]) {
     for (const z of [-11,-4,4,11]) sapling(sign*(Math.abs(z)>6?11:14),z,1.05+grove()*0.38);
@@ -319,6 +319,7 @@ function hotspotSites(world) {
       const x = clamp(Math.cos(a) * d, -H + 50, H - 50);
       const z = clamp(Math.sin(a) * d, -H + 50, H - 50);
       if (world.districts.some((s) => Math.hypot(x - s.x, z - s.z) < Math.max(45, 85 * k))) continue;
+      if (world.island && Math.hypot(x, z) > islandRadius(world, x, z) - world.island.shore - 30) continue; // nicht ins Meer
       if (sites.some((s) => Math.hypot(x - s.x, z - s.z) < Math.max(55, 110 * k))) continue;
       sites.push({ ...t, x, z });
       break;
@@ -404,6 +405,36 @@ function placeHotspot(placer, site, rand) {
   world.hotspots.push({ x, z, label: site.label, kind: site.kind });
 }
 
+// Leuchttürme an der Inselküste: kletterbarer Turm bis zur Galerie (Aussichtspunkt, Start für Seilrutschen)
+export const LIGHTHOUSE = { radius: 2.2, deck: 8.6, gallery: 2.9 };
+function placeLighthouses({ world, isFree, occupy, isDry }, rand) {
+  const n = world.map.lighthouses;
+  const start = rand() * Math.PI * 2;
+  for (let i = 0; i < n; i++) {
+    for (let tries = 0; tries < 30; tries++) {
+      const a = start + (i / n) * Math.PI * 2 + randRange(rand, -0.35, 0.35);
+      const ux = Math.cos(a), uz = Math.sin(a);
+      // Vom Strand landeinwärts bis zum ersten trockenen, freien Platz
+      let x = 0, z = 0, ok = false;
+      for (let d = islandRadius(world, ux, uz) - 12; d > 120; d -= 4) {
+        x = ux * d; z = uz * d;
+        if (world.heightAt(x, z) > WATER_LEVEL + 1.2 && isFree(x, z, 6) && isDry(x, z, 4)) { ok = true; break; }
+      }
+      if (!ok) continue;
+      occupy(x, z, 7);
+      const L = LIGHTHOUSE;
+      const base = Math.min(world.heightAt(x - 2, z - 2), world.heightAt(x + 2, z - 2), world.heightAt(x - 2, z + 2), world.heightAt(x + 2, z + 2)) - 0.3;
+      world.colliders.push({ t: 'c', x, z, r: L.radius, h: L.deck + 0.3, y0: base, climbTop: base + L.deck + 0.3 });
+      world.colliders.push({ t: 'b', x, z, hx: L.gallery, hz: L.gallery, h: 0.3, y0: base + L.deck, type: 'roof' });
+      // Laternenraum oben (nicht kletterbar, versperrt die Mitte der Galerie)
+      world.colliders.push({ t: 'c', x, z, r: 1.3, h: 3.2, y0: base + L.deck + 0.3 });
+      world.decor.push({ type: 'lighthouse', x, z, y0: base, deck: L.deck, r: L.radius, gallery: L.gallery });
+      world.lootSpots.push({ x: x + ux * 4, z: z + uz * 4, kind: 'tower' }, { x: x - uz * 4, z: z + ux * 4, kind: 'tower' });
+      break;
+    }
+  }
+}
+
 const STALL_COLORS = ['#d94f5c', '#f2b134', '#3a7ca5', '#5c946e', '#8a5cc2'];
 
 // Deckungsnester im offenen Gelände: L-förmige Mauerecken, Heuballen, Kistenpaare
@@ -452,11 +483,17 @@ export function createWorld(seed, mapId) {
     lootSpots: [],
     hotspots: [],
     hills: [],
+    island: null,
     grid: new Map(),
     _stamp: 0,
     _query: [],
     breakables: [], // zerstörbare Holzdeckung (shared/gear.js BREAKABLE), Index = ID
   };
+  // Inselküste (Schneeinsel): Form der Küstenlinie aus eigenem Zufallsstrom
+  if (map.island) {
+    const ir = mulberry32(world.seed ^ 0x15a7d);
+    world.island = { r: map.island.r, shore: map.island.shore, p1: ir() * 6.283, p2: ir() * 6.283, p3: ir() * 6.283 };
+  }
   let placer;
   if (map.kind === 'city') {
     world.heightAt = (x, z) => cityHeight(world, x, z);
@@ -488,6 +525,7 @@ export function createWorld(seed, mapId) {
     placeVillages(placer, rand);
     placeLandmarks(placer, rand);
     placeCoverNests(placer, mulberry32(world.seed ^ 0xc0e5));
+    if (map.lighthouses) placeLighthouses(placer, mulberry32(world.seed ^ 0x119d7));
     placeCoverAndNature(placer, rand);
     placeOpenLootAndFlowers(world, rand);
     placeGroves(placer);
@@ -583,7 +621,24 @@ export function terrainHeight(world, x, z) {
     if (d2 >= k.r * k.r) continue;
     v += k.h * smoothstep(k.r, k.r * k.top, Math.sqrt(d2));
   }
+  // Insel: zur Küste hin fällt das Gelände ins Meer ab (shared/maps.js -> island)
+  const I = world.island;
+  if (I) {
+    const R = islandRadius(world, x, z);
+    const t = smoothstep(R, R - I.shore, d);
+    v = ISLAND_SEA + (v - ISLAND_SEA) * t;
+  }
   return floorBelowWater(v);
+}
+
+// Meeresboden vor der Insel (unter WATER_LEVEL, floorBelowWater macht daraus flaches Wasser)
+export const ISLAND_SEA = WATER_LEVEL - 2.5;
+
+// Küstenlinie: Abstand vom Mittelpunkt in Richtung (x, z), mit drei Wellen je Umlauf (Buchten und Landzungen)
+export function islandRadius(world, x, z) {
+  const I = world.island;
+  const a = Math.atan2(z, x);
+  return I.r * (1 + 0.06 * Math.sin(3 * a + I.p1) + 0.035 * Math.sin(5 * a + I.p2) + 0.02 * Math.sin(11 * a + I.p3));
 }
 
 // Senken auslaufen lassen: unterhalb der Wasserlinie wird der Boden flach (Teiche bleiben knöcheltief)

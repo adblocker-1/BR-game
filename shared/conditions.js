@@ -2,6 +2,7 @@
 // dasselbe aus (der Server schickt es zusätzlich in matchStart mit). Eigener Zufallsstrom, Welt, Beute und
 // Zone eines Seeds bleiben dadurch unverändert.
 import { mulberry32, pickWeighted } from './rng.js';
+import { MAPS } from './maps.js';
 
 export const TIMES = ['day', 'morning', 'evening', 'night'];
 export const WEATHERS = ['clear', 'rain', 'fog', 'snow', 'storm'];
@@ -9,6 +10,8 @@ export const WEATHERS = ['clear', 'rain', 'fog', 'snow', 'storm'];
 // Anteile (Annahme): meistens Tag und klar, Nacht in gut jeder fünften Partie
 const TIME_WEIGHTS = [['day', 45], ['morning', 15], ['evening', 20], ['night', 20]];
 const WEATHER_WEIGHTS = [['clear', 45], ['rain', 17], ['fog', 14], ['snow', 12], ['storm', 12]];
+// Schneeinsel (Karte mit snowy): kein Regen, dafür oft Schneefall; Schneedecke liegt immer (client/src/scene/weather.js)
+const SNOWY_WEIGHTS = [['clear', 45], ['fog', 17], ['snow', 38]];
 
 export const TIME_LABELS = { day: 'Day', morning: 'Morning', evening: 'Sunset', night: 'Night' };
 export const WEATHER_LABELS = { clear: 'Clear', rain: 'Rain', fog: 'Fog', snow: 'Snow', storm: 'Storm' };
@@ -23,7 +26,8 @@ export const CLEAR_DAY = Object.freeze({ time: 'day', weather: 'clear' });
 export function matchConditions(seed, mapId = null) {
   if (mapId === 'training') return CLEAR_DAY; // Trainingsplatz: im Spiel per Taste umschaltbar
   const rand = mulberry32((seed >>> 0) ^ 0x3a7e11c5);
-  return { time: pickWeighted(rand, TIME_WEIGHTS), weather: pickWeighted(rand, WEATHER_WEIGHTS) };
+  const time = pickWeighted(rand, TIME_WEIGHTS);
+  return { time, weather: pickWeighted(rand, MAPS[mapId]?.snowy ? SNOWY_WEIGHTS : WEATHER_WEIGHTS) };
 }
 
 // Unbekannte Werte (z. B. von einem älteren Server) fallen auf Tag und klar zurück

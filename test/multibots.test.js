@@ -56,8 +56,8 @@ test('Mehrspieler: mehrere Menschen, einer geht vor dem Start, Rest wird trotzde
   assert.equal(room.humans.length, 2);
 });
 
-test('Teilnehmer je Karte: Bergtal 50, Kirschhof 32, Tokio 100, auch im Einzelspieler', () => {
-  const want = { bergtal: 50, kirschhof: 32, tokio: 100 };
+test('Teilnehmer je Karte: Bergtal 50, Kirschhof 32, Tokio 100, Schneeinsel 60, auch im Einzelspieler', () => {
+  const want = { bergtal: 50, kirschhof: 32, tokio: 100, schneeinsel: 60 };
   for (const [id, n] of Object.entries(want)) {
     assert.equal(getMap(id).maxPlayers, n);
     assert.ok(n <= MAX_PLAYERS_LIMIT);

@@ -122,6 +122,56 @@ export const MAPS = {
     // Shinkansen rast ein paar Mal pro Runde über die Hochbahn (shared/shinkansen.js)
     shinkansen: true,
   },
+
+  // Verschneite Insel (1.52.0): Tal-Aufbau mit Inselküste (Gelände fällt zum Meer ab), immer Schnee,
+  // nur Nadelbäume, Leuchttürme an der Küste. 700 × 700 m, 60 Teilnehmende, gut 7 Minuten.
+  schneeinsel: {
+    id: 'schneeinsel',
+    name: 'Snow Island',
+    tagline: 'Frozen island · 700 m · 7 minutes',
+    preview: 'schneeinsel.webp',
+    kind: 'valley',
+    half: 350,
+    singlePlayers: 60,
+    maxPlayers: 60,
+    snowy: true,
+    // Küstenlinie: mittlerer Radius r, Breite des Strandabfalls shore (siehe shared/world.js -> islandRadius)
+    island: { r: 300, shore: 38 },
+    lighthouses: 3,
+    districts: [
+      { x: 0, z: -98, name: 'Polar Station', label: 'Station', color: '#3a6c8c', style: 'school' },
+      { x: -142, z: 86, name: 'Frost Lodge', label: 'Lodge', color: '#874033', style: 'atelier' },
+      { x: 146, z: 78, name: 'Ice Archive', label: 'Archive', color: '#3c4a86', style: 'archive' },
+    ],
+    zone: {
+      phases: [
+        { wait: 60, shrink: 45, radius: 290, dps: 2 },
+        { wait: 45, shrink: 36, radius: 205, dps: 3 },
+        { wait: 34, shrink: 30, radius: 130, dps: 5 },
+        { wait: 25, shrink: 24, radius: 72, dps: 7 },
+        { wait: 18, shrink: 18, radius: 36, dps: 9 },
+        { wait: 12, shrink: 14, radius: 17, dps: 12 },
+      ],
+      move: { time: 60, hop: 7, speed: 3, dps: 15 },
+      finalDps: 20,
+    },
+    dragon: { offset: 130 },
+    // Jeeps und Motorräder bei Hütten, Brunnen und Schreinen
+    vehicles: { car: 7, moto: 10 },
+    breakables: { fences: 36, planks: 30 },
+    traversal: { ziplines: 8, pads: 10, beacons: 5 },
+    valley: {
+      villageRings: [0.24, 0.46, 0.66],
+      villageCounts: [4, 7, 9],
+      crates: 190, walls: 160, rocks: 230, trees: 620, openLoot: 200, flowers: 0,
+      towers: 9, shrines: 18, carts: 30, hills: 14, coverNests: 50,
+      hotspots: [
+        { kind: 'fort', label: 'Ice Fort' }, { kind: 'market', label: 'Fish Market' }, { kind: 'quarry', label: 'Glacier Quarry' },
+        { kind: 'camp', label: 'Hunters Camp' }, { kind: 'fort', label: 'Frost Keep' }, { kind: 'camp', label: 'Sled Camp' },
+      ],
+      hillStart: 110, hillFull: 230,
+    },
+  },
 };
 
 export const MAP_IDS = Object.keys(MAPS);

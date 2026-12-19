@@ -45,7 +45,7 @@ export const TDM = Object.freeze({
   respawn: 5, // Sekunden bis zum Wiedereinstieg
   protect: 2, // Sekunden ohne Schaden nach dem Wiedereinstieg
   zoneDps: 12, // Schaden je Sekunde außerhalb der Arena
-  arena: { bergtal: 105, kirschhof: 80, tokio: 105 }, // Radius der Arena je Karte
+  arena: { bergtal: 105, kirschhof: 80, tokio: 105, schneeinsel: 95 }, // Radius der Arena je Karte
   // Ausrüstung beim (Wieder-)Einstieg: zwei Waffen (Seltenheit selten), Weste Stufe 1, ein Verband, eine Sprenggranate
   loadouts: [['rifle', 'smg'], ['dmr', 'shotgun'], ['lmg', 'pistol'], ['autoshotgun', 'revolver']],
   rarity: 1,
