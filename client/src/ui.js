@@ -6,10 +6,12 @@ import { MAPS, getMap } from '../../shared/maps.js';
 import { sanitizeTeamSize, teamModeName, teamPlayerCount } from '../../shared/teams.js';
 import { mountSettingsTabs, mountGraphicsPanel } from './settingsUi.js';
 import { tierBadge } from './profile.js';
-import { HEAL_KINDS, HEALS, TIER_COLORS, vestShield } from '../../shared/gear.js';
+import { HEAL_KINDS, HEALS, TIER_COLORS, vestShield, healMax } from '../../shared/gear.js';
+import { ATTACHMENTS, attachList } from '../../shared/attachments.js';
 
 // Kleine Symbole für Weste und Helm (Stempel neben dem Namen)
 const VEST_SVG = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 1h2l1 1.5L7 1h2l2 2v8H1V3z"/></svg>';
+const BAG_SVG = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M4 1.2h4v1.6h1.2A1.8 1.8 0 0 1 11 4.6V11H1V4.6a1.8 1.8 0 0 1 1.8-1.8H4zm1 .9v.7h2v-.7z"/></svg>';
 const HELMET_SVG = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M1 8a5 5 0 0 1 10 0v1H1z"/><rect x="0" y="9" width="12" height="1.6"/></svg>';
 
 const $ = (id) => document.getElementById(id);
@@ -143,22 +145,27 @@ export class Hud {
   }
 
   // Weste und Helm neben dem Namen; die Schildplatten über der Westengrenze sind gesperrt (schraffiert)
-  setGear(vest, helmet) {
-    const key = `${vest}|${helmet}`;
+  setGear(vest, helmet, bp = 0) {
+    const key = `${vest}|${helmet}|${bp}`;
     if (this.cache.gear === key) return;
     this.cache.gear = key;
     const badge = (svg, t, name) => (t ? `<span class="gb" style="--tc:${TIER_COLORS[t]}" title="${name} level ${t}">${svg}${t}</span>` : '');
-    $('gear').innerHTML = badge(VEST_SVG, vest, 'Vest') + badge(HELMET_SVG, helmet, 'Helmet');
+    $('gear').innerHTML = badge(VEST_SVG, vest, 'Vest') + badge(HELMET_SVG, helmet, 'Helmet') + badge(BAG_SVG, bp, 'Backpack');
     $('armor-cap').style.setProperty('--locked', `${(1 - vestShield(vest) / MAX_ARMOR) * 100}%`);
     $('armor-cap').style.display = vest >= 3 ? 'none' : '';
   }
 
   // Heil-Items: Anzahl und Taste je Art; active = Index des gerade benutzten Items (oder -1)
-  setHeals(heals, keys, active = -1, healKey = 'Q') {
-    const key = `${heals.join(',')}|${keys.join(',')}|${active}|${healKey}`;
+  // bp = Rucksackstufe: so viele passen hinein (Anzeige „Anzahl/Höchstzahl“)
+  setHeals(heals, keys, active = -1, healKey = 'Q', bp = 0) {
+    const key = `${heals.join(',')}|${keys.join(',')}|${active}|${healKey}|${bp}`;
     if (this.cache.heals === key) return;
     this.cache.heals = key;
-    const chips = HEAL_KINDS.map((k, i) => `<div class="heal ${k}${heals[i] ? '' : ' empty'}${active === i ? ' on' : ''}" title="${HEALS[k].name}"><span class="hicon"></span><span class="n">${heals[i]}</span><span class="key">${escapeHtml(keys[i])}</span></div>`).join('');
+    const chips = HEAL_KINDS.map((k, i) => {
+      const max = healMax(i, bp);
+      return `<div class="heal ${k}${heals[i] ? '' : ' empty'}${heals[i] >= max ? ' full' : ''}${active === i ? ' on' : ''}" title="${HEALS[k].name} (backpack holds ${max})">`
+        + `<span class="hicon"></span><span class="n">${heals[i]}<small>/${max}</small></span><span class="key">${escapeHtml(keys[i])}</span></div>`;
+    }).join('');
     const any = heals.some((n) => n > 0);
     $('heals').innerHTML = chips + (any ? `<span class="qhint"><kbd>${escapeHtml(healKey)}</kbd> heal</span>` : '');
   }
@@ -200,17 +207,20 @@ export class Hud {
         html = `<span class="key">${i + 1}</span><span class="icon"></span><span class="info"><b class="name">empty</b></span><span class="ammo"></span>`;
       } else {
         const id = WEAPON_IDS[s[0]];
-        const W = weaponStats(id, s[2]);
+        const W = weaponStats(id, s[2], s[4]);
         const melee = W.type === 'melee';
         const [mag, all] = on ? predicted : [s[3] ?? s[1], s[1]];
         const low = !melee && on && mag <= Math.ceil((W.mag || 0) * 0.25);
-        // Trainingsplatz: Munition geht nie aus (Server füllt auf 999 auf), Vorrat als ∞
+        // Trainingsplatz: Munition geht nie aus (Server füllt immer auf), Vorrat als ∞
         const rest = Math.max(0, all - mag);
-        const ammo = melee ? '<big>∞</big>' : `<big>${mag}</big><small>/ ${rest >= 900 && document.body.classList.contains('training') ? '∞' : rest}</small>`;
+        const ammo = melee ? '<big>∞</big>' : `<big>${mag}</big><small>/ ${document.body.classList.contains('training') ? '∞' : rest}</small>`;
+        // Aufsätze als kleine Stempel unten am Waffenbild
+        const list = melee ? [] : attachList(W.att || 0);
+        const att = list.length ? `<span class="atts">${list.map((a) => `<i class="att" style="--ac:${ATTACHMENTS[a].color}" title="${ATTACHMENTS[a].name}">${ATTACHMENTS[a].short}</i>`).join('')}</span>` : '';
         const tier = melee ? '' : `<span class="tier">${RARITY_NAMES[W.rarity]}</span>`;
         cls += ` r${W.rarity}${low ? ' low' : ''}`;
         rc = RARITY_COLORS[W.rarity];
-        html = `<span class="key">${i + 1}</span><span class="icon wi-${id}" aria-hidden="true"></span>`
+        html = `<span class="key">${i + 1}</span><span class="icon wi-${id}" aria-hidden="true">${att}</span>`
           + `<span class="info">${tier}<b class="name">${W.name}</b></span><span class="ammo">${ammo}</span>`;
       }
       if (on) cls += ' active';

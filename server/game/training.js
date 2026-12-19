@@ -5,7 +5,7 @@
 import { CHARACTER_IDS } from '../../shared/characters.js';
 import { BASE_WEAPONS, capAmmo } from '../../shared/weapons.js';
 import { GRENADE_MAX } from '../../shared/grenades.js';
-import { RANGE_SPAWN, RANGE_TARGETS, TARGET_RESPAWN, RACK_RESPAWN, rackSpots, targetSpot } from '../../shared/training.js';
+import { RANGE_SPAWN, RANGE_TARGETS, TARGET_RESPAWN, RACK_RESPAWN, rackSpots, attachSpots, targetSpot } from '../../shared/training.js';
 
 // So viele Schuss hält jede Waffe im Training mindestens (Panzerfaust: so viele, wie sie tragen kann)
 const TRAINING_AMMO = 999;
@@ -38,6 +38,7 @@ export function placeTrainingPlayers(room) {
     p.chute = undefined;
     p.jumpChute = false;
     p.onGround = true;
+    p.bp = 3; // großer Rucksack: volle Munition für jede Waffe
     p.yaw = 0;
     p.lastInputAt = 0;
     p.hurtAt = -10;
@@ -46,8 +47,13 @@ export function placeTrainingPlayers(room) {
 
 // Waffenständer füllen
 export function spawnTrainingRacks(room) {
-  room.racks = rackSpots().map((s) => ({ ...s, id: 0, emptyAt: 0 }));
-  for (const s of room.racks) s.id = room.addLoot({ t: 'weapon', w: s.w, r: s.r, x: s.x, z: s.z }, false).id;
+  room.racks = [...rackSpots(), ...attachSpots()].map((s) => ({ ...s, id: 0, emptyAt: 0 }));
+  for (const s of room.racks) s.id = room.addLoot(rackItem(s), false).id;
+}
+
+// Beute eines Ständerplatzes: Waffe oder Aufsatz
+function rackItem(s) {
+  return s.t === 'attach' ? { t: 'attach', r: s.r, x: s.x, z: s.z } : { t: 'weapon', w: s.w, r: s.r, x: s.x, z: s.z };
 }
 
 export function tickTraining(room, dt) {
@@ -63,7 +69,7 @@ export function tickTraining(room, dt) {
     }
     if (!p.alive) continue;
     // Munition und Granaten nie leer (Magazine muss man trotzdem nachladen)
-    for (const s of p.slots) if (s && BASE_WEAPONS[s.w]?.type === 'gun') s.ammo = Math.max(s.ammo, capAmmo(s.w, TRAINING_AMMO));
+    for (const s of p.slots) if (s && BASE_WEAPONS[s.w]?.type === 'gun') s.ammo = Math.max(s.ammo, capAmmo(s.w, TRAINING_AMMO, p.bp, s.att));
     for (let k = 0; k < GRENADE_MAX.length; k++) p.gren[k] = GRENADE_MAX[k];
     if (p.hp < p.maxHp && time - (p.hurtAt ?? -10) > REGEN_DELAY) p.hp = Math.min(p.maxHp, p.hp + REGEN_PER_SECOND * dt);
   }
@@ -73,7 +79,7 @@ export function tickTraining(room, dt) {
     if (!s.emptyAt) s.emptyAt = time + RACK_RESPAWN;
     if (time < s.emptyAt) continue;
     s.emptyAt = 0;
-    s.id = room.addLoot({ t: 'weapon', w: s.w, r: s.r, x: s.x, z: s.z }).id;
+    s.id = room.addLoot(rackItem(s)).id;
   }
 }
 

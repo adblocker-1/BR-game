@@ -6,7 +6,8 @@
 // die Spielkamera, aber festes Sichtfeld und naher Clip. So sieht die Waffe bei jedem Sichtfeld (60–100°) und
 // jedem Zoom gleich aus und wird nie vom Clip der Spielkamera angeschnitten.
 import * as THREE from 'three';
-import { boltPhase, createWeaponMesh, holdOf, poseBolt, sightMount } from './weapons.js';
+import { boltPhase, createWeaponMesh, holdOf, poseBolt, sightMount, railOf } from './weapons.js';
+import { SIGHT_HEIGHT } from './attachments.js';
 import { makeGripHand, makeHand } from './wardrobe.js';
 import { forearm } from './characters.js';
 import { mesh, toon } from './toon.js';
@@ -166,17 +167,21 @@ function addHands(group, id, def) {
 }
 
 // Baut die Waffe samt Visier und (mit def) Händen. Rückgabe: Gruppe, Höhe der Visierlinie und Mündung (lokal)
-export function createViewModel(id, rarity, def = null, skin = null) {
-  const W = weaponStats(id, rarity);
+export function createViewModel(id, rarity, def = null, skin = null, att = 0) {
+  const W = weaponStats(id, rarity, att);
   const group = new THREE.Group();
-  const gun = createWeaponMesh(id, rarity, skin);
+  const gun = createWeaponMesh(id, rarity, skin, W.att || 0);
   group.add(gun);
   if (def) addHands(group, id, def);
   const m = sightMount(id) || MOUNT[id] || { y: 0.1, mid: -0.1 };
   const sight = W.aim?.sight || 'iron';
   let line = m.y;
+  const rail = W.aim?.attach ? railOf(id) : null;
   if (id === 'blade') {
     line = 0;
+  } else if (rail) {
+    // Visier-Aufsatz (sitzt schon am Modell, weapons.js): Visierlinie = Mitte seines Glases
+    line = rail.y + SIGHT_HEIGHT[W.aim.attach];
   } else if (sight === 'iron' && m.line !== undefined) {
     // Echtes Modell mit eigener Kimme und eigenem Korn: nur der Leuchtpunkt auf dem Korn kommt dazu
     line = m.line;

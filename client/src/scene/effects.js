@@ -6,6 +6,8 @@ import { HEX_GLSL } from './worldMesh.js';
 import { createWeaponMesh, weaponModelEpoch } from './weapons.js';
 import { createGrenadeMesh } from './grenades.js';
 import { buildGearLoot } from './gear.js';
+import { buildAttachLoot, buildBackpackLoot } from './attachments.js';
+import { ATTACH_IDS } from '../../../shared/attachments.js';
 import { RARITY_COLORS, weaponStats } from '../../../shared/weapons.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
@@ -353,7 +355,7 @@ function lootShared(key, make) {
 const lootModels = new Map();
 function lootModel(item) {
   // Epoche: nach dem Nachladen der echten Waffenmodelle neu bauen
-  const key = `${item.t}|${item.w ?? ''}|${item.r ?? 0}|${weaponModelEpoch()}`;
+  const key = `${item.t}|${item.w ?? ''}|${item.r ?? 0}|${item.m ?? 0}|${weaponModelEpoch()}`;
   let m = lootModels.get(key);
   if (m) return m;
   const holder = new THREE.Group();
@@ -368,7 +370,7 @@ function lootModel(item) {
 function buildLootContent(item, holder) {
   let color = '#ffffff';
   if (item.t === 'weapon') {
-    const w = createWeaponMesh(item.w, item.r);
+    const w = createWeaponMesh(item.w, item.r, null, item.m || 0);
     w.scale.setScalar(1.6);
     w.rotation.y = Math.PI / 2;
     holder.add(w);
@@ -387,6 +389,10 @@ function buildLootContent(item, holder) {
       holder.add(g);
     }
     color = item.t === 'frag' ? '#ff7a4d' : '#d5dde6';
+  } else if (item.t === 'backpack') {
+    color = buildBackpackLoot(item.r || 1, holder);
+  } else if (item.t === 'attach') {
+    color = buildAttachLoot(ATTACH_IDS[item.r] || 'reddot', holder);
   } else {
     // Westen, Helme und Heil-Items (1.42.0)
     color = buildGearLoot(item, holder) || color;

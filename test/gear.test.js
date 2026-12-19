@@ -102,7 +102,12 @@ test('Beute-Arten und Werte der Ausrüstung', () => {
   assert.deepEqual([...VEST_SHIELD], [0, 50, 75, 100]);
   assert.deepEqual([...HELMET_REDUCE], [0, 0.2, 0.3, 0.4]);
   assert.deepEqual([...HEAL_KINDS], ['bandage', 'medkit', 'potion']);
-  for (const k of HEAL_KINDS) assert.ok(HEALS[k].time > 0 && HEALS[k].max >= HEALS[k].pickup);
+  for (const k of HEAL_KINDS) {
+    // Höchstzahl je Rucksackstufe: steigt mit der Stufe, ohne Rucksack passt mindestens ein Fund
+    const m = HEALS[k].max;
+    assert.ok(HEALS[k].time > 0 && m.length === 4 && m[0] >= HEALS[k].pickup, k);
+    for (let i = 1; i < 4; i++) assert.ok(m[i] > m[i - 1], `${k}: Stufe ${i}`);
+  }
   // Bessere Westen immer, gleiche Stufe nur mit mehr Schild
   assert.ok(vestBetter(0, 0, 1, 50));
   assert.ok(vestBetter(1, 50, 2, 10));
@@ -337,7 +342,7 @@ test('Server: Heil-Items benutzen, abbrechen, nur wenn sinnvoll', () => {
   sent.length = 0;
   room.sendSnapshot();
   const me = sent.find((m) => m.ev === 'state' && m.to === 'sock-1').args[1];
-  assert.deepEqual(me.eq, [1, 0]);
+  assert.deepEqual(me.eq, [1, 0, 0]);
   assert.deepEqual(me.hi, human.heals);
   assert.equal(me.hl[0], 2);
   assert.equal(me.hl[2], HEALS.potion.time);

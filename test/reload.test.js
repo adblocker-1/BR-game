@@ -120,7 +120,7 @@ test('Taste R: halb leeres Magazin nachladen, voll oder ohne Reserve passiert ni
   assert.equal(human.slots[1].mag, 30);
   assert.equal(human.slots[1].ammo, 50, 'Nachladen verbraucht keine Munition');
   const snap = transport.sent.filter((m) => m.ev === 'state' && m.to === 'sock-1').at(-1).args[1];
-  assert.deepEqual(snap.sl[1], [4, 50, 0, 30], 'Snapshot: [Waffe, alle Schuss, Seltenheit, Magazin]');
+  assert.deepEqual(snap.sl[1], [4, 50, 0, 30, 0], 'Snapshot: [Waffe, alle Schuss, Seltenheit, Magazin, Aufsätze]');
   assert.equal(snap.rl, 0);
   human.slots[1] = { w: 'rifle', r: 0, ammo: 12, mag: 12 };
   step(room, 0, 1);

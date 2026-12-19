@@ -152,10 +152,11 @@ test('Server: Beute hat Seltenheiten, gleiche Waffe mit besserer Stufe wird aufg
   p.y = room.world.heightAt(p.x, p.z);
   for (const l of [...room.loot.values()]) room.loot.delete(l.id);
   const it = room.addLoot({ t: 'weapon', w: 'rifle', r: 3, x: p.x, z: p.z });
+  const found = it.a;
   room.autoPickups();
   assert.ok(!room.loot.has(it.id));
   assert.equal(p.slots[1].r, 3, 'Legendär ersetzt Standard');
-  assert.equal(p.slots[1].ammo, 10 + it.a);
+  assert.equal(p.slots[1].ammo, 10 + found);
 });
 
 test('Zielen: jede Schusswaffe hat ein eigenes Visier und wird beim Zielen präziser', () => {

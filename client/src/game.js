@@ -2,7 +2,8 @@
 import * as THREE from 'three';
 import { rankedOutcome } from '../../shared/ranked.js';
 import { createWorld, groundHeight, reachableLoot, aimPivot, aimDirection, raycastWorld, canOpenChute, eyeHeight, breakBreakable } from '../../shared/world.js';
-import { HEAL_KINDS, HEALS, pickHeal, healUseful, vestShield, TIER_NAMES, TIER_COLORS, AIRDROP } from '../../shared/gear.js';
+import { HEAL_KINDS, HEALS, pickHeal, healUseful, vestShield, healMax, TIER_NAMES, TIER_COLORS, AIRDROP } from '../../shared/gear.js';
+import { ATTACH_IDS, ATTACHMENTS, attachByKind, attachFits, attachAt, attachList, attachSummary } from '../../shared/attachments.js';
 import { BreakablesView, AirdropView, HeldHeal } from './scene/gear.js';
 import { TICK_DT, FLAG, WATER_LEVEL, PICKUP_RANGE, KEY, MAX_PITCH, DOWN_HP, DOWN_BLEED, REVIVE_RANGE, CHUTE_AUTO_HEIGHT, DRAGON_HEIGHT, EYE_HEIGHT, CLIMB_REGRIP } from '../../shared/constants.js';
 import { WEAPON_IDS, RARITY_COLORS, weaponStats, weaponLabel, addBloom, decayBloom, spreadFactor, aimSpreadFactor, canReload, reloadCount } from '../../shared/weapons.js';
@@ -94,6 +95,11 @@ function tracerColor(id, r) {
 }
 
 // Sichtfeld beim Zielen: echte Vergrößerung (Winkel über den Tangens, nicht einfach geteilt)
+// Namen der Aufsätze eines Bitfelds, z. B. „Red Dot Sight, Suppressor“
+function attachNames(m) {
+  return attachList(m).map((a) => ATTACHMENTS[a].name).join(', ');
+}
+
 export function zoomFov(fov, zoom) {
   return THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(fov / 2)) / zoom));
 }
@@ -957,7 +963,17 @@ export class Game {
     if (f.k === 'eq') {
       if (self) {
         this.sfx.gearOn(f.t === 1);
-        this.hud.toast(`${f.t === 1 ? 'Helmet' : 'Vest'} ${TIER_NAMES[f.r]} equipped`);
+        if (f.t === 2) this.hud.toast(`Backpack ${TIER_NAMES[f.r]} equipped · room for ${healMax(0, f.r)} bandages and more ammo`);
+        else this.hud.toast(`${f.t === 1 ? 'Helmet' : 'Vest'} ${TIER_NAMES[f.r]} equipped`);
+      }
+      return;
+    }
+    if (f.k === 'at') {
+      // Aufsatz an eine Waffe gebaut
+      if (self) {
+        const A = attachByKind(f.n);
+        this.sfx.attach();
+        if (A) this.hud.toast(`${A.name} → ${weaponStats(WEAPON_IDS[f.w] || 'blade').name}`);
       }
       return;
     }
@@ -1099,7 +1115,7 @@ export class Game {
       this.handleGrenadeFx(f);
       return;
     }
-    if (f.k === 'hl' || f.k === 'eq' || f.k === 'wh') {
+    if (f.k === 'hl' || f.k === 'eq' || f.k === 'wh' || f.k === 'at') {
       this.handleGearFx(f);
       return;
     }
@@ -1131,11 +1147,12 @@ export class Game {
       const vm = this.specVm(p);
       const from = vm ? viewPointToWorld(vm, vm.muzzle, this.camera) : p.model.muzzleWorldPosition(new THREE.Vector3());
       const id = WEAPON_IDS[f.w];
-      this.effects.tracer(from, to, tracerColor(id, f.r));
-      this.effects.muzzle(from);
+      // Schalldämpfer: kein Mündungsfeuer, keine Leuchtspur (außer beim Zuschauen in der Ich-Sicht), leiser Knall
+      if (!f.q || vm) this.effects.tracer(from, to, tracerColor(id, f.r));
+      if (!f.q) this.effects.muzzle(from);
       p.model.recoil();
       if (vm) this.vmKick = 1;
-      this.sfx.shotAt(id, from.x, from.z, 0.8);
+      this.sfx.shotAt(id, from.x, from.z, 0.8, !!f.q);
       if (weaponStats(id, f.r).bolt) {
         p.model.cycleBolt();
         if (vm) this.vmBolt = -0.12 / BOLT_TIME;
@@ -1189,9 +1206,9 @@ export class Game {
     const slot = this.me.sl[this.activeSlot];
     if (!slot) return false;
     const id = WEAPON_IDS[slot[0]];
-    if (!canReload(id, this.predictedMag, this.predictedAmmo)) return false;
+    if (!canReload(id, this.predictedMag, this.predictedAmmo, slot[4])) return false;
     const empty = this.predictedMag === 0;
-    const plan = reloadPlan(id, slot[2], empty, reloadCount(id, this.predictedMag, this.predictedAmmo));
+    const plan = reloadPlan(id, slot[2], empty, reloadCount(id, this.predictedMag, this.predictedAmmo, slot[4]), slot[4]);
     if (!plan) return false;
     this.localReload = { plan, el, mag0: this.predictedMag, slot: this.activeSlot, sound: this.sfx.reload(plan, 1, el) };
     this.localReloadDone = false;
@@ -1222,7 +1239,7 @@ export class Game {
       this.predictedMag = Math.min(this.predictedAmmo, R.mag0 + loaded);
     }
     if (R.el >= P.time) {
-      this.predictedMag = Math.min(this.predictedAmmo, R.mag0 + (P.style === 'shell' ? P.shells : reloadCount(P.id, R.mag0, this.predictedAmmo)));
+      this.predictedMag = Math.min(this.predictedAmmo, R.mag0 + (P.style === 'shell' ? P.shells : reloadCount(P.id, R.mag0, this.predictedAmmo, P.att)));
       this.localReload = null;
       this.localReloadDone = true;
     }
@@ -1256,7 +1273,7 @@ export class Game {
       return;
     }
     const code = p.weapon ?? 0;
-    const plan = reloadPlan(WEAPON_IDS[code & 15] || 'blade', code >> 4, !!f.e, f.n);
+    const plan = reloadPlan(WEAPON_IDS[code & 15] || 'blade', (code >> 4) & 3, !!f.e, f.n, code >> 6);
     if (!plan) return;
     p.model.setWeapon(code);
     p.model.reload(plan);
@@ -1666,7 +1683,7 @@ export class Game {
     const slot = this.me.sl[this.activeSlot];
     if (!slot) return;
     const id = WEAPON_IDS[slot[0]];
-    const W = weaponStats(id, slot[2]);
+    const W = weaponStats(id, slot[2], slot[4]);
     if (this.local.passenger && W.type === 'melee') return; // als Mitfahrer keine Klinge
     const me = this.players.get(this.myId);
     if (W.type === 'melee') {
@@ -1726,7 +1743,7 @@ export class Game {
       const from = vm ? viewPointToWorld(vm, vm.muzzle, this.camera) : me.model.muzzleWorldPosition(new THREE.Vector3());
       if (vm) this.vmKick = 1;
       this.effects.tracer(from, to, tracerColor(id, W.rarity));
-      this.effects.muzzle(from);
+      if (!W.suppressed) this.effects.muzzle(from);
       me.model.recoil();
     }
     if (W.bolt) {
@@ -1734,7 +1751,7 @@ export class Game {
       this.vmBolt = -0.12 / BOLT_TIME;
       me?.model.cycleBolt(); // Geräusch kommt mit dem Schuss (audio.js GUNS.sniper.bolt)
     }
-    this.sfx.shot(id);
+    this.sfx.shot(id, 1, W.suppressed);
     this.trauma = Math.min(1, this.trauma + (TRAUMA[id] ?? 0.08));
   }
 
@@ -1979,7 +1996,8 @@ export class Game {
       yaw: lerpAngle(pa[4], pb[4], k),
       pitch: pa[5] + (pb[5] - pa[5]) * k,
       flags: pb[8],
-      weapon: pb[9] | ((pb[11] || 0) << 4), // Waffe und Seltenheit in einer Zahl
+      weapon: pb[9] | ((pb[11] || 0) << 4) | ((pb[14] || 0) << 6), // Waffe, Seltenheit und Aufsätze in einer Zahl
+      bp: pb[15] || 0, // Rucksackstufe
     };
   }
 
@@ -2158,7 +2176,8 @@ export class Game {
         }
         p.airJumpsSeen = aj;
         const slot = this.me?.sl[this.activeSlot];
-        p.weapon = slot ? slot[0] | ((slot[2] || 0) << 4) : 0;
+        p.weapon = slot ? slot[0] | ((slot[2] || 0) << 4) | ((slot[4] || 0) << 6) : 0;
+        p.bp = this.me?.eq?.[2] || 0;
         p.seen = true;
       } else {
         p.onFoot = false; // für die Zuschauer-Ich-Sicht (updateHeadCam): steht/läuft die Figur, ohne Schirm und Fahrzeug?
@@ -2198,6 +2217,7 @@ export class Game {
         p.yaw = s.yaw;
         p.pitch = s.pitch;
         p.weapon = s.weapon;
+        p.bp = s.bp;
         gliding = (s.flags & FLAG.GLIDING) !== 0;
         freefall = gliding && (s.flags & FLAG.FREEFALL) !== 0;
         grounded = (s.flags & FLAG.GROUND) !== 0;
@@ -2312,6 +2332,7 @@ export class Game {
       m.shadow.position.y = 0.028 - gap;
       m.shadow.material.opacity = 0.54 * (1 - THREE.MathUtils.clamp(gap / 4, 0, 1));
       m.setWeapon(p.weapon);
+      m.setBackpack(p.bp || 0);
       // Eigene Figur bei sehr naher Kamera ausblenden (z. B. an Wänden)
       if (p.id === this.myId && !this.killcam) m.root.visible = m.root.visible && (this.viewDist > 1.0 || this.headCamId === p.id);
       const camD2 = p.pos.distanceToSquared(this.camera.position);
@@ -2556,15 +2577,15 @@ export class Game {
   // Gleitflug, auf dem Drachen oder im Fahrzeug. Zielfernrohr (Falkenauge, Präzisionsgewehr): Blick durchs Glas.
   updateScope(dt, gliding, riding) {
     const held = this.myAlive && !this.ended ? this.me?.sl[this.activeSlot] : null;
-    const W = held ? weaponStats(WEAPON_IDS[held[0]], held[2]) : null;
+    const W = held ? weaponStats(WEAPON_IDS[held[0]], held[2], held[4]) : null;
     const canScope = !!(W?.aim && this.local && !gliding && !riding && !this.local.downed && !this.local.climbing);
     // Beim Nachladen kommt die Waffe aus dem Visier
     const want = canScope && this.input.aiming && !this.local.sprinting && !this.local.sliding && !this.localReload;
     if (want) {
       this.scopeZoom = W.aim.zoom;
-      if (this.sightShown !== W.id) {
-        // Visier wechseln (z. B. nach Waffenwechsel): Klassen für das passende Overlay setzen
-        this.sightShown = W.id;
+      if (this.sightShown !== `${W.id}:${W.aim.sight}`) {
+        // Visier wechseln (z. B. nach Waffenwechsel oder neuem Aufsatz): Klassen für das passende Overlay setzen
+        this.sightShown = `${W.id}:${W.aim.sight}`;
         const el = document.getElementById('scope');
         if (el) {
           el.dataset.sight = W.aim.sight;
@@ -2619,13 +2640,13 @@ export class Game {
   // (aus der Hüfte, wippt beim Laufen, zieht beim Umsehen leicht nach), beim Zielen hebt sie sich vor das Auge:
   // Visierlinie in der Bildmitte. Beim Zielfernrohr verschwindet sie hinter dem Glas.
   updateViewModel(dt, fov) {
-    // Beim Zuschauen: Waffe der beobachteten Figur (Code aus dem Snapshot: Waffe | Seltenheit << 4)
+    // Beim Zuschauen: Waffe der beobachteten Figur (Code aus dem Snapshot: Waffe | Seltenheit << 4 | Aufsätze << 6)
     const spec = !this.myAlive && !this.ended ? this.specFp : null;
     const specCode = spec ? spec.weapon ?? 0 : 0;
-    const held = spec ? [specCode & 15, 0, specCode >> 4]
+    const held = spec ? [specCode & 15, 0, (specCode >> 4) & 3, 0, specCode >> 6]
       : this.myAlive && !this.ended && !this.local?.downed ? this.me?.sl[this.activeSlot] : null;
     const id = held ? WEAPON_IDS[held[0]] : null;
-    const aimable = !!(id && weaponStats(id, held[2]).aim);
+    const aimable = !!(id && weaponStats(id, held[2], held[4]).aim);
     // Bei offener Karte hält die Figur den Bogen statt der Waffe
     // Granate in der Hand: Waffe senkt sich aus dem Bild (heldGrenade.js)
     // Klettern: beide Hände an der Wand (climbHands.js), die Waffe ist ganz weg
@@ -2659,14 +2680,14 @@ export class Game {
     const me = spec || this.players.get(this.myId);
     const def = me?.model.def || null;
     const wskin = me?.model.weaponSkin || null;
-    const key = `${id}:${held[2] || 0}:${def?.id}:${def?.skin || ''}:${wskin || ''}:${weaponModelEpoch()}`;
+    const key = `${id}:${held[2] || 0}:${held[4] || 0}:${def?.id}:${def?.skin || ''}:${wskin || ''}:${weaponModelEpoch()}`;
     if (this.viewModel?.key !== key) {
       if (this.viewModel) {
         this.camera.remove(this.viewModel.group);
         disposeObject(this.viewModel.group);
       }
       if (this.viewModel?.id !== id) this.vmBolt = 0; // Waffe gewechselt: Durchladen abgebrochen
-      this.viewModel = { key, id, ...createViewModel(id, held[2] || 0, def, wskin) };
+      this.viewModel = { key, id, ...createViewModel(id, held[2] || 0, def, wskin, held[4] || 0) };
       this.camera.add(this.viewModel.group);
     }
     const vm = this.viewModel;
@@ -2835,6 +2856,31 @@ export class Game {
     return `${key('jump')} jump · <kbd>Mouse</kbd> look around · ${auto}`;
   }
 
+  // Hinweis bei Rucksack oder Aufsatz am Boden (Rucksack und passende Aufsätze kommen von selbst; Taste E tauscht
+  // einen Aufsatz an die gehaltene Waffe)
+  gearPrompt(it, me) {
+    const key = `[${this.input.binds.label('use')}] `;
+    if (it.t === 'backpack') {
+      const bp = me.eq?.[2] || 0;
+      const name = `Backpack ${TIER_NAMES[it.r]}`;
+      return it.r > bp ? `${name}: equipped automatically (more ammo and healing)` : `${name} · you already carry level ${bp}`;
+    }
+    const id = ATTACH_IDS[it.r];
+    const A = ATTACHMENTS[id];
+    if (!A) return '';
+    const guns = me.sl.map((s, i) => (s ? { i, id: WEAPON_IDS[s[0]], att: s[4] || 0 } : null)).filter((g) => g && g.id !== 'blade');
+    const held = guns.find((g) => g.i === this.activeSlot);
+    if (guns.some((g) => attachFits(id, g.id) && !attachAt(g.att, A.slot))) return `${A.name}: attached automatically`;
+    if (held && attachFits(id, held.id) && attachAt(held.att, A.slot) !== id) {
+      const old = ATTACHMENTS[attachAt(held.att, A.slot)];
+      return `${key}Attach ${A.name} to ${weaponStats(held.id).name}${old ? ` (swaps ${old.name})` : ''}`;
+    }
+    const mine = guns.find((g) => attachFits(id, g.id) && attachAt(g.att, A.slot) !== id);
+    if (mine) return `${A.name} · hold the ${weaponStats(mine.id).name} and press ${this.input.binds.label('use')} to swap`;
+    const fits = A.fits.map((w) => weaponStats(w).name).join(', ');
+    return `${A.name} (${attachSummary(id)}) · fits ${fits}`;
+  }
+
   updateHud(dt = 0) {
     const me = this.me;
     const hud = this.hud;
@@ -2846,8 +2892,8 @@ export class Game {
       hud.setSlots(me.sl, this.activeSlot, [this.predictedMag, this.predictedAmmo], me.gr, [this.input.binds.label('frag'), this.input.binds.label('smoke')]);
       // Ausrüstung und Heil-Items (1.42.0)
       const b = this.input.binds;
-      hud.setGear(me.eq ? me.eq[0] : 0, me.eq ? me.eq[1] : 0);
-      hud.setHeals(me.hi || [0, 0, 0], [b.label('bandage'), b.label('medkit'), b.label('potion')], me.hl ? me.hl[0] : -1, b.label('heal'));
+      hud.setGear(me.eq ? me.eq[0] : 0, me.eq ? me.eq[1] : 0, me.eq?.[2] || 0);
+      hud.setHeals(me.hi || [0, 0, 0], [b.label('bandage'), b.label('medkit'), b.label('potion')], me.hl ? me.hl[0] : -1, b.label('heal'), me.eq?.[2] || 0);
       const hl = this.myAlive && !this.ended ? me.hl : null;
       if (hl) {
         const H = HEALS[HEAL_KINDS[hl[0]]];
@@ -2860,7 +2906,7 @@ export class Game {
     }
     // Fadenkreuz zeigt die aktuelle Streuung (Grundstreuung + Dauerfeuer)
     const held = me?.sl[this.activeSlot];
-    const W = held ? weaponStats(WEAPON_IDS[held[0]], held[2]) : null;
+    const W = held ? weaponStats(WEAPON_IDS[held[0]], held[2], held[4]) : null;
     const aimF = W && this.local ? aimSpreadFactor(W, { ...this.local, aiming: this.scopeState.scoped }) : 1;
     const spread = W && W.type === 'gun' ? (W.spread * (this.myStats?.spread ?? 1) * (this.local ? spreadFactor(this.local) : 1) + (this.localBloom || 0)) * aimF : 0;
     // Klettern: Hände an der Wand, kein Fadenkreuz
@@ -2898,7 +2944,7 @@ export class Game {
       let best = null;
       let bestD = (PICKUP_RANGE + 0.2) ** 2;
       for (const l of this.loot.values()) {
-        if (l.data.t !== 'weapon') continue;
+        if (l.data.t !== 'weapon' && l.data.t !== 'attach' && l.data.t !== 'backpack') continue;
         const dx = l.data.x - this.local.x;
         const dz = l.data.z - this.local.z;
         const d = dx * dx + dz * dz;
@@ -2907,8 +2953,12 @@ export class Game {
           best = l.data;
         }
       }
-      if (best) {
-        const label = weaponLabel(best.w, best.r);
+      if (best && best.t !== 'weapon') {
+        prompt = this.gearPrompt(best, me);
+        hud.setPromptColor(best.t === 'attach' ? ATTACHMENTS[ATTACH_IDS[best.r]]?.color || '#fff' : TIER_COLORS[best.r] || '#fff');
+      } else if (best) {
+        const extras = best.m ? attachNames(best.m) : '';
+        const label = weaponLabel(best.w, best.r) + (extras ? ` + ${extras}` : '');
         const own = me.sl.find((s) => s && WEAPON_IDS[s[0]] === best.w);
         const full = me.sl.every(Boolean);
         const key = `[${this.input.binds.label('use')}] `;

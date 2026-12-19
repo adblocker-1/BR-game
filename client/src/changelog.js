@@ -6,6 +6,20 @@
 
 export const CHANGELOG = [
   {
+    version: '1.46.0',
+    date: '2026-12-19',
+    title: 'Backpacks and weapon attachments',
+    changes: [
+      { type: 'neu', text: 'Backpacks in three levels. Your backpack decides how much ammo and healing you can carry: without one you hold one pickup of reserve ammo per weapon, 5 bandages, 2 medkits and 2 shield potions. Level 1, 2 and 3 raise that to 1.5×, 2× and 3× the reserve and up to 12 bandages, 5 medkits and 8 potions. Better backpacks are picked up automatically and you can see them on other players’ backs.' },
+      { type: 'neu', text: 'Weapon attachments: Red Dot Sight (pistol, revolver, shotgun), Holo Sight (shotgun, SMG, auto shotgun), 4x Scope (rifle, LMG), Suppressor (pistol, SMG, rifle, DMR, sniper) and Extended Mag (e.g. rifle 30 → 40, LMG 45 → 60, SMG 30 → 45). Sights change the zoom and make aiming 15 % steadier.' },
+      { type: 'neu', text: 'Suppressed shots are much quieter (heard at about a third of the distance), show no muzzle flash and leave no tracer for other players.' },
+      { type: 'neu', text: 'Attachments snap onto a fitting weapon with a free spot by themselves. To swap one, hold the weapon and press E next to the attachment; the old one drops. Attachments stay on the weapon when you drop it, and they show on the weapon card in the HUD.' },
+      { type: 'besser', text: 'Ammo boxes and weapons on the ground only give as much ammo as your backpack holds; the rest stays on the ground. Healing items show how many fit (e.g. 3/5).' },
+      { type: 'besser', text: 'Supply drops now also contain a level 3 backpack, and their weapon comes with every attachment that fits. Players drop their backpack when they are eliminated, and bots pick up backpacks and attachments too.' },
+      { type: 'besser', text: 'Training ground: a row of all attachments behind the weapon racks, and you start with a level 3 backpack.' },
+    ],
+  },
+  {
     version: '1.45.0',
     date: '2026-12-19',
     title: 'Ranked with an entry cost',

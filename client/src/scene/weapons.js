@@ -13,6 +13,8 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { addOutline } from './toon.js';
 import { RARITY_COLORS, weaponStats } from '../../../shared/weapons.js';
 import { weaponSkin } from '../../../shared/skins.js';
+import { attachList, cleanAttach } from '../../../shared/attachments.js';
+import { mountAttachments } from './attachments.js';
 
 const box = (w,h,d) => new RoundedBoxGeometry(w,h,d,1,Math.min(w,h,d)*0.16);
 const cyl = (r,h,s=12) => new THREE.CylinderGeometry(r,r,h,s);
@@ -704,10 +706,48 @@ function createRealMesh(id, rarity) {
 
 // Waffe für Figur, Ich-Sicht und Beute: echtes Modell, sobald geladen, sonst das prozedurale
 // skin: Waffen-Skin (shared/skins.js), lackiert den Waffenkörper; Seltenheitsmotiv und Leuchtringe bleiben
-export function createWeaponMesh(id, rarity = 0, skin = null) {
+// att: Aufsätze (Bitfeld, shared/attachments.js): Visier auf der Schiene, Schalldämpfer, längeres Magazin
+export function createWeaponMesh(id, rarity = 0, skin = null, att = 0) {
   const group = id !== 'blade' && models.has(id) ? createRealMesh(id, rarity) : createProceduralMesh(id, rarity);
   if (skin) applyWeaponSkin(group, skin);
+  const list = att && id !== 'blade' ? attachList(cleanAttach(id, att)) : [];
+  if (list.length) {
+    const muzzle = mountAttachments(group, attachPoints(id, group), list);
+    if (muzzle !== null && group.userData.muzzle) group.userData.muzzle.z = muzzle;
+    group.userData.att = cleanAttach(id, att);
+  }
   return group;
+}
+
+// Schiene für Visier-Aufsätze (Oberkante y, Mitte z) je Waffe. Echte Modelle mit eigener Kimme und Korn:
+// knapp unter der Visierlinie zwischen beiden. Werte für die prozeduralen Modelle wie in viewmodel.js MOUNT.
+const RAIL_FALLBACK = {
+  pistol: { y: 0.075, z: -0.09 }, revolver: { y: 0.07, z: -0.15 }, shotgun: { y: 0.07, z: -0.1 },
+  smg: { y: 0.095, z: -0.08 }, autoshotgun: { y: 0.098, z: -0.02 }, rifle: { y: 0.102, z: -0.1 }, lmg: { y: 0.12, z: -0.08 },
+};
+const RAIL_REAL = { pistol: { y: 0.061, z: -0.1 }, revolver: { y: 0.072, z: -0.13 }, shotgun: { y: 0.057, z: -0.06 } };
+export function railOf(id) {
+  if (models.has(id) && REAL[id]) {
+    if (RAIL_REAL[id]) return RAIL_REAL[id];
+    const m = REAL[id].mount;
+    if (m && m.mid !== undefined) return { y: m.y, z: m.mid };
+  }
+  return RAIL_FALLBACK[id] || null;
+}
+
+// Anbaupunkte einer gebauten Waffe für mountAttachments
+function attachPoints(id, group) {
+  const R = models.has(id) ? REAL[id] : null;
+  const muzzle = group.userData.muzzle;
+  const H = HOLD[id];
+  return {
+    rail: railOf(id),
+    bore: muzzle ? muzzle.y : (BARREL[id] || [0.04])[0],
+    muzzle: muzzle ? muzzle.z : -0.4,
+    short: !H?.pose || !!H?.short,
+    magPart: group.userData.reload?.key === 'mag' ? group.userData.reload : null,
+    magBox: R?.mag?.box || null,
+  };
 }
 
 // ---------- Waffen-Skins ----------

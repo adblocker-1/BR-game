@@ -16,8 +16,8 @@ const lerp = THREE.MathUtils.lerp;
 const G = 9.8;
 
 // Ablauf eines Nachladens: Art, Dauer (s), leeres Magazin (Verschluss muss vor), Anzahl Patronen (Schrotflinte)
-export function reloadPlan(id, rarity, empty, n) {
-  const W = weaponStats(id, rarity);
+export function reloadPlan(id, rarity, empty, n, att = 0) {
+  const W = weaponStats(id, rarity, att);
   if (W.type !== 'gun' || !W.mag) return null;
   const style = W.reloadStyle || 'mag';
   const shells = style === 'shell' ? Math.max(1, Math.min(W.mag, n ?? W.mag)) : 0;
@@ -25,7 +25,7 @@ export function reloadPlan(id, rarity, empty, n) {
   // Schrotflinte: Zeiten je Abschnitt (Ansetzen, je Patrone, Pumpen) mit der Seltenheit verkürzt
   const f = time / ((W.reloadStart || 0) + shells * W.reload + (empty && style === 'shell' ? W.reloadEmpty : 0) || 1);
   return {
-    id, style, empty: !!empty, time, shells,
+    id, att: W.att || 0, style, empty: !!empty, time, shells,
     start: (W.reloadStart || 0) * f, per: W.reload * f, pump: empty && style === 'shell' ? W.reloadEmpty * f : 0,
   };
 }

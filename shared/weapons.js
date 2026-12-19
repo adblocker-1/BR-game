@@ -15,7 +15,11 @@
 //            (Verschluss muss zusätzlich vor). Schrotflinte (reloadStyle 'shell'): Patronen einzeln, reloadStart =
 //            Ansetzen, reload = je Patrone, reloadEmpty = Pumpen danach. reloadStyle: mag (Standard), shell,
 //            cylinder (Trommel mit Schnelllader), rocket (neue Rakete vorn ins Rohr)
-//   ammoBox: Munition aus einer Munitionskiste (Standard: halbe ammoPickup), maxAmmo: Obergrenze im Inventar
+//   ammoBox: Munition aus einer Munitionskiste (Standard: halbe ammoPickup), maxAmmo: feste Obergrenze im Inventar
+//            je Rucksackstufe (sonst Magazin + ammoPickup × BACKPACK_AMMO[Stufe], siehe maxAmmo)
+import { ATTACHMENTS, attachList, cleanAttach, suppressed } from './attachments.js';
+import { BACKPACK_AMMO, clampTier } from './gear.js';
+
 export const BASE_WEAPONS = {
   blade: {
     id: 'blade', name: 'Energy Blade', type: 'melee', tier: 0, minR: 0, maxR: 0,
@@ -89,7 +93,7 @@ export const BASE_WEAPONS = {
   rocket: {
     id: 'rocket', name: 'Phoenix Launcher', type: 'gun', tier: 5, minR: 3, maxR: 3,
     dmg: [120, 120, 120, 120], cooldown: 1.6, spread: 0.006, range: 160, pellets: 1, ammoPickup: 3, headshot: 1,
-    ammoBox: 0, maxAmmo: 6, rocket: true,
+    ammoBox: 0, maxAmmo: [3, 4, 5, 6], rocket: true, // maxAmmo je Rucksackstufe (0–3)
     mag: 1, reload: 3.0, reloadEmpty: 3.0, reloadStyle: 'rocket',
     aim: { zoom: 1.6, spread: 0.3, sight: 'rocket' },
   },
@@ -115,22 +119,29 @@ export const RARITY_MOD = {
 // Fehlt mag (ältere Felder), gilt die Waffe als voll geladen.
 export function magOf(slot) {
   if (!slot) return 0;
-  const W = BASE_WEAPONS[slot.w];
-  if (!W || W.type !== 'gun') return 0;
-  if (!Number.isInteger(slot.mag)) slot.mag = Math.min(W.mag, slot.ammo);
-  return slot.mag = Math.max(0, Math.min(slot.mag, slot.ammo, W.mag));
+  const B = BASE_WEAPONS[slot.w];
+  if (!B || B.type !== 'gun') return 0;
+  const size = magSize(slot.w, slot.att);
+  if (!Number.isInteger(slot.mag)) slot.mag = Math.min(size, slot.ammo);
+  return slot.mag = Math.max(0, Math.min(slot.mag, slot.ammo, size));
+}
+
+// Schuss je Magazin, mit erweitertem Magazin (att = Aufsätze der Waffe) entsprechend mehr
+export function magSize(id, att = 0) {
+  const B = BASE_WEAPONS[id];
+  if (!B || B.type !== 'gun') return 0;
+  return (att & 8 && ATTACHMENTS.extmag.mags[id]) || B.mag;
 }
 
 // Kann nachgeladen werden? (Magazin nicht voll und Reserve vorhanden)
-export function canReload(id, mag, ammo) {
+export function canReload(id, mag, ammo, att = 0) {
   const W = BASE_WEAPONS[id];
-  return !!W && W.type === 'gun' && mag < W.mag && ammo > mag;
+  return !!W && W.type === 'gun' && mag < magSize(id, att) && ammo > mag;
 }
 
 // Patronen, die ein Nachladen einlegt (Schrotflinte: so viele wie fehlen bzw. vorhanden sind)
-export function reloadCount(id, mag, ammo) {
-  const W = BASE_WEAPONS[id];
-  return Math.max(0, Math.min(W.mag, ammo) - mag);
+export function reloadCount(id, mag, ammo, att = 0) {
+  return Math.max(0, Math.min(magSize(id, att), ammo) - mag);
 }
 
 // Dauer eines Nachladevorgangs (s): Magazinwaffen am Stück, Schrotflinte je Patrone (n = Anzahl Patronen)
@@ -147,9 +158,19 @@ export function ammoFromBox(id) {
   return B.ammoBox ?? Math.ceil(B.ammoPickup * 0.5);
 }
 
-export function capAmmo(id, ammo) {
-  const max = BASE_WEAPONS[id]?.maxAmmo;
-  return max ? Math.min(max, ammo) : ammo;
+// Höchstens tragbare Munition einer Waffe (Magazin + Reserve) mit Rucksackstufe bp und Aufsätzen att
+export function maxAmmo(id, bp = 0, att = 0) {
+  const B = BASE_WEAPONS[id];
+  if (!B || B.type !== 'gun') return 0;
+  const t = clampTier(bp);
+  if (B.maxAmmo) return B.maxAmmo[t];
+  return magSize(id, att) + Math.ceil(B.ammoPickup * BACKPACK_AMMO[t]);
+}
+
+export function capAmmo(id, ammo, bp = 0, att = 0) {
+  const B = BASE_WEAPONS[id];
+  if (!B || B.type !== 'gun') return ammo;
+  return Math.min(maxAmmo(id, bp, att), ammo);
 }
 
 export function clampRarity(id, r) {
@@ -159,16 +180,19 @@ export function clampRarity(id, r) {
 }
 
 const cache = new Map();
-// Fertige Kampfwerte einer Waffe in einer Seltenheit (zwischengespeichert, nicht verändern)
-export function weaponStats(id, rarity = 0) {
+// Fertige Kampfwerte einer Waffe in einer Seltenheit, mit Aufsätzen att (Bitfeld aus shared/attachments.js;
+// zwischengespeichert, nicht verändern). Aufsätze, die nicht passen, werden ignoriert.
+export function weaponStats(id, rarity = 0, att = 0) {
   const base = BASE_WEAPONS[id] || BASE_WEAPONS.blade;
   const r = clampRarity(base.id, rarity);
-  const key = base.id + r;
+  const a = att ? cleanAttach(base.id, att) : 0;
+  const key = base.id + r + (a ? `:${a}` : '');
   let W = cache.get(key);
   if (W) return W;
   W = {
     ...base,
     rarity: r,
+    att: a,
     damage: base.dmg[r],
     cooldown: +(base.cooldown * (base.type === 'gun' ? RARITY_MOD.cooldown[r] : 1)).toFixed(4),
     range: base.type === 'gun' ? Math.round(base.range * RARITY_MOD.range[r]) : base.range,
@@ -184,6 +208,13 @@ export function weaponStats(id, rarity = 0) {
       W.bloom = base.bloom * RARITY_MOD.bloom[r];
       W.bloomMax = base.bloomMax * RARITY_MOD.bloom[r];
     }
+    // Aufsätze: Visier ersetzt Visier und Zoom und beruhigt das Zielen; Magazin; Schalldämpfer
+    for (const aid of attachList(a)) {
+      const A = ATTACHMENTS[aid];
+      if (A.slot === 'sight') W.aim = { zoom: A.zoom, spread: +(base.aim.spread * A.aimSpread).toFixed(3), sight: A.sight, attach: aid };
+    }
+    W.mag = magSize(base.id, a);
+    W.suppressed = suppressed(a);
   }
   Object.freeze(W);
   cache.set(key, W);

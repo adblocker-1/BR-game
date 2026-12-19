@@ -9,6 +9,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { mesh, addOutline, toon, getSoftGradientMap, canvasTexture, lighten, darken } from './toon.js';
 import { BOLT_TIME, boltPhase, createWeaponMesh, holdOf, poseBolt, weaponModelEpoch } from './weapons.js';
 import { reloadPose, reloadState, resetReload } from './reload.js';
+import { createBackpackMesh } from './attachments.js';
 import { getCharacter } from '../../../shared/characters.js';
 import { skinnedCharacter } from '../../../shared/skins.js';
 import { WEAPON_IDS } from '../../../shared/weapons.js';
@@ -1027,7 +1028,7 @@ export class CharacterModel {
     headwear(this);
   }
 
-  // code = Waffenindex | Seltenheit << 4
+  // code = Waffenindex | Seltenheit << 4 | Aufsätze << 6 (Bitfeld, shared/attachments.js)
   setWeapon(code) {
     // Neue Waffenmodelle geladen: zwischengespeicherte Waffen und Griffhände neu bauen
     if (this.weaponEpoch !== weaponModelEpoch()) {
@@ -1048,11 +1049,11 @@ export class CharacterModel {
     this.currentWeapon = code;
     for (const m of this.weaponMeshes.values()) m.visible = false;
     const id = WEAPON_IDS[code & 15] || 'blade';
-    const rarity = code >> 4;
-    const key = id + rarity;
+    const rarity = (code >> 4) & 3;
+    const key = weaponKey(code);
     let m = this.weaponMeshes.get(key);
     if (!m) {
-      m = createWeaponMesh(id, rarity, this.weaponSkin);
+      m = createWeaponMesh(id, rarity, this.weaponSkin, code >> 6);
       m.traverse((o) => {
         if (o.isMesh && !o.userData.isOutline) {
           o.castShadow = true;
@@ -1068,6 +1069,25 @@ export class CharacterModel {
     this.hold = this.isGun ? this.prepareHold(id) : null;
     if (this.hold) this.weaponMount.position.copy(this.hold.mount);
     else this.weaponMount.position.set(0, -0.047, 0);
+  }
+
+  // Rucksack auf dem Rücken (Stufe 0–3, 1.46.0). Einmal je Stufe gebaut, liegt außen auf dem Rumpf.
+  setBackpack(tier) {
+    if (tier === (this.backpackTier || 0)) return;
+    this.backpackTier = tier;
+    if (this.backpack) {
+      this.backpack.removeFromParent();
+      this.backpack.traverse((o) => { if (o.geometry && !o.geometry.userData.shared) o.geometry.dispose(); });
+      this.backpack = null;
+    }
+    if (!tier) return;
+    const b = createBackpackMesh(tier);
+    b.position.set(0, 0.25, BACKPACK_BACK);
+    b.traverse((o) => {
+      if (o.isMesh && !o.userData.isOutline) o.castShadow = true;
+    });
+    this.torso.add(b);
+    this.backpack = b;
   }
 
   // Griffhände für eine Waffe: rechts um den Pistolengriff (Waffe sitzt so, dass der Griff in der
@@ -1254,7 +1274,7 @@ export class CharacterModel {
   }
 
   currentWeaponMesh() {
-    return this.weaponMeshes.get((WEAPON_IDS[this.currentWeapon & 15] || 'blade') + (this.currentWeapon >> 4));
+    return this.weaponMeshes.get(weaponKey(this.currentWeapon));
   }
 
   flashHit() {
@@ -1263,7 +1283,7 @@ export class CharacterModel {
   }
 
   muzzleWorldPosition(target = new THREE.Vector3()) {
-    const m = this.weaponMeshes.get((WEAPON_IDS[this.currentWeapon & 15] || 'blade') + (this.currentWeapon >> 4));
+    const m = this.weaponMeshes.get(weaponKey(this.currentWeapon));
     this.root.updateMatrixWorld(true);
     if (!m) return this.root.getWorldPosition(target).add(new THREE.Vector3(0, 1.4, 0));
     return m.localToWorld(m.userData.muzzle ? target.copy(m.userData.muzzle) : target.set(0, 0.03, -0.6));
@@ -1959,6 +1979,14 @@ export class CharacterModel {
 
 const SWING_TIME = 0.34;
 const LAND_TIME = 0.3;
+
+// Rücken der Figur (Abstand der Rucksack-Rückseite zur Rumpfmitte, nach hinten = +z)
+const BACKPACK_BACK = 0.1;
+
+// Schlüssel einer Waffe im Zwischenspeicher der Figur: Waffe, Seltenheit, Aufsätze
+function weaponKey(code) {
+  return `${WEAPON_IDS[code & 15] || 'blade'}${(code >> 4) & 3}:${code >> 6}`;
+}
 
 function lerp(a, b, t) {
   return a + (b - a) * Math.min(1, t);

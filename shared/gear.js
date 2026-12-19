@@ -35,13 +35,26 @@ export function vestBetter(myTier, myShield, tier, shield) {
 // Index 0 Verband, 1 Medikit, 2 Schildtrank. Die Eingabe schickt h = Index + 1.
 //   heal:   Lebenspunkte (Infinity = bis zum Maximum), shield: Schildpunkte (bis zur Westengrenze)
 //   time:   Sekunden bis zur Wirkung (Laufen geht, Sprinten/Schießen/Zielen/Nachladen bricht ab)
-//   max:    so viele trägt man höchstens, pickup: so viele liegen in einem Fund
+//   max:    so viele trägt man höchstens, je Rucksackstufe [ohne, Stufe 1, 2, 3] (1.46.0; vorher fest 8/3/4)
+//   pickup: so viele liegen in einem Fund
 export const HEAL_KINDS = Object.freeze(['bandage', 'medkit', 'potion']);
 export const HEALS = Object.freeze({
-  bandage: { name: 'Bandage', heal: 20, shield: 0, time: 2.5, max: 8, pickup: 3, color: '#f2e6c9' },
-  medkit: { name: 'Medkit', heal: Infinity, shield: 0, time: 6, max: 3, pickup: 1, color: '#ff4d6d' },
-  potion: { name: 'Shield Potion', heal: 0, shield: 50, time: 3.5, max: 4, pickup: 2, color: '#4aa8ff' },
+  bandage: { name: 'Bandage', heal: 20, shield: 0, time: 2.5, max: [5, 8, 10, 12], pickup: 3, color: '#f2e6c9' },
+  medkit: { name: 'Medkit', heal: Infinity, shield: 0, time: 6, max: [2, 3, 4, 5], pickup: 1, color: '#ff4d6d' },
+  potion: { name: 'Shield Potion', heal: 0, shield: 50, time: 3.5, max: [2, 4, 6, 8], pickup: 2, color: '#4aa8ff' },
 });
+
+// ---------- Rucksack (1.46.0) ----------
+// Drei Stufen wie Weste und Helm. Der Rucksack bestimmt, wie viel Munition (Reserve je Waffe) und wie viele
+// Heil-Items man tragen kann. Ohne Rucksack: eine Fundmenge Reserve je Waffe und wenige Heil-Items.
+// Reserve einer Waffe = ammoPickup × Faktor (Magazin kommt dazu, siehe shared/weapons.js maxAmmo)
+export const BACKPACK_AMMO = Object.freeze([1, 1.5, 2, 3]);
+
+// Höchstzahl eines Heil-Items (Index 0–2) mit Rucksackstufe bp
+export function healMax(index, bp = 0) {
+  const H = HEALS[HEAL_KINDS[index]];
+  return H ? H.max[clampTier(bp)] : 0;
+}
 
 export function healStats(index) {
   return HEALS[HEAL_KINDS[index]] || null;

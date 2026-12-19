@@ -43,6 +43,15 @@ export function rackSpots() {
   return spots;
 }
 
+// Aufsätze zum Ausprobieren (1.46.0): eine Reihe hinter den Waffen, jede Art (Index in ATTACH_IDS) einmal.
+// Liegen nach RACK_RESPAWN Sekunden wieder da wie die Waffen.
+export const RACK_ATTACH = { z: 62, kinds: [1, 2, 3, 4, 5] };
+
+export function attachSpots() {
+  const n = RACK_ATTACH.kinds.length;
+  return RACK_ATTACH.kinds.map((r, i) => ({ t: 'attach', r, x: (i - (n - 1) / 2) * RACK_SPACING, z: RACK_ATTACH.z }));
+}
+
 export function targetSpot(t) {
   return { x: t.x, z: RANGE_SPAWN.z - t.d };
 }
