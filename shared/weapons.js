@@ -22,7 +22,7 @@ import { BACKPACK_AMMO, clampTier } from './gear.js';
 
 export const BASE_WEAPONS = {
   blade: {
-    id: 'blade', name: 'Energy Blade', type: 'melee', tier: 0, minR: 0, maxR: 0,
+    id: 'blade', name: 'Katana', type: 'melee', tier: 0, minR: 0, maxR: 0,
     dmg: [34, 34, 34, 34], cooldown: 0.5, range: 2.9, arc: 1.2, headshot: 1, pierce: 0.5,
   },
   pistol: {

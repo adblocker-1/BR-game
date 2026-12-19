@@ -1208,6 +1208,18 @@ export class Sfx {
     this.layerTone(out, t + 0.2, { f: 1175, dur: 0.22, gain: 0.1, type: 'square', lp: 2400 });
   }
 
+  // Rote Zone angekündigt: Luftschutzsirene (auf- und abschwellend, zweimal)
+  redZoneAlarm() {
+    const v = this.voice(1, 2.4, 0.2);
+    if (!v) return;
+    const { out, t } = v;
+    for (let i = 0; i < 2; i++) {
+      const t0 = t + i * 1.1;
+      this.layerTone(out, t0, { f: 420, f2: 760, dur: 0.55, gain: 0.09, type: 'sawtooth', lp: 1800, attack: 0.25 });
+      this.layerTone(out, t0 + 0.55, { f: 760, f2: 420, dur: 0.5, gain: 0.08, type: 'sawtooth', lp: 1800, attack: 0.05 });
+    }
+  }
+
   // Versorgungskiste landet: dumpfer Aufprall
   airdropLand(spot = 1) {
     const v = this.voice(spot, 0.9, 0.2);

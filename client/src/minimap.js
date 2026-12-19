@@ -263,6 +263,33 @@ export function drawMapLayers(ctx, W, H, { me, yaw, zone, markers = [], dragon =
     ctx.restore();
   }
   for (const m of markers) {
+    if (m.kind === 'red') {
+      // Rote Zone: rot schraffierter Kreis, gestrichelter Rand (während des Beschusses kräftiger)
+      const x = tx(m.x), y = tx(m.z), r = Math.max(3, m.r * s);
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fillStyle = m.active ? 'rgba(255,45,32,0.42)' : 'rgba(255,45,32,0.24)';
+      ctx.fill();
+      ctx.clip();
+      ctx.strokeStyle = 'rgba(255,220,210,0.45)';
+      ctx.lineWidth = 1 * k;
+      for (let d = -r * 2; d < r * 2; d += 5 * k) {
+        ctx.beginPath();
+        ctx.moveTo(x + d - r, y + r);
+        ctx.lineTo(x + d + r, y - r);
+        ctx.stroke();
+      }
+      ctx.restore();
+      ctx.setLineDash([4 * k, 3 * k]);
+      ctx.strokeStyle = '#ff3b30';
+      ctx.lineWidth = 2 * k;
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      continue;
+    }
     if (m.kind === 'drop') {
       // Versorgungskiste: rote Kiste mit weißem Rand, im Fall mit kleinem Schirm darüber
       const x = tx(m.x), y = tx(m.z), s = 4.5 * k;

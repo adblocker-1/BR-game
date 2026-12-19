@@ -42,9 +42,9 @@ function dequantize(q) {
  *   t   Zeit in ms seit dem vorigen Bild
  *   p   Figuren: [id, ...Unterschiede] (abschließende Nullen weggelassen); neu: [-id, ...volle Werte]
  *   v   geänderte Fahrzeuge (volle Einträge), vr = verschwundene Fahrzeug-IDs
- *   z, a, ta, ad, ev  nur, wenn geändert
+ *   z, a, ta, ad, ev, dm, bu, rz  nur, wenn geändert (rz = Rote Zone, 1.51.0)
  *   r   geänderte Kaderzeilen [id, lebt, Ausschaltungen]
- *   fx, la, lr, bk    unverändert (fallen ohnehin nur einmal an)
+ *   fx, la, lr, bk, ba, br  unverändert (fallen ohnehin nur einmal an; ba/br = Death Boxes, 1.51.0)
  */
 export class ReplayEncoder {
   constructor() {
@@ -93,7 +93,7 @@ export class ReplayEncoder {
     }
     if (v.length) out.v = v;
     if (vr.length) out.vr = vr;
-    for (const k of ['z', 'a', 'ta', 'ad', 'ev', 'dm', 'bu']) {
+    for (const k of ['z', 'a', 'ta', 'ad', 'ev', 'dm', 'bu', 'rz']) {
       if (c[k] === undefined) {
         if (this.last[k] !== undefined) out[k] = null; // entfallen (z. B. letzte Kiste geöffnet)
         delete this.last[k];
@@ -113,7 +113,7 @@ export class ReplayEncoder {
       }
     }
     if (r.length) out.r = r;
-    for (const k of ['fx', 'la', 'lr', 'bk']) if (c[k] && c[k].length) out[k] = c[k];
+    for (const k of ['fx', 'la', 'lr', 'bk', 'ba', 'br']) if (c[k] && c[k].length) out[k] = c[k];
     return out;
   }
 }
@@ -172,7 +172,7 @@ export class ReplayDecoder {
     for (const id of [...this.players.keys()]) if (!seen.has(id)) this.players.delete(id);
     for (const entry of f.v || []) this.vehicles.set(entry[0], entry);
     for (const id of f.vr || []) this.vehicles.delete(id);
-    for (const k of ['z', 'a', 'ta', 'ad', 'ev', 'dm', 'bu']) {
+    for (const k of ['z', 'a', 'ta', 'ad', 'ev', 'dm', 'bu', 'rz']) {
       if (!(k in f)) continue;
       if (f[k] === null) delete this.last[k];
       else this.last[k] = f[k];
@@ -194,7 +194,10 @@ export class ReplayDecoder {
     if (this.last.ev) out.ev = this.last.ev;
     if (this.last.dm) out.dm = this.last.dm;
     if (this.last.bu) out.bu = this.last.bu;
+    if (this.last.rz) out.rz = this.last.rz;
     if (f.bk) out.bk = f.bk;
+    if (f.ba) out.ba = f.ba;
+    if (f.br) out.br = f.br;
     return out;
   }
 }

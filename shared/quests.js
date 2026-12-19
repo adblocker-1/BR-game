@@ -39,7 +39,7 @@ export const WEEKLY_QUESTS = [
   { id: 'w-headshots', group: 'skill', text: 'Land 60 headshots', goal: 60, xp: 1500, gain: (m) => m.headshots },
   { id: 'w-longshot', group: 'skill', text: 'Eliminate someone from 100 m or more', goal: 1, xp: 1200, gain: (m) => (m.longestKill >= 100 ? 1 : 0) },
   { id: 'w-explosive', group: 'weapon', text: 'Get 10 eliminations with grenades or rockets', goal: 10, xp: 1500, gain: W(['frag', 'rocket']) },
-  { id: 'w-blade', group: 'weapon', text: 'Get 5 eliminations with the Energy Blade', goal: 5, xp: 1500, gain: W(['blade']) },
+  { id: 'w-blade', group: 'weapon', text: 'Get 5 eliminations with the katana', goal: 5, xp: 1500, gain: W(['blade']) },
   { id: 'w-event', group: 'event', text: 'Play 3 weekend event matches', goal: 3, xp: 1500, gain: (m) => (m.event ? 1 : 0) },
 ];
 

@@ -62,6 +62,7 @@ function finiteOr(v, fallback) {
 // Eingabepaket { s: seq, k: Tastenbits, y: yaw, p: pitch, w: Waffenslot, v: Ansichtszeit, h: Heil-Item }
 // h = 1 Verband, 2 Medikit, 3 Schildtrank (einmalige Anfrage wie w), sonst 0
 // v = Serverzeit, zu der der Client die Gegner gerade darstellt (für den Lag-Ausgleich; der Raum begrenzt sie)
+// b = ID eines Gegenstands in einer Death Box, den E nehmen soll (sonst 0)
 export function sanitizeInput(raw) {
   if (!raw || typeof raw !== 'object') return null;
   const s = finiteOr(raw.s, NaN);
@@ -73,7 +74,8 @@ export function sanitizeInput(raw) {
   const w = Number.isInteger(raw.w) && raw.w >= 0 && raw.w <= MAX_WEAPON_SLOTS ? raw.w : -1;
   const v = typeof raw.v === 'number' && Number.isFinite(raw.v) && raw.v >= 0 ? raw.v : null;
   const h = Number.isInteger(raw.h) && raw.h >= 1 && raw.h <= HEAL_KINDS.length ? raw.h : 0;
-  return { s, k, y, p, w, v, h };
+  const b = Number.isInteger(raw.b) && raw.b >= 1 && raw.b <= 2 ** 31 ? raw.b : 0;
+  return { s, k, y, p, w, v, h, b };
 }
 
 // Gesammelte Eingaben (eine Nachricht pro Bild): höchstens INPUT_BATCH_LIMIT, ungültige fallen weg

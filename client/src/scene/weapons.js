@@ -179,31 +179,45 @@ function guard(g, color, front, back, top, depth=0.045, w=0.026) {
 }
 
 // Facetten aus blauem Kristall mit einer schmalen Lichtader.
-function prism(parts) {
-  part(parts,cyl(0.021,0.19),midnight,0,0,0.05,Math.PI/2);
-  for (let i=0;i<6;i++) part(parts,cyl(0.023,0.009),gold,0,0,0.129-0.032*i,Math.PI/2);
-  part(parts,box(0.115,0.039,0.046),gold,0,0,-0.052);
-  const jewel = new THREE.OctahedronGeometry(0.046).scale(0.8,1,1.42);
-  part(parts,jewel,'#328ecc',0,0,-0.084);
-  const vertices=[], colors=[];
-  const profile=[[0,0.031,0.006],[0.12,0.044,0],[0.36,0.034,-0.007],[0.63,0.026,-0.022],[0.73,0.001,-0.048]];
-  function point(index,side,edge) {
-    const [t,width,curve]=profile[index];
-    return [side*(edge?0.001:width*0.52),curve+edge*width,-0.092-t];
+// Katana (1.51.0, vorher Energieklinge): umwickelter Griff (tsuka) mit Endkappe, runder Handschutz (tsuba),
+// goldene Klingenhülse (habaki) und leicht gebogene Stahlklinge mit leuchtender Härtelinie (hamon) an der
+// Schneide. Griff und Klinge liegen wie bei der alten Klinge (Griff z -0.045…0.145, Klinge ab z -0.09).
+function katana(parts) {
+  const steel='#d9dee8', wrap='#1b1a24', silk='#e9dfc6', gold='#d2a64b', iron='#2b2a33';
+  part(parts,cyl(0.019,0.19),wrap,0,0,0.05,Math.PI/2);
+  // Rautenmuster der Wicklung auf beiden Seiten
+  for (let i=0;i<7;i++) {
+    const z=0.128-0.026*i;
+    part(parts,box(0.041,0.013,0.013),silk,0,0,z,Math.PI/4);
   }
-  for(const s of [-1,1]) for(const e of [-1,1]) for(let i=0;i<profile.length-1;i++){
-    const a=point(i,s,0), b=point(i,s,e), c=point(i+1,s,e), d=point(i+1,s,0);
-    for(const v of [a,b,c,a,c,d]) {
-      vertices.push(...v);
-      const ridge=v===a || v===d;
-      colors.push(...(ridge?[0.015,0.41,1.1]:e>0?[0.72,2.1,3.8]:[0.04,1.25,1.75]));
-    }
+  part(parts,tube([[0,0.16],[0.021,0.158],[0.022,0.145],[0.02,0.142]],14),gold);
+  // Handschutz: dunkle Scheibe mit goldenem Rand
+  part(parts,tube([[0,-0.043],[0.052,-0.043],[0.052,-0.055],[0,-0.055]],20),iron);
+  part(parts,tube([[0.05,-0.042],[0.055,-0.042],[0.055,-0.056],[0.05,-0.056]],20),gold);
+  part(parts,box(0.016,0.036,0.03),gold,0,-0.001,-0.072);
+  // Klinge: Rücken oben, Schneide unten, Krümmung (sori) zur Spitze hin nach oben
+  const L=0.73, z0=-0.085, n=10;
+  const curve=(t)=>0.045*t*t;
+  const back=[], edge=[];
+  for (let i=0;i<=n;i++) {
+    const t=i/n*0.93;
+    const z=z0-t*L;
+    const w=0.034-0.008*t;
+    back.push([z,w*0.5+curve(t)]);
+    edge.push([z,-w*0.5+curve(t)]);
   }
-  const geo=new THREE.BufferGeometry();
-  geo.setAttribute('position',new THREE.Float32BufferAttribute(vertices,3));
-  geo.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
-  geo.computeVertexNormals();
-  parts[1].push(geo);
+  const tip=[z0-L,0.006+curve(1)];
+  part(parts,slab([...back,tip,...edge.reverse()],0.008,{bevel:0.0015}),steel);
+  // Härtelinie: schmaler Leuchtstreifen entlang der Schneide (etwas breiter als der Stahl, auf beiden Seiten sichtbar)
+  const hamon=[];
+  for (let i=0;i<=n;i++) {
+    const t=i/n*0.93;
+    const z=z0-t*L;
+    const w=0.034-0.008*t;
+    hamon.push([z,-w*0.5+curve(t)+0.0015]);
+  }
+  const top=hamon.map(([z,y],i)=>[z,y+0.006+0.0025*Math.sin(i*1.7)]).reverse();
+  part(parts,slab([...hamon,[tip[0]+0.01,tip[1]-0.004],...top],0.0092,{bevel:0}),new THREE.Color('#9fe8ff').multiplyScalar(1.8),0,0,0,0,true);
 }
 
 const MODELS = {
@@ -810,7 +824,7 @@ function createProceduralMesh(id, rarity) {
   const g = [[],[]];
   const tier = weaponStats(id, rarity).rarity;
   const accent = RARITY_COLORS[tier];
-  if (id==='blade') prism(g);
+  if (id==='blade') katana(g);
   else if (MODELS[id]) MODELS[id](g, accent);
   else part(g, box(0.08, 0.1, 0.3), '#555', 0, 0, 0);
   if(id!=='blade' && FLANK[id]) {
