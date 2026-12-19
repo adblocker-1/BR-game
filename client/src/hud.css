@@ -127,6 +127,22 @@
 .heal.on { background: #e5f7e9; }
 .heals .qhint { align-self: center; font-size: .66rem; font-weight: 800; color: var(--paper-bg); text-shadow: 0 1px 2px #000a; white-space: nowrap; }
 
+.ability {
+  position: relative; display: flex; align-items: center; gap: 6px; padding: 4px 9px 4px 6px; margin-top: 6px; width: max-content;
+  font-family: var(--type); color: var(--ink); background: var(--paper-bg); border: 1.5px solid var(--ink); border-radius: 1px;
+  box-shadow: 2px 3px 0 #2a211840; transform: rotate(-0.6deg); overflow: hidden;
+}
+.ability .ab-icon { position: relative; z-index: 1; display: grid; place-items: center; width: 24px; height: 24px; font-size: 15px; border: 2px solid var(--ink); border-radius: 50%; background: #ffe7a8; }
+.ability .ab-name { position: relative; z-index: 1; font: 700 .9rem var(--serif); white-space: nowrap; }
+.ability .key { position: relative; z-index: 1; display: inline-grid; place-items: center; min-width: 16px; height: 16px; padding: 0 3px; font-size: .64rem; font-weight: 800; border: 1.5px solid var(--ink); border-radius: 2px; background: #fff8; }
+.ability .ab-cd { position: relative; z-index: 1; font: 800 .8rem var(--type); min-width: 22px; text-align: right; }
+/* Abklingzeit: grauer Balken von rechts, der kleiner wird */
+.ability::after { content: ''; position: absolute; inset: 0 0 0 auto; width: calc(var(--cd, 0) * 100%); background: #2a21182a; pointer-events: none; }
+.ability.cooling .ab-icon { background: #d9d2c3; filter: grayscale(0.7); }
+.ability.ready .ab-icon { animation: ab-ready 0.6s ease-out; }
+.ability.active .ab-icon { background: #b8f3ff; box-shadow: 0 0 0 3px #59e3ff88; }
+@keyframes ab-ready { 0% { transform: scale(1.5); } 100% { transform: scale(1); } }
+
 /* ---------- Unten rechts: Waffen ---------- */
 .hud-br { position: absolute; right: var(--hud-pad); bottom: var(--hud-pad); }
 .weapons { display: flex; flex-direction: column; align-items: flex-end; gap: 7px; font-family: var(--type); color: var(--ink); }

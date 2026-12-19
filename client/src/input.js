@@ -18,6 +18,7 @@ export class Input {
     this.lastLookAt = 0; // Zeitpunkt der letzten Kamerabewegung (Fahrzeugkamera folgt sonst von selbst)
     this.fireLatch = false; // kurzer Klick zwischen zwei Eingabepaketen soll trotzdem schießen
     this.jumpLatch = false; // ebenso ein kurzer Sprungtipp (wichtig für den Doppelsprung)
+    this.abilityLatch = false; // Fähigkeit: ein kurzer Druck kommt sicher beim Server an
     this.fragLatch = false; // kurzer Druck auf die Granatentaste wirft trotzdem
     this.smokeLatch = false;
     this.slotRequest = -1;
@@ -170,6 +171,7 @@ export class Input {
       if (action === 'reload' && !repeat) this.reloadLatch = true;
       if (action === 'fire' && !repeat) this.fireLatch = true;
       if (action === 'jump' && !repeat) this.jumpLatch = true;
+      if (action === 'ability' && !repeat) this.abilityLatch = true;
       // Granate: auch ein ganz kurzer Tastendruck kommt als „halten, dann loslassen“ beim Server an
       if (action === 'frag' && !repeat) this.fragLatch = true;
       if (action === 'smoke' && !repeat) this.smokeLatch = true;
@@ -199,6 +201,7 @@ export class Input {
       this.reloadLatch = false;
       this.fireLatch = false;
       this.jumpLatch = false;
+      this.abilityLatch = false;
       this.fragLatch = false;
       this.smokeLatch = false;
       return 0;
@@ -212,6 +215,8 @@ export class Input {
     if (b.held('right', k)) bits |= KEY.RIGHT;
     if (b.held('jump', k) || this.jumpLatch) bits |= KEY.JUMP;
     this.jumpLatch = false;
+    if (b.held('ability', k) || this.abilityLatch) bits |= KEY.ABILITY;
+    this.abilityLatch = false;
     if (b.held('sprint', k)) bits |= KEY.SPRINT;
     if (b.held('crouch', k)) bits |= KEY.CROUCH; // Ducken (im Sprint: Slide)
     if (!this.mapOpen && (b.held('fire', k) || this.fireLatch)) bits |= KEY.FIRE;

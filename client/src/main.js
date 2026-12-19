@@ -416,6 +416,13 @@ net.on('eliminated', (d) => {
   hud.center(`${what} · place ${d.place} of ${d.total}`, `${reason} · ${d.kills} eliminations`, killcam ? 2500 : 6000);
 });
 
+// Duo/Squad: Am Funkturm zurückgeholt (man selbst oder Teammitglieder)
+net.on('recalled', (d) => {
+  if (phase !== 'playing') return;
+  if (d.ids.includes(myId)) myPlace = 0;
+  game.onRecalled(d);
+});
+
 // Duo/Squad: Das restliche Team ist auch ausgeschieden (man war schon vorher raus)
 net.on('teamOut', (d) => {
   if (phase !== 'playing') return;

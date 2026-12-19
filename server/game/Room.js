@@ -40,6 +40,8 @@ import { addTrainingTargets, placeTrainingPlayers, spawnTrainingRacks, tickTrain
 import { matchConditions, sightFactor } from '../../shared/conditions.js';
 import { FIRE, fireAt } from '../../shared/ruins.js';
 import { shinkansenSchedule, shinkansenAt, shinkansenHits } from '../../shared/shinkansen.js';
+import { ABILITIES, ABILITY_IDS, CHARACTER_ABILITY, rayDome } from '../../shared/abilities.js';
+import { BEACON, beaconInReach } from '../../shared/traversal.js';
 
 const FIRE_CHUNK = 3;
 import {
@@ -70,7 +72,7 @@ const VIS_FAR = 260; // Meter: darüber nie (Reichweite des Präzisionsgewehrs)
 const VIS_MEMORY = 0.6; // Sekunden: nach Sichtverlust noch übertragen
 
 // Tasten, die ein laufendes Wiederbeleben abbrechen (bewegen, springen, schießen, einsteigen)
-const REVIVE_CANCEL_KEYS = KEY.FWD | KEY.BACK | KEY.LEFT | KEY.RIGHT | KEY.JUMP | KEY.FIRE | KEY.VEHICLE | KEY.FRAG | KEY.SMOKE;
+const REVIVE_CANCEL_KEYS = KEY.FWD | KEY.BACK | KEY.LEFT | KEY.RIGHT | KEY.JUMP | KEY.FIRE | KEY.VEHICLE | KEY.FRAG | KEY.SMOKE | KEY.ABILITY;
 // Granatentasten je Art (Index wie GRENADE_KINDS)
 const GRENADE_KEYS = [KEY.FRAG, KEY.SMOKE];
 
@@ -184,6 +186,11 @@ export class Room {
     this.now = opts.now || (() => Date.now());
     this.nextMarkId = 1;
     this.teamPings = new Map(); // Team -> zuletzt markierter Ort { x, z, until } (für die KI im Team)
+    // Fähigkeiten (1.47.0): Schildkuppeln { id, x, y, z, r, until, team } und Aufklärung { team, until, ids }
+    this.domes = [];
+    this.nextDomeId = 1;
+    this.scans = [];
+    this.beaconsUsed = new Set(); // benutzte Funktürme (IDs aus world.beacons)
   }
 
   // Private Lobby: Code-Raum im Mehrspieler. Startet nur auf Wunsch der gastgebenden Person (oder wenn voll).
@@ -240,6 +247,10 @@ export class Room {
       // Statistik und Fortschritt (Kopftreffer, Wiederbelebungen, weitester Abschuss, Abschüsse je Waffe)
       headshots: 0, revives: 0, longestKill: 0, weaponKills: {}, killer: null,
       skins: { character: DEFAULT_CHARACTER_SKIN, weapon: DEFAULT_WEAPON_SKIN }, level: 0,
+      // Fähigkeit der Figur (shared/abilities.js), Seilrutsche/Sprungpad (shared/traversal.js), Funkturm
+      ability: CHARACTER_ABILITY[character] || null, abCd: 0, abHeld: false, dashT: 0, dashX: 0, dashZ: 0, veilUntil: 0,
+      useHeld: false, zip: 0, zipT: 0, zipDir: 0, zipCd: 0, padSafe: false,
+      recalling: null, recalled: false,
     };
     this.players.set(id, p);
     return p;
@@ -555,6 +566,9 @@ export class Room {
     this.rocketsSpawned = 0;
     this.grenades = [];
     this.smokes = [];
+    this.domes = [];
+    this.scans = [];
+    this.beaconsUsed = new Set();
     if (training) spawnTrainingRacks(this);
     else this.spawnLoot();
     this.spawnVehicles();
@@ -819,8 +833,11 @@ export class Room {
     if (this.grenades.length) this.updateGrenades(sdt);
     if (this.state !== 'playing') return;
     if (this.smokes.length) this.smokes = this.smokes.filter((c) => this.time - c.t0 < SMOKE.life);
+    if (this.domes.length) this.domes = this.domes.filter((d) => d.until > this.time);
+    if (this.scans.length) this.scans = this.scans.filter((c) => c.until > this.time);
     if (this.teamSize > 1) this.updateTeams(sdt);
     if (this.state !== 'playing') return;
+    if (this.teamSize > 1) this.updateRecalls(sdt);
 
     if (this.mode === 'training') tickTraining(this, sdt);
     this.recordHistory();
@@ -905,6 +922,7 @@ export class Room {
     }
     if (p.heal || inp.h) this.updateHeal(p, inp, dt, switched);
     if (p.vehicle) {
+      if (p.abCd > 0) p.abCd = Math.max(0, p.abCd - dt); // Abklingzeit läuft auch im Fahrzeug weiter
       if (p.seat === 0) this.drive(p, inp.k, edge, dt);
       else this.passenger(p, inp.k, edge, dt);
       return;
@@ -915,11 +933,24 @@ export class Room {
       useTaken = (edge & KEY.USE) !== 0;
       this.cancelRevive(p);
     }
+    // Funkturm: ebenso stehen bleiben
+    if (p.recalling && ((inp.k & REVIVE_CANCEL_KEYS) || (edge & KEY.USE))) {
+      useTaken = (edge & KEY.USE) !== 0;
+      this.cancelRecall(p);
+    }
     if ((edge & KEY.VEHICLE) && this.tryEnterVehicle(p)) return;
     const airJumps = p.airJumps;
-    stepPlayer(this.world, p, inp.k, inp.y, dt);
+    // E bei einer niedergeschlagenen Person aus dem Team oder am Funkturm greift keine Seilrutsche
+    const useOther = (edge & KEY.USE) && !useTaken && !p.gliding && (this.reviveTargetFor(p) || this.recallCandidate(p));
+    stepPlayer(this.world, p, useOther ? inp.k & ~KEY.USE : inp.k, inp.y, dt);
     if (this.vehicleList.length) pushOutOfVehicles(p, this.vehicleList);
     if (p.airJumps > airJumps) this.fx.push({ k: 'dj', s: p.id });
+    if (p.padUsed) this.fx.push({ k: 'jp', s: p.id });
+    if (p.zipGrab) {
+      useTaken = true; // E hat die Seilrutsche gegriffen, nicht aufgehoben
+      this.fx.push({ k: 'zg', s: p.id });
+    }
+    if (p.abUsed) this.useAbility(p);
     if (p.fallDrop > 0) this.applyFallDamage(p, p.fallDrop);
     if (!p.alive) return;
     p.cooldown = Math.max(0, p.cooldown - dt);
@@ -934,7 +965,7 @@ export class Room {
       p.cooldown = Math.max(p.cooldown, CLIMB_REGRIP);
       return;
     }
-    if ((edge & KEY.USE) && !p.gliding && !useTaken && !this.tryStartRevive(p) && !this.tryOpenAirdrop(p)) this.tryPickupWeapon(p);
+    if ((edge & KEY.USE) && !p.gliding && !p.zip && !useTaken && !this.tryStartRevive(p) && !this.tryStartRecall(p) && !this.tryOpenAirdrop(p)) this.tryPickupWeapon(p);
     this.handleThrow(p, inp.k, dt);
     this.updateReload(p, dt);
     if ((edge & KEY.RELOAD) && !p.reviving) this.startReload(p);
@@ -1070,6 +1101,7 @@ export class Room {
   }
 
   throwGrenade(p, k) {
+    p.veilUntil = 0;
     p.gren[k] -= 1;
     p.throwCd = THROW.cooldown;
     p.cooldown = Math.max(p.cooldown, 0.35); // kurz nach dem Wurf nicht schießen (Hand ist noch nicht an der Waffe)
@@ -1128,6 +1160,10 @@ export class Room {
     v.downedBy = attacker && attacker !== v ? attacker : null;
     v.downCause = cause;
     this.cancelRevive(v);
+    this.cancelRecall(v);
+    v.zip = 0;
+    v.dashT = 0;
+    v.veilUntil = 0;
     if (v.vehicle) this.exitVehicle(v);
     v.sliding = false;
     v.slideT = 0;
@@ -1157,7 +1193,18 @@ export class Room {
 
   // Wiederbeleben beginnen: niedergeschlagene Person aus dem eigenen Team in Reichweite (die nächste)
   tryStartRevive(p) {
-    if (this.teamSize <= 1 || !p.alive || p.downed || p.vehicle || p.gliding || p.riding || p.reviving || this.finale) return false;
+    const best = this.reviveTargetFor(p);
+    if (!best) return false;
+    p.reviving = best;
+    p.reviveT = 0;
+    best.revivedBy = p;
+    this.fx.push({ k: 'rs', s: p.id, v: best.id });
+    return true;
+  }
+
+  // Wen p jetzt wiederbeleben könnte (oder null)
+  reviveTargetFor(p) {
+    if (this.teamSize <= 1 || !p.alive || p.downed || p.vehicle || p.gliding || p.riding || p.reviving || this.finale) return null;
     let best = null;
     let bestD = REVIVE_RANGE;
     for (const m of this.teamOf(p.team)) {
@@ -1168,12 +1215,7 @@ export class Room {
         best = m;
       }
     }
-    if (!best) return false;
-    p.reviving = best;
-    p.reviveT = 0;
-    best.revivedBy = p;
-    this.fx.push({ k: 'rs', s: p.id, v: best.id });
-    return true;
+    return best;
   }
 
   cancelRevive(p) {
@@ -1219,6 +1261,188 @@ export class Room {
       if (p.hp <= 0) this.hpDepleted(p, null, 'bleed');
       if (this.state !== 'playing') return;
     }
+  }
+
+  // ---------- Fähigkeiten (1.47.0, shared/abilities.js) ----------
+
+  // stepPlayer hat die Fähigkeit ausgelöst (Abklingzeit, Dash und Himmelssprung schon erledigt): Wirkung
+  useAbility(p) {
+    const A = ABILITIES[p.ability];
+    if (!A) return;
+    const fx = { k: 'ab', s: p.id, a: ABILITY_IDS.indexOf(A.id) };
+    if (A.id === 'veil') {
+      p.veilUntil = this.time + A.duration;
+    } else if (A.id === 'dome') {
+      const d = { id: this.nextDomeId++, x: p.x, y: p.y, z: p.z, r: A.radius, until: this.time + A.duration, team: p.team };
+      this.domes.push(d);
+      fx.d = d.id;
+    } else if (A.id === 'rally') {
+      // Sich selbst und stehende Teammitglieder in der Nähe heilen (nicht über die Höchstwerte)
+      let n = 0;
+      for (const m of this.teamOf(p.team)) {
+        if (!m.alive || m.downed) continue;
+        if (m !== p && (Math.hypot(m.x - p.x, m.z - p.z) > A.radius || Math.abs(m.y - p.y) > 4)) continue;
+        const before = m.hp;
+        m.hp = Math.min(m.maxHp, m.hp + A.heal);
+        if (m.hp > before) {
+          n++;
+          this.fx.push({ k: 'ah', s: m.id });
+        }
+      }
+      fx.n = n;
+    } else if (A.id === 'scan') {
+      // Gegner in der Nähe für das ganze Team sichtbar machen (auch durch Wände, Schleier ausgenommen)
+      const ids = new Set();
+      for (const q of this.players.values()) {
+        if (!q.alive || q.team === p.team || q.riding || dropShielded(q)) continue;
+        if (Math.hypot(q.x - p.x, q.y - p.y, q.z - p.z) <= A.radius) ids.add(q.id);
+      }
+      this.scans.push({ team: p.team, until: this.time + A.duration, ids });
+      fx.n = ids.size;
+    }
+    this.fx.push(fx);
+  }
+
+  veiled(p) {
+    return p.veilUntil > this.time && p.alive;
+  }
+
+  // Sieht das Team `team` die Figur gerade durch eine Aufklärung? (nicht, solange sie verschleiert ist)
+  scanned(team, q) {
+    if (this.veiled(q)) return false;
+    for (const c of this.scans) if (c.team === team && c.ids.has(q.id)) return true;
+    return false;
+  }
+
+  scannedIds(team) {
+    const out = [];
+    for (const c of this.scans) {
+      if (c.team !== team) continue;
+      for (const id of c.ids) {
+        const q = this.players.get(id);
+        if (q && q.alive && !this.veiled(q) && !out.includes(id)) out.push(id);
+      }
+    }
+    return out;
+  }
+
+  // Liegt eine Kuppelwand zwischen zwei Punkten? (Explosion draußen, Figur drinnen oder umgekehrt)
+  domeBetween(ax, ay, az, bx, by, bz) {
+    if (!this.domes.length) return false;
+    const dx = bx - ax, dy = by - ay, dz = bz - az;
+    const len = Math.hypot(dx, dy, dz);
+    if (len < 1e-6) return false;
+    for (const d of this.domes) {
+      if (rayDome(ax, ay, az, dx / len, dy / len, dz / len, d) < len) return true;
+    }
+    return false;
+  }
+
+  // ---------- Funkturm: ausgeschiedene Teammitglieder zurückholen (1.47.0, shared/traversal.js) ----------
+
+  // Kann m zurückgeholt werden? Ausgeschieden, noch nie zurückgeholt, noch verbunden (bzw. KI)
+  recallable(m) {
+    return !m.alive && !m.recalled && (m.isBot ? !!m.brain : !!m.socketId);
+  }
+
+  recallableMates(p) {
+    return this.teamOf(p.team).filter((m) => m !== p && this.recallable(m));
+  }
+
+  // Funkturm in Reichweite, an dem p jetzt jemanden zurückholen könnte (oder null)
+  recallCandidate(p) {
+    if (this.teamSize <= 1 || !p.alive || p.downed || p.vehicle || p.gliding || p.riding || p.reviving || p.recalling || this.finale) return null;
+    const b = beaconInReach(this.world, p, this.beaconsUsed);
+    return b && this.recallableMates(p).length ? b : null;
+  }
+
+  tryStartRecall(p) {
+    const b = this.recallCandidate(p);
+    if (!b) return false;
+    p.recalling = { b, t: 0 };
+    this.fx.push({ k: 'bs', s: p.id, b: b.id });
+    return true;
+  }
+
+  cancelRecall(p) {
+    if (!p.recalling) return;
+    p.recalling = null;
+  }
+
+  updateRecalls(dt) {
+    for (const p of this.players.values()) {
+      const r = p.recalling;
+      if (!r) continue;
+      const b = r.b;
+      const valid = p.alive && !p.downed && !p.vehicle && !p.gliding && !this.finale && !this.beaconsUsed.has(b.id)
+        && Math.hypot(p.x - b.x, p.z - b.z) <= BEACON.range + 0.6 && Math.abs(p.y - b.y) <= 2.6;
+      const mates = valid ? this.recallableMates(p) : [];
+      if (!mates.length) {
+        this.cancelRecall(p);
+        continue;
+      }
+      r.t += dt;
+      if (r.t < BEACON.seconds) continue;
+      p.recalling = null;
+      this.beaconsUsed.add(b.id);
+      mates.forEach((m, i) => this.recallPlayer(m, b, i, mates.length));
+      this.fx.push({ k: 'bd', s: p.id, b: b.id });
+      this.transport.toRoom(this.id, 'recalled', {
+        ids: mates.map((m) => m.id), names: mates.map((m) => m.name), by: p.name, byId: p.id, team: p.team, beacon: b.id,
+      });
+      if (this.state !== 'playing') return;
+    }
+  }
+
+  // Zurück ins Spiel: am Schirm über dem Turm (Absprungschutz bis zur Landung), mit Pistole, ohne Ausrüstung
+  recallPlayer(m, b, i, n) {
+    const a = (i / Math.max(1, n)) * Math.PI * 2 + 0.7;
+    m.alive = true;
+    m.downed = false;
+    m.downedBy = null;
+    m.downCause = null;
+    m.revivedBy = null;
+    m.hp = Math.round(m.maxHp * BEACON.hpShare);
+    m.armor = 0;
+    m.x = b.x + Math.cos(a) * 4;
+    m.z = b.z + Math.sin(a) * 4;
+    m.y = b.y + BEACON.drop;
+    m.vx = m.vy = m.vz = 0;
+    m.riding = false;
+    m.gliding = true;
+    m.chute = true;
+    m.jumpChute = false;
+    m.onGround = false;
+    m.fallTop = null;
+    m.airJumps = 0;
+    m.climbing = m.crouching = m.sliding = false;
+    m.climbSpent = false;
+    m.zip = 0;
+    m.dashT = 0;
+    m.padSafe = false;
+    m.veilUntil = 0;
+    m.abCd = 0;
+    m.slots = emptySlots(m.stats);
+    m.slots[1] = { w: 'pistol', r: 0, ammo: BASE_WEAPONS.pistol.ammoPickup };
+    m.active = 1;
+    m.cooldown = 0;
+    m.bloom = 0;
+    m.reload = null;
+    m.heal = null;
+    m.grenHold = m.grenLet = 0;
+    m.killedBy = null;
+    m.killer = null;
+    m.outCause = null;
+    m.outAt = undefined;
+    m.place = 0;
+    m.zoneAcc = 0;
+    m.recalled = true;
+    m.queue.length = 0;
+    m.tokens = 3;
+    m.prevKeys = 0;
+    m.lastInputAt = this.time;
+    m.hist = [];
+    m.brain?.onRecalled?.();
   }
 
   // ---------- Fahrzeuge ----------
@@ -1603,6 +1827,7 @@ export class Room {
   // ---------- Kampf ----------
 
   fire(p) {
+    p.veilUntil = 0; // Angreifen beendet den Phantomschleier
     const slot = p.slots[p.active];
     if (!slot) {
       p.active = 0;
@@ -1684,6 +1909,10 @@ export class Room {
         const t = rayVehicle(v, r.x, r.y, r.z, seg.dx, seg.dy, seg.dz);
         if (t < best) best = t;
       }
+      for (const d of this.domes) {
+        const t = rayDome(r.x, r.y, r.z, seg.dx, seg.dy, seg.dz, d);
+        if (t < best) best = t;
+      }
       if (best <= seg.len) {
         const at = impactPoint(r, seg, best);
         this.explodeRocket(r, at.x, at.y, at.z);
@@ -1723,7 +1952,7 @@ export class Room {
       if (d >= R) continue;
       const open = hasLineOfSight(this.world, x, y, z, q.x, q.y + h * 0.5, q.z)
         || hasLineOfSight(this.world, x, y, z, q.x, q.y + h * 0.9, q.z);
-      if (!open) continue;
+      if (!open || this.domeBetween(x, y, z, q.x, q.y + h * 0.5, q.z)) continue;
       let dmg = B.damage * B.factor(d);
       if (q === attacker) dmg *= B.self;
       if (dmg >= 1) this.applyDamage(q, dmg, q === attacker ? null : attacker, cause, false);
@@ -1947,14 +2176,26 @@ export class Room {
         victim = null;
       }
     }
+    // Schildkuppeln halten jede Kugel auf (von außen und von innen)
+    let dome = null;
+    for (const d of this.domes) {
+      const t = rayDome(piv.x, piv.y, piv.z, dx, dy, dz, d);
+      if (t < best) {
+        best = t;
+        dome = d;
+        victim = null;
+        car = null;
+      }
+    }
     const ex = piv.x + dx * best;
     const ey = piv.y + dy * best;
     const ez = piv.z + dz * best;
-    const woodHit = !victim && !car && wood && best === worldT;
-    const shot = { k: 't', s: p.id, w: weaponIndex(W.id), r: W.rarity, b: [r2(ex), r2(ey), r2(ez)], h: victim ? 1 : car ? 3 : woodHit ? 4 : worldT !== Infinity ? 2 : 0 };
+    const woodHit = !victim && !car && !dome && wood && best === worldT;
+    const shot = { k: 't', s: p.id, w: weaponIndex(W.id), r: W.rarity, b: [r2(ex), r2(ey), r2(ez)], h: victim ? 1 : car ? 3 : dome ? 5 : woodHit ? 4 : worldT !== Infinity ? 2 : 0 };
     // Schalldämpfer: leiser Schuss, ohne Mündungsfeuer und Leuchtspur
     if (W.suppressed) shot.q = 1;
     this.fx.push(shot);
+    if (dome) return;
     if (woodHit) {
       this.damageBreakable(wood.brk, damageAtDistance(W, best));
       return;
@@ -2124,6 +2365,10 @@ export class Room {
     v.downed = false;
     v.queue.length = 0;
     this.cancelRevive(v);
+    this.cancelRecall(v);
+    v.zip = 0;
+    v.dashT = 0;
+    v.veilUntil = 0;
     if (v.revivedBy) {
       this.cancelRevive(v.revivedBy);
       v.revivedBy = null;
@@ -2517,6 +2762,9 @@ export class Room {
     const dx = target.x - viewer.x;
     const dz = target.z - viewer.z;
     const d2 = dx * dx + dz * dz;
+    // Phantomschleier: Gegner sehen die Figur erst aus der Nähe; Aufklärung zeigt Gegner dem ganzen Team
+    if (this.veiled(target) && d2 > ABILITIES.veil.reveal ** 2) return false;
+    if (this.scans.length && this.scanned(viewer.team, target)) return true;
     if (d2 <= VIS_NEAR * VIS_NEAR) return true;
     if (d2 > VIS_FAR * VIS_FAR) return false;
     const key = viewer.id < target.id ? `${viewer.id}:${target.id}` : `${target.id}:${viewer.id}`;
@@ -2559,6 +2807,8 @@ export class Room {
       if (p.downed) flags |= FLAG.DOWN;
       if (p.reviving) flags |= FLAG.REVIVE;
       if (p.gliding && p.chute === false && !p.riding) flags |= FLAG.FREEFALL;
+      if (this.veiled(p)) flags |= FLAG.CLOAK;
+      if (p.zip) flags |= FLAG.ZIP;
       const slot = p.slots[p.active];
       entries.set(p.id, [p.id, r2(p.x), r2(p.y), r2(p.z), r3(p.yaw), r3(p.pitch), Math.max(0, Math.ceil(p.hp)), Math.ceil(p.armor), flags, weaponIndex(slot ? slot.w : 'blade'), p.kills, slot ? slot.r : 0, p.vest * 4 + p.helmet, p.heal ? p.heal.i + 1 : 0, slot ? slot.att | 0 : 0, p.bp]);
       // Für alle Spieler: nur Status und Eliminierungen (für Übersicht und Killfeed), keine Position
@@ -2568,6 +2818,8 @@ export class Room {
     const aliveTeams = this.teamSize > 1 ? this.aliveTeamCount() : alive;
     const vehicleEntries = this.vehicleList.map((v) => [v, serializeVehicleState(v)]);
     const airdrops = this.airdrops.map(serializeAirdrop);
+    // Kuppel: [ID, x, y, z, Radius, Restzeit]
+    const domes = this.domes.map((d) => [d.id, r2(d.x), r2(d.y), r2(d.z), d.r, r2(d.until - this.time)]);
     this.losCache = new Map();
     for (const viewer of this.players.values()) {
       if (!viewer.socketId) continue;
@@ -2599,6 +2851,9 @@ export class Room {
       // Versorgungskisten (für alle sichtbar, höchstens 4) und seit dem letzten Snapshot zerstörte Holzteile
       if (airdrops.length) common.ad = airdrops;
       if (this.brokenNow.length) common.bk = this.brokenNow;
+      // Schildkuppeln in Sichtweite und benutzte Funktürme
+      if (domes.length) common.dm = domes.filter((d) => withinRange(viewer, { x: d[1], z: d[3] }, VIS_FAR));
+      if (this.beaconsUsed.size) common.bu = [...this.beaconsUsed];
       const me = {
         s: viewer.lastSeq,
         x: r3(viewer.x), y: r3(viewer.y), z: r3(viewer.z), vx: r3(viewer.vx), vz: r3(viewer.vz), vy: r3(viewer.vy),
@@ -2630,7 +2885,17 @@ export class Room {
         k: viewer.kills,
         cd: r2(viewer.cooldown),
         out: this.zone.isOutside(viewer.x, viewer.z) ? 1 : 0,
+        // Seilrutsche, Sprungpad und Dash für die Vorhersage:
+        // [Seil (ID + 1, 0 = keins), Stelle am Seil, Richtung, Greifpause, sichere Landung, E gehalten, Dash-Zeit, Dash x, Dash z, Fähigkeitstaste gehalten]
+        tv: [viewer.zip || 0, r3(viewer.zipT || 0), viewer.zipDir || 0, r3(viewer.zipCd || 0), viewer.padSafe ? 1 : 0, viewer.useHeld ? 1 : 0, r3(viewer.dashT || 0), r2(viewer.dashX || 0), r2(viewer.dashZ || 0), viewer.abHeld ? 1 : 0],
+        // Fähigkeit: [Abklingzeit, Restdauer der Wirkung (Schleier)]
+        ab: [r2(viewer.abCd || 0), this.veiled(viewer) ? r2(viewer.veilUntil - this.time) : 0],
+        // Funkturm: [Fortschritt 0–1, Turm-ID] oder 0
+        bc: viewer.recalling ? [r2(viewer.recalling.t / BEACON.seconds), viewer.recalling.b.id] : 0,
       };
+      // Aufklärung: Gegner, die das eigene Team gerade sieht (Markierung durch Wände)
+      const sc = this.scans.length ? this.scannedIds(viewer.team) : null;
+      if (sc?.length) me.sc = sc;
       this.transport.toSocket(viewer.socketId, 'state', common, me);
     }
     this.fx = [];

@@ -1,5 +1,6 @@
 // DOM-Oberfläche: Menüs, Lobby, HUD und Ergebnisanzeige.
 import { CHARACTERS, getCharacter, characterTraits } from '../../shared/characters.js';
+import { abilityOf } from '../../shared/abilities.js';
 import { WEAPONS, WEAPON_IDS, RARITY_COLORS, RARITY_NAMES, weaponStats } from '../../shared/weapons.js';
 import { MAX_HP, MAX_ARMOR, TEAM_SIZES, DOWN_HP } from '../../shared/constants.js';
 import { MAPS, getMap } from '../../shared/maps.js';
@@ -370,6 +371,32 @@ export class Hud {
     $('glide-tip').innerHTML = html;
   }
 
+  // Fähigkeit der Figur unten links: { icon, name, key, cd (s), total (s), active } oder null (ausblenden)
+  setAbility(a) {
+    const el = $('ability');
+    if (!el) return;
+    const key = a ? `${a.name}|${a.key}|${Math.ceil(a.cd)}|${Math.round((a.cd / a.total) * 50)}|${a.active ? 1 : 0}` : '';
+    if (this.cache.ability === key) return;
+    const wasCooling = this.cache.abilityCooling;
+    this.cache.ability = key;
+    el.classList.toggle('hidden', !a);
+    if (!a) return;
+    el.querySelector('.ab-icon').textContent = a.icon;
+    el.querySelector('.ab-name').textContent = a.name;
+    el.querySelector('.ab-key').textContent = a.key;
+    el.querySelector('.ab-cd').textContent = a.cd > 0 ? `${Math.ceil(a.cd)}s` : '';
+    el.style.setProperty('--cd', a.total > 0 ? Math.max(0, Math.min(1, a.cd / a.total)).toFixed(3) : 0);
+    const cooling = a.cd > 0;
+    el.classList.toggle('cooling', cooling);
+    el.classList.toggle('active', !!a.active);
+    this.cache.abilityCooling = cooling;
+    if (wasCooling && !cooling) {
+      el.classList.remove('ready');
+      void el.offsetWidth;
+      el.classList.add('ready');
+    }
+  }
+
   setPromptColor(color) {
     if (this.cache.promptColor === color) return;
     this.cache.promptColor = color;
@@ -666,7 +693,9 @@ export class Menu {
     $('char-number').textContent = `${String(CHARACTERS.indexOf(c)+1).padStart(2,'0')} / ${String(CHARACTERS.length).padStart(2,'0')}`;
     // Vor- und Nachteile der Figur (Werte aus shared/characters.js, gelten auch auf dem Server)
     const traits = characterTraits(id).map((t) => `<li class="${t.good ? 'pro' : 'con'}"><i aria-hidden="true">${t.good ? '+' : '−'}</i>${t.text}</li>`).join('');
-    $('char-desc').innerHTML = `<h2>${c.name}</h2><span>${c.title}</span><ul class="char-traits" aria-label="Traits">${traits}</ul>`;
+    const ab = abilityOf(id);
+    const ability = ab ? `<p class="char-ability"><i aria-hidden="true">${ab.icon}</i><b>${ab.name}</b> · ${ab.text} <small>(${ab.cooldown} s)</small></p>` : '';
+    $('char-desc').innerHTML = `<h2>${c.name}</h2><span>${c.title}</span>${ability}<ul class="char-traits" aria-label="Traits">${traits}</ul>`;
     this.onCharacterChange?.(id);
     this.onPrefs?.();
   }

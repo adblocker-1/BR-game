@@ -8,6 +8,8 @@ import { fireAt } from '../../shared/ruins.js';
 import { ENTER_RANGE, vehicleDistance } from '../../shared/vehicles.js';
 import { FRAG, THROW, smokeBlocks, throwVelocity } from '../../shared/grenades.js';
 import { SHINKANSEN, inShinkansenLane } from '../../shared/shinkansen.js';
+import { ABILITIES } from '../../shared/abilities.js';
+import { BEACON } from '../../shared/traversal.js';
 
 // Wert einer Waffe für Bots: Grundstärke plus Seltenheit
 const worth = (w, r) => BASE_WEAPONS[w].tier + (r || 0) * 0.8;
@@ -32,6 +34,8 @@ const TURN_SPEED = 7; // rad/s
 // so weit laufen sie zu niedergeschlagenen Teammitgliedern
 const FOLLOW_DISTANCE = 28;
 const REVIVE_SEARCH = 90;
+const BEACON_SEARCH = 260; // so weit läuft die KI zu einem Funkturm, um Teammitglieder zurückzuholen
+const ABILITY_CHANCE = 0.35; // je Lagebeurteilung, wenn die Lage zur Fähigkeit passt
 // Mitfahren: KI-Teammitglieder steigen bei einem Menschen aus dem Team ein, wenn sein Fahrzeug
 // höchstens so weit weg ist und höchstens so schnell fährt (m, m/s)
 const BOARD_DISTANCE = 30;
@@ -113,13 +117,14 @@ export class BotBrain {
     }
     const intent = { keys: 0, x: 0, z: 0, sprint: false, combat: false, fire: false };
     this.fight(dt, intent);
-    if (!intent.combat && this.p.reviving) {
+    if (!intent.combat && (this.p.reviving || this.p.recalling)) {
       // Beim Wiederbeleben stehen bleiben (jede Bewegung bricht ab); nur die Zone hat Vorrang
       this.unstickTimer = 0;
       this.avoidZone(intent);
       return this.toInput(dt, intent);
     }
     if (!intent.combat && this.reviveTarget) this.walkToRevive(intent);
+    else if (!intent.combat && this.beacon) this.walkToBeacon(intent);
     else if (!intent.combat && this.boardVehicle) this.walkToBoard(intent);
     else if (!intent.combat && this.goal) this.walkToGoal(intent);
     this.airborne(intent);
@@ -265,6 +270,72 @@ export class BotBrain {
   onRevived() {
     this.goal = null;
     this.goalItem = null;
+  }
+
+  // Am Funkturm zurückgeholt: alles vergessen, am Schirm landen
+  onRecalled() {
+    this.onDowned();
+    this.beacon = null;
+    this.followDrop = false;
+  }
+
+  // Ausgeschiedene Teammitglieder: zum nächsten freien Funkturm laufen (nicht außerhalb der Zone)
+  planRecall() {
+    const p = this.p;
+    const room = this.room;
+    if (room.teamSize <= 1 || !room.world?.beacons?.length || !room.recallableMates(p).length) return false;
+    let best = null;
+    let bestD = BEACON_SEARCH;
+    for (const b of room.world.beacons) {
+      if (room.beaconsUsed.has(b.id) || (room.zone && room.zone.isOutside(b.x, b.z))) continue;
+      const d = Math.hypot(b.x - p.x, b.z - p.z);
+      if (d < bestD) {
+        bestD = d;
+        best = b;
+      }
+    }
+    this.beacon = best;
+    return !!best;
+  }
+
+  walkToBeacon(intent) {
+    const p = this.p;
+    const b = this.beacon;
+    if (this.room.beaconsUsed.has(b.id) || !this.room.recallableMates(p).length) {
+      this.beacon = null;
+      return;
+    }
+    const dx = b.x - p.x;
+    const dz = b.z - p.z;
+    const d = Math.hypot(dx, dz);
+    if (d > BEACON.range * 0.7) {
+      intent.x = dx / d;
+      intent.z = dz / d;
+      intent.sprint = d > 6;
+      return;
+    }
+    this.useToggle = !this.useToggle;
+    if (this.useToggle) intent.keys |= KEY.USE;
+  }
+
+  // Fähigkeit einsetzen, wenn die Lage passt (die Taste ist eine Flanke: ein Schritt gedrückt, dann los)
+  planAbility(best) {
+    const p = this.p;
+    const A = ABILITIES[p.ability];
+    if (!A || p.abCd > 0 || p.downed || p.gliding || p.climbing || p.vehicle || p.riding || p.reviving || p.recalling) return;
+    if (this.rand() > ABILITY_CHANCE) return;
+    const hurt = p.hp < p.maxHp * 0.55;
+    const d = best ? Math.hypot(best.x - p.x, best.z - p.z) : Infinity;
+    let use = false;
+    if (A.id === 'dash') use = (best && hurt) || (!best && this.goal && Math.hypot(this.goal.x - p.x, this.goal.z - p.z) > 40 && p.onGround);
+    else if (A.id === 'veil') use = best && hurt;
+    else if (A.id === 'dome') use = best && hurt && p.onGround && d > 6;
+    else if (A.id === 'lift') use = this.stuck.count >= 2 || (best && hurt && d < 15);
+    else if (A.id === 'rally') {
+      use = p.hp < p.maxHp * 0.65 || this.room.teamOf(p.team).some((m) => m !== p && m.alive && !m.downed && m.hp < m.maxHp * 0.6
+        && Math.hypot(m.x - p.x, m.z - p.z) < A.radius * 0.8);
+    } else if (A.id === 'scan') use = !best && (this.lost && this.room.time - this.lost.t < 6 || this.rand() < 0.08);
+    if (use) this.abilityPress = true;
   }
 
   // Zu einer niedergeschlagenen Person aus dem Team laufen und mit E (USE) das Wiederbeleben starten
@@ -644,8 +715,13 @@ export class BotBrain {
       intent.fire = false;
       return;
     }
-    // Daneben: keinen Schritt aufs Gleis
-    if (intent.x > 0 && Math.abs(p.y - sched.y) < 2 && p.x < sched.x && p.x > west - 3) intent.x = 0;
+    // Daneben (auch oben auf einem abgestellten Zug): keinen Schritt aufs Gleis und kein Befreiungssprung,
+    // der die Figur in eine zufällige Richtung und womöglich zurück aufs Gleis wirft
+    if (p.y > sched.y - 2 && p.x < sched.x && p.x > west - 3) {
+      if (intent.x > 0) intent.x = 0;
+      this.unstickTimer = 0;
+      this.stuck.t = 0;
+    }
   }
 
   // Festhängen erkennen und mit Seitwärtssprung befreien
@@ -715,6 +791,10 @@ export class BotBrain {
     if ((keys & KEY.FWD) && !p.gliding && !p.vehicle
       && (p.climbing || (Math.hypot(p.vx, p.vz) < 1.5 && climbWall(this.room.world, p)))) keys |= KEY.JUMP;
     if (intent.fire) keys |= KEY.FIRE;
+    if (this.abilityPress) {
+      keys |= KEY.ABILITY;
+      this.abilityPress = false;
+    }
     // Ohne Gegner in Sicht ein halb leeres Magazin nachladen (Taste nur jeden zweiten Schritt: Flanke)
     const held = p.slots[p.active];
     if (!this.target && held && !p.reload && !p.gliding && !intent.fire) {
@@ -738,9 +818,11 @@ export class BotBrain {
   evaluate() {
     this.reviveTarget = null;
     this.boardVehicle = null;
+    this.beacon = null;
     const best = this.pickTarget();
     this.chooseWeapon(best ? Math.hypot(best.x - this.p.x, best.z - this.p.z) : 25);
     this.considerThrow(best);
+    this.planAbility(best);
     if (best) return;
     if (this.p.gliding) {
       this.planLanding();
@@ -748,6 +830,7 @@ export class BotBrain {
     }
     if (this.planZoneEscape()) return;
     if (this.planRevive()) return;
+    if (this.planRecall()) return;
     if (this.planBoard()) return;
     if (this.planFollow()) return;
     if (this.goalItem && !this.room.loot.has(this.goalItem.id)) {
@@ -773,6 +856,7 @@ export class BotBrain {
     for (const q of this.room.players.values()) {
       if (q === p || !q.alive || (q.gliding && !q.jumpChute) || q.team === p.team) continue;
       const d = Math.hypot(q.x - p.x, q.y - p.y, q.z - p.z);
+      if (this.room.veiled?.(q) && d > ABILITIES.veil.reveal) continue; // Phantomschleier
       if (d > SIGHT_RANGE * (this.room.sight ?? 1)) continue; // nachts und im Nebel sieht die KI weniger weit
       if (!hasLineOfSight(this.room.world, p.x, p.y + 1.5, p.z, q.x, q.y + (q.downed ? 0.5 : 1.2), q.z)) continue;
       // Rauch nimmt die Sicht (Kugeln fliegen trotzdem durch)

@@ -3,6 +3,8 @@ import { getMap } from './maps.js';
 import { buildCity, cityHeight, STREET_LINES, streetWidth, RIVER, riverZ, RAIL, PARK } from './city.js';
 import { BREAKABLE } from './gear.js';
 import { RANGE_LANE, RANGE_SPAWN, RANGE_LINE_Z } from './training.js';
+import { placeTraversal, grabZip, stepZip, padUnder, PAD } from './traversal.js';
+import { ABILITIES, canUseAbility } from './abilities.js';
 // Prozedurale Arena, Kollision, Bewegung und Strahltests.
 // Diese Datei wird unverändert von Server (maßgebliche Simulation) und Client
 // (Vorhersage, Kamera, Darstellung) verwendet.
@@ -469,6 +471,7 @@ export function createWorld(seed, mapId) {
     if (map.range) {
       buildRange(world, rand);
       buildGrid(world);
+      placeTraversal(world);
       return finishLootSpots(world);
     }
     const sites = hotspotSites(world);
@@ -492,6 +495,8 @@ export function createWorld(seed, mapId) {
   // Eigener Zufallsstrom: Gebäude, Beute und Fahrzeuge eines Seeds bleiben wie vor 1.42.0
   placeBreakables(placer, mulberry32(world.seed ^ 0xb4e4c0));
   buildGrid(world);
+  // Seilrutschen, Sprungpads, Funktürme (1.47.0): zuletzt und mit eigenem Zufallsstrom (alles andere bleibt gleich)
+  placeTraversal(world);
   return finishLootSpots(world);
 }
 
@@ -970,6 +975,51 @@ export function stepPlayer(world, s, keys, yaw, dt) {
   if (!jumpKey) s.climbHold = false;
   s.fallDrop = 0;
 
+  // Taste E (Seilrutsche greifen) und Fähigkeitstaste: nur ein neuer Tastendruck zählt
+  const useKey = (keys & KEY.USE) !== 0;
+  const useEdge = useKey && !s.useHeld;
+  s.useHeld = useKey;
+  const abKey = (keys & KEY.ABILITY) !== 0;
+  const abEdge = abKey && !s.abHeld;
+  s.abHeld = abKey;
+  if (s.zipCd > 0) s.zipCd = Math.max(0, s.zipCd - dt);
+  if (s.abCd > 0) s.abCd = Math.max(0, s.abCd - dt);
+  s.zipGrab = false; // in diesem Schritt ans Seil gegriffen (der Server nimmt dann nichts auf)
+  s.padUsed = false; // in diesem Schritt vom Sprungpad abgehoben
+  s.abUsed = false; // in diesem Schritt die Fähigkeit eingesetzt (Server: Wirkung, Effekt)
+
+  // Seilrutsche (shared/traversal.js): greifen und am Seil entlang
+  if (!s.zip && useEdge && !s.isBot && !s.downed && !s.gliding && !s.riding && !(s.zipCd > 0) && grabZip(world, s, yaw)) {
+    s.zipGrab = true;
+    s.dashT = 0;
+    s.climbSpent = false;
+  }
+  if (s.zip) {
+    stepZip(world, s, keys, jumpEdge, dt);
+    return s;
+  }
+
+  // Fähigkeit der Figur (shared/abilities.js): Abklingzeit hier, Bewegung (Dash, Himmelssprung) ebenfalls hier
+  if (abEdge && !(s.abCd > 0) && canUseAbility(s)) {
+    const A = ABILITIES[s.ability];
+    if (A) {
+      s.abCd = A.cooldown;
+      s.abUsed = true;
+      if (A.id === 'dash') {
+        // In Laufrichtung, ohne Richtungstaste nach vorn
+        const dx = len > 0 ? mx / len : -sin;
+        const dz = len > 0 ? mz / len : -cos;
+        s.dashT = A.time;
+        s.dashX = dx * A.speed;
+        s.dashZ = dz * A.speed;
+        if (s.sliding) endSlide(s);
+        s.crouching = false;
+      } else if (A.id === 'lift') {
+        launchUp(s, A.speed);
+      }
+    }
+  }
+
   // Freier Fall: Schirm öffnen (Sprungtaste neu gedrückt oder zu nah am Boden)
   if (s.gliding && s.chute === false
     && (jumpEdge || s.y - groundHeight(world, s.x, s.z, s.y) <= CHUTE_AUTO_HEIGHT)) s.chute = true;
@@ -1007,7 +1057,13 @@ export function stepPlayer(world, s, keys, yaw, dt) {
   const water = s.onGround && s.y < WATER_LEVEL;
   const drag = water ? Math.exp(-2.8 * dt) : 1;
 
-  if (s.sliding) {
+  const dashing = s.dashT > 0;
+  if (dashing) {
+    // Dash: fester Schub, keine Lenkung (danach wieder Sprinttempo)
+    s.dashT = Math.max(0, s.dashT - dt);
+    s.vx = s.dashX;
+    s.vz = s.dashZ;
+  } else if (s.sliding) {
     slideVelocity(world, s, mx, mz, len, dt, drag);
     if (!crouchKey || s.slideT > SLIDE_MAX_TIME || Math.hypot(s.vx, s.vz) < SLIDE_END_SPEED) endSlide(s);
   } else {
@@ -1022,9 +1078,25 @@ export function stepPlayer(world, s, keys, yaw, dt) {
     s.vz = (uz + dz * fraction) * drag;
   }
   const prevY = s.y;
-  s.x += s.vx * dt;
-  s.z += s.vz * dt;
-  const freeX = s.x, freeZ = s.z;
+  const freeX = s.x + s.vx * dt, freeZ = s.z + s.vz * dt;
+  if (dashing) {
+    // Schnell: in kurzen Teilschritten gegen Wände prüfen (sonst ginge es durch dünne Wände)
+    const n = Math.max(1, Math.ceil((Math.hypot(s.vx, s.vz) * dt) / 0.35));
+    for (let i = 0; i < n; i++) {
+      s.x += (s.vx * dt) / n;
+      s.z += (s.vz * dt) / n;
+      resolveCollisions(world, s);
+    }
+    if (s.dashT <= 0) {
+      const h = Math.hypot(s.vx, s.vz);
+      const k = h > SPRINT_SPEED * run ? (SPRINT_SPEED * run) / h : 1;
+      s.vx *= k;
+      s.vz *= k;
+    }
+  } else {
+    s.x = freeX;
+    s.z = freeZ;
+  }
 
   if (freefall) {
     // Freier Fall: beschleunigen bis zur Endgeschwindigkeit, mit Sprint Kopf voraus noch schneller
@@ -1122,6 +1194,8 @@ export function stepPlayer(world, s, keys, yaw, dt) {
     }
     s.climbing = true;
     s.onGround = false;
+    s.padSafe = false;
+    s.dashT = 0;
     s.airJumps = 0; // an der Wand gibt es den Doppelsprung zurück
     s.fallTop = null; // Fallhöhe zählt ab dem Loslassen
     if (s.climbSpent) s.vy = -CLIMB_SLIDE_SPEED;
@@ -1161,21 +1235,47 @@ export function stepPlayer(world, s, keys, yaw, dt) {
     s.chute = undefined;
     s.jumpChute = false;
     s.climbSpent = false;
+    s.padSafe = false;
   } else if (s.onGround && s.vy <= 0 && s.y - g < 0.45) {
     s.y = g;
     s.vy = 0;
     s.fallTop = null;
     s.airJumps = 0;
     s.climbSpent = false;
+    s.padSafe = false;
   } else {
-    // In der Luft: höchsten Punkt merken (Gleiten und Klettern zählen nicht als Fall)
-    s.fallTop = s.gliding || s.climbing ? null : Math.max(s.fallTop ?? prevY, s.y);
+    // In der Luft: höchsten Punkt merken (Gleiten, Klettern und Sprungpad zählen nicht als Fall)
+    s.fallTop = s.gliding || s.climbing || s.padSafe ? null : Math.max(s.fallTop ?? prevY, s.y);
     s.onGround = false;
     // Über eine Kante gerutscht: in der Luft endet der Slide, die Figur richtet sich auf
     if (s.sliding) endSlide(s);
     s.crouching = false;
   }
+  // Sprungpad: wer darauf steht, fliegt hoch (Landung ohne Fallschaden)
+  if (s.onGround && !s.downed && world.pads?.length) {
+    if (padUnder(world, s)) {
+      launchUp(s, PAD.speed);
+      s.padUsed = true;
+      // In Laufrichtung mit etwas Schwung, im Stand senkrecht
+      const h = Math.hypot(s.vx, s.vz);
+      if (s.moving && h > 0.5 && h < PAD.push) {
+        s.vx *= PAD.push / h;
+        s.vz *= PAD.push / h;
+      }
+    }
+  }
   return s;
+}
+
+// Senkrecht hochwerfen (Sprungpad, Himmelssprung): Doppelsprung und Schirm bleiben möglich, die Landung ist sicher
+function launchUp(s, speed) {
+  s.vy = speed;
+  s.onGround = false;
+  s.padSafe = true;
+  s.airJumps = 0;
+  s.fallTop = null;
+  if (s.sliding) endSlide(s);
+  s.crouching = false;
 }
 
 // Fallschirm im Spiel möglich: in der Luft (nicht kletternd, nicht schon am Schirm), Doppelsprung verbraucht

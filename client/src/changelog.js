@@ -6,6 +6,18 @@
 
 export const CHANGELOG = [
   {
+    version: '1.47.0',
+    date: '2026-12-19',
+    title: 'Ziplines, jump pads, radio towers and character abilities',
+    changes: [
+      { type: 'neu', text: 'Ziplines on every map: from towers and hilltops in Mountain Valley and Cherry Grove and from skyscraper roofs in Tokyo down to the street. Press E under the rope to grab it, you slide at 54 km/h in the direction you look (uphill too) and can shoot with one hand. Space jumps off, C lets go.' },
+      { type: 'neu', text: 'Jump pads: glowing discs next to towers, buildings and hills throw you about 8 m into the air. You can double jump or open the parachute from there, and the landing never hurts.' },
+      { type: 'neu', text: 'Radio towers (Duo and Squad): if teammates are eliminated, go to a red and white radio tower, press E and stay still for 6 s. They come back by parachute over the tower with 60 % health and a pistol. Every player can be brought back once per match and every tower works once. AI teammates do this for you as well.' },
+      { type: 'neu', text: 'Every character has an ability on V (change the key in Settings): Kaito dashes 8 m, Ren turns nearly invisible beyond 12 m for 5 s, Takeshi raises a dome that stops all bullets and rockets for 8 s, Aiko launches herself 7 m up, Yuna heals herself and teammates nearby by 30 and Hikari reveals enemies within 80 m to her team for 6 s. The character menu describes each ability, and the AI uses them too.' },
+      { type: 'besser', text: 'The HUD shows your ability with its cooldown at the bottom left, and the minimap shows radio towers, ziplines and jump pads.' },
+    ],
+  },
+  {
     version: '1.46.0',
     date: '2026-12-19',
     title: 'Backpacks and weapon attachments',

@@ -697,6 +697,18 @@ const SEATED_LEGS = [1.4, -0.8, 0.08];
 // im tiefen Sportwagen: Beine fast gestreckt nach vorn
 const SEATED_LEGS_LOW = [1.55, -0.2, 0.06];
 
+// Schleier: bläulich schimmernd, fast unsichtbar; Umrisse ganz aus
+const HIDDEN_MATERIAL = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
+const veilMaterials = new Map();
+function veilMaterial(friendly) {
+  let m = veilMaterials.get(friendly);
+  if (!m) {
+    m = new THREE.MeshBasicMaterial({ color: friendly ? '#b9c8ff' : '#d8e2ff', transparent: true, opacity: friendly ? 0.32 : 0.12, depthWrite: false });
+    veilMaterials.set(friendly, m);
+  }
+  return m;
+}
+
 export class CharacterModel {
   // skin / weaponSkin: Skins aus shared/skins.js (Kleidungsfarben bzw. Lackierung aller Waffen)
   constructor(characterId, { name = '', isBot = false, nameTag = true, skin: outfitSkin = null, weaponSkin = null } = {}) {
@@ -1277,6 +1289,26 @@ export class CharacterModel {
     return this.weaponMeshes.get(weaponKey(this.currentWeapon));
   }
 
+  // Phantomschleier (Ren, 1.47.0): alle Teile bekommen ein fast durchsichtiges, schimmerndes Material.
+  // friendly: eigene Figur bzw. eigenes Team sieht sie etwas deutlicher. Wird jedes Bild aufgerufen
+  // (später angelegte Teile wie eine neue Waffe bekommen den Schleier dann auch).
+  setVeil(on, friendly = false) {
+    if (!on && !this.veiled) return;
+    const mat = on ? veilMaterial(friendly) : null;
+    this.veiled = !!on;
+    this.root.traverse((o) => {
+      if (!o.isMesh || o === this.shadow) return;
+      if (on) {
+        if (!o.userData.preVeil) o.userData.preVeil = o.material;
+        o.material = o.userData.isOutline ? HIDDEN_MATERIAL : mat;
+      } else if (o.userData.preVeil) {
+        o.material = o.userData.preVeil;
+        o.userData.preVeil = null;
+      }
+    });
+    if (this.shadow) this.shadow.visible = this.shadow.visible && !on;
+  }
+
   flashHit() {
     this.hitT = 0.24;
     this.flinchDir = Math.random() < 0.5 ? -1 : 1;
@@ -1550,6 +1582,13 @@ export class CharacterModel {
       hipRx = 0.75 - c * 0.45;
       kneeL = -1.25 - Math.max(0, c) * 0.5;
       kneeR = -1.25 - Math.max(0, -c) * 0.5;
+    } else if (s.zip) {
+      // Seilrutsche: Beine hängen, leicht angewinkelt und nach vorn genommen
+      const swayZ = Math.sin(this.idleT * 3.1) * 0.05;
+      hipLx = 0.35 + swayZ;
+      hipRx = 0.2 - swayZ;
+      kneeL = -0.7;
+      kneeR = -0.45;
     } else if (freefall) {
       // Freier Fall, Bauch nach unten: Beine leicht gespreizt, Unterschenkel angewinkelt, flattern im Fahrtwind
       const flutter = Math.sin(this.idleT * 9) * 0.04;
@@ -1906,6 +1945,12 @@ export class CharacterModel {
           shL.x -= 0.18 * R.tilt;
         }
       }
+    }
+    if (s.zip && !climbing) {
+      // Seilrutsche: linke Hand hält die Rolle über dem Kopf, rechts bleibt die Waffe
+      shL = { x: Math.PI - 0.1, z: -0.1 };
+      elL = 0.08;
+      aimHold = false;
     }
     if (equip > 0) {
       shR.x -= 0.85 * equip;
