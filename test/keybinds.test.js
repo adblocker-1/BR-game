@@ -107,7 +107,7 @@ test('Neue Aktion nach Update: Standardtaste nur, wenn sie nicht schon belegt is
   assert.equal(binds.actionFor('Mouse2'), 'fire');
 });
 
-test('Markieren (mittlere Maustaste/Q) und Chat (Enter): einmaliges Ereignis, Chatzeile sperrt Spieltasten', (t) => {
+test('Markieren (mittlere Maustaste/Z) und Chat (Enter): einmaliges Ereignis, Chatzeile sperrt Spieltasten', (t) => {
   fakeBrowser(t);
   const input = lockedInput();
   const seen = [];
@@ -115,9 +115,9 @@ test('Markieren (mittlere Maustaste/Q) und Chat (Enter): einmaliges Ereignis, Ch
   input.on('chat', () => seen.push('chat'));
   input.press('Mouse1', true, false);
   input.press('Mouse1', false, false);
-  input.onKey({ code: 'KeyQ', preventDefault() {} }, true);
-  input.onKey({ code: 'KeyQ', preventDefault() {} }, true);
-  input.onKey({ code: 'KeyQ', repeat: true, preventDefault() {} }, true);
+  input.onKey({ code: 'KeyZ', preventDefault() {} }, true);
+  input.onKey({ code: 'KeyZ', preventDefault() {} }, true);
+  input.onKey({ code: 'KeyZ', repeat: true, preventDefault() {} }, true);
   input.onKey({ code: 'Enter', preventDefault() {} }, true);
   assert.deepEqual(seen, ['ping', 'ping', 'ping', 'chat'], 'gehaltene Taste (repeat) markiert nicht dauernd');
   assert.equal(input.sample(), 0, 'keine Tastenbits für den Server');
@@ -134,8 +134,8 @@ test('Markieren (mittlere Maustaste/Q) und Chat (Enter): einmaliges Ereignis, Ch
 });
 
 test('Neue Aktionen in alter Belegung: Standardtasten nur, wenn sie frei sind', (t) => {
-  fakeBrowser(t, { 'kumo.keys': JSON.stringify({ reload: ['KeyQ', ''] }) });
+  fakeBrowser(t, { 'kumo.keys': JSON.stringify({ reload: ['KeyZ', ''] }) });
   const binds = new Keybinds();
-  assert.deepEqual(binds.map.ping, ['Mouse1', ''], 'Q gehört schon dem Nachladen');
+  assert.deepEqual(binds.map.ping, ['Mouse1', ''], 'Z gehört schon dem Nachladen');
   assert.deepEqual(binds.map.chat, ['Enter', '']);
 });
