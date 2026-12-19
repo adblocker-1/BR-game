@@ -1,0 +1,46 @@
+/* Wochenend-Events und Aufgaben (1.48.0) */
+
+/* Menü: Event-Schalter über den Startknöpfen (Grundform wie der Ranked-Schalter) */
+#menu .event-toggle[hidden] { display: none; }
+#menu .event-toggle { padding: 3px 8px; border: 2px dashed transparent; border-radius: 6px; margin: 0 0 2px; }
+#menu .event-toggle.on { border-color: var(--stamp, #c4392f); background: #fbe9a366; }
+#menu .event-toggle b { font-size: 15px; }
+#menu .event-toggle small { white-space: normal; }
+body.paper #menu #btn-multi.event,
+body.paper #menu #btn-single.event { background: linear-gradient(transparent 10%, #b9e2c6d9 10% 90%, transparent 90%), var(--paper-bg); }
+
+/* Dialog „Quests“ */
+#menu dialog.quests { width: min(560px, 94vw); }
+.quests-body { display: grid; gap: 14px; }
+.q-group h3 { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; margin: 0 0 6px; }
+.q-group h3 small { font: 12px var(--type, monospace); }
+.q-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.q-list li { display: grid; gap: 3px; }
+.q-line { display: flex; justify-content: space-between; gap: 10px; font-size: 14px; }
+.q-line b { white-space: nowrap; color: var(--stamp, #c4392f); }
+.q-line em { font-style: normal; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; opacity: .7; margin-right: 4px; }
+.q-bar { position: relative; height: 14px; border: 1.5px solid var(--ink, #2a2118); border-radius: 8px; overflow: hidden; background: #fffdf680; }
+.q-bar i { position: absolute; inset: 0 auto 0 0; background: var(--note, #fbe9a3); }
+.q-bar small { position: relative; display: block; text-align: center; font: 10px/11px var(--type, monospace); }
+.q-list li.done .q-bar i { background: #9ed8a8; }
+.q-list li.done .q-line span { opacity: .75; }
+.q-event { margin: 0; padding: 6px 10px; border-left: 3px solid var(--stamp, #c4392f); background: #fbe9a355; font-size: 13px; }
+.q-result { margin: 8px 0; }
+.q-result .q-bar { height: 6px; }
+
+/* HUD: Team Deathmatch – Punktestand oben rechts */
+.hud-stats .stat.tdm-score b { display: inline-flex; gap: 4px; align-items: baseline; }
+.hud-stats .stat.tdm-score em { font-style: normal; }
+.hud-stats .stat.tdm-score .us { color: #2f8f4e; }
+.hud-stats .stat.tdm-score .them { color: #c4392f; }
+.hud-stats .stat.tdm-score i { font-style: normal; opacity: .6; }
+
+/* Niedrige Fenster: Event-Schalter einzeilig, Hinweis nur als Tooltip */
+@media (max-height: 860px) and (min-width: 761px) {
+  #menu .event-toggle { padding: 1px 6px; margin: 0; }
+  #menu .event-toggle .rt-text { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+  #menu .event-toggle b { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #menu .event-toggle small { display: none; }
+  #menu .match-options:has(.event-toggle:not([hidden])) { gap: 6px; }
+}
+.lobby-options label[hidden] { display: none; }

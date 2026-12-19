@@ -221,7 +221,7 @@ export function drawMapLayers(ctx, W, H, { me, yaw, zone, markers = [], dragon =
     ctx.beginPath();
     ctx.arc(tx(zone.cx), tx(zone.cz), Math.max(0, zone.r) * s, 0, Math.PI * 2);
     ctx.stroke();
-    if (zone.st !== 'final' && zone.tr > 0) {
+    if (zone.st !== 'final' && zone.st !== 'arena' && zone.tr > 0) {
       ctx.setLineDash([5 * k, 4 * k]);
       ctx.strokeStyle = '#ffffff';
       ctx.lineWidth = 1.5 * k;

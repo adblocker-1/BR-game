@@ -2,6 +2,8 @@
 // Level-Anzeige an der Kontozeile, Ranked-Schalter und die Belohnungen nach einer Partie.
 import { levelFromXp, ACHIEVEMENTS, achievementById } from '../../shared/progression.js';
 import { CHARACTER_SKINS, WEAPON_SKINS, skinById, skinUnlocked, unlockText, DEFAULT_CHARACTER_SKIN, DEFAULT_WEAPON_SKIN } from '../../shared/skins.js';
+import { questBlock } from './live.js';
+import { EVENTS } from '../../shared/events.js';
 import { TIERS, tierFor, seasonAt, START_RATING, entryCost, PLACEMENT_POINTS, KILL_POINTS, MAX_KILLS } from '../../shared/ranked.js';
 import { WEAPONS, weaponIndex } from '../../shared/weapons.js';
 import { getCharacter } from '../../shared/characters.js';
@@ -233,7 +235,7 @@ export class ProgressUi {
     const recent = p?.recent || [];
     $('pf-recent').innerHTML = recent.length
       ? recent.map((m) => `<tr class="${m.place === 1 ? 'win' : ''}"><td>#${m.place}<small>/${m.team > 1 ? Math.ceil(m.participants / m.team) : m.participants}</small></td>`
-        + `<td>${esc(m.map ? getMap(m.map).name : '–')}<small>${esc(teamModeName(m.team || 1))}${m.ranked ? ' · Ranked' : m.mode === 'single' ? ' · vs AI' : ''}</small></td>`
+        + `<td>${esc(m.map ? getMap(m.map).name : '–')}<small>${esc(m.event && EVENTS[m.event] ? EVENTS[m.event].name : teamModeName(m.team || 1))}${m.ranked ? ' · Ranked' : m.mode === 'single' ? ' · vs AI' : ''}</small></td>`
         + `<td>${m.kills}</td><td>${num(m.damage)}</td><td>${esc(getCharacter(m.character).name)}</td><td class="muted">${ago(m.endedAt)}</td></tr>`).join('')
       : '<tr><td colspan="6" class="muted">No matches yet.</td></tr>';
   }
@@ -317,9 +319,10 @@ export class ProgressUi {
       vic.textContent = '';
       return;
     }
-    const total = d.xp.total + (d.achievementXp || 0);
+    const total = d.xp.total + (d.achievementXp || 0) + (d.questXp || 0);
     const parts = d.xp.parts.map((x) => `<li><span>${esc(x.label)}</span><b>+${num(x.xp)}</b></li>`).join('')
-      + (d.achievementXp ? `<li class="ach"><span>Achievements</span><b>+${num(d.achievementXp)}</b></li>` : '');
+      + (d.achievementXp ? `<li class="ach"><span>Achievements</span><b>+${num(d.achievementXp)}</b></li>` : '')
+      + (d.questXp ? `<li class="ach"><span>Quests</span><b>+${num(d.questXp)}</b></li>` : '');
     let head;
     if (d.guest) {
       head = `<div class="rp-head"><b>+${num(total)} XP</b><span>Guests do not keep XP. <a href="#" id="rp-signin">Sign in</a> to level up and unlock skins.</span></div>`;
@@ -336,7 +339,7 @@ export class ProgressUi {
     const skins = (d.skins || []).map((id) => skinById(id)).filter(Boolean)
       .map((s) => `<li class="rp-skin">🎨 New skin: <b>${esc(s.name)}</b> <span>(${s.id.startsWith('c-') ? 'character' : 'weapon'})</span></li>`).join('');
     const rk = d.ranked ? rankedBlock(d.ranked) : '';
-    box.innerHTML = `${head}${rk}<ul class="rp-parts">${parts}</ul>${ach || skins ? `<ul class="rp-new">${ach}${skins}</ul>` : ''}`;
+    box.innerHTML = `${head}${rk}<ul class="rp-parts">${parts}</ul>${questBlock(d)}${ach || skins ? `<ul class="rp-new">${ach}${skins}</ul>` : ''}`;
     $('rp-signin')?.addEventListener('click', (e) => {
       e.preventDefault();
       this.onSignIn?.();

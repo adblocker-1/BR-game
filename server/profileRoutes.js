@@ -3,7 +3,10 @@
 //   GET  /api/player/:name     Profil einer Person (öffentlich: Level, Statistik, Erfolge, Ranked)
 //   POST /api/profile/skins    gewählte Skins speichern { character, weapon }
 //   GET  /api/ranked           Ranked-Rangliste der laufenden Saison
+//   GET  /api/quests           tägliche und wöchentliche Aufgaben (angemeldet)
+//   GET  /api/events           laufendes und nächstes Wochenend-Event (öffentlich)
 import express from 'express';
+import { eventSchedule } from '../shared/events.js';
 import { nameKey, readCookie, hashSessionToken, SESSION_COOKIE } from './auth.js';
 import { originAllowed } from './security.js';
 
@@ -49,6 +52,22 @@ export function createProfileRouter({ db, allowedOrigins = [] }) {
   router.get('/ranked', (req, res) => {
     res.set('Cache-Control', 'no-store');
     res.json({ db: db.available, ...db.rankedLeaderboard(10) });
+  });
+
+  router.get('/quests', (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    if (!db.available) return res.json({ ok: false, db: false });
+    const account = sessionOf(req);
+    if (!account) return res.status(401).json({ ok: false, error: 'Sign in to get daily and weekly quests.' });
+    const quests = db.quests(account.id);
+    if (!quests) return res.status(500).json({ ok: false, error: 'Could not load your quests.' });
+    res.json({ ok: true, now: Date.now(), ...quests });
+  });
+
+  router.get('/events', (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    const now = Date.now();
+    res.json({ ok: true, now, ...eventSchedule(now) });
   });
 
   return router;

@@ -7,13 +7,15 @@ import { teamPlayerCount, teamModeName } from '../../shared/teams.js';
 import { sanitizeView } from '../../shared/view.js';
 import { getMap } from '../../shared/maps.js';
 import { partyFitsMode, randomCode } from '../../shared/social.js';
+import { TDM, EVENTS, sanitizeEvent, eventLive, eventSchedule, eventTimeLabel } from '../../shared/events.js';
 
 export class RoomManager {
-  constructor({ io, db, log, config }) {
+  constructor({ io, db, log, config, clock }) {
     this.io = io;
     this.db = db;
     this.log = log || console;
     this.config = config;
+    this.clock = clock || (() => Date.now()); // Uhr für das Wochenend-Event (Tests)
     this.rooms = new Map();
     this.socketRoom = new Map(); // socketId -> roomId
     this.timer = null;
@@ -103,12 +105,15 @@ export class RoomManager {
     return null;
   }
 
-  createRoom(mode, code, ip = null, mapId = undefined, teamSize = 1, view = 'third', ranked = false) {
+  createRoom(mode, code, ip = null, mapId = undefined, teamSize = 1, view = 'third', ranked = false, event = null) {
     const id = `${mode === 'single' ? 'S' : mode === 'training' ? 'T' : 'M'}-${randomBytes(4).toString('hex')}`;
     // Trainingsplatz: eigene Karte, allein, keine KI (nur Zielfiguren)
     const training = mode === 'training';
     const map = getMap(training ? 'training' : mapId);
-    const team = sanitizeTeam(teamSize);
+    const ev = training ? null : sanitizeEvent(event);
+    // Team Deathmatch: zwei Teams zu TDM.teamSize, unabhängig von der Karte
+    const tdm = ev === 'tdm';
+    const team = tdm ? TDM.teamSize : sanitizeTeam(teamSize);
     // Jede Partie hat so viele Teilnehmende, wie die Karte vorsieht; alle freien Plätze bekommen KI-Gegner.
     // Bewusst ohne Servereinstellung, damit eine alte MAX_PLAYERS-Zeile die Partien nicht verkleinert.
     const room = new Room({
@@ -117,8 +122,9 @@ export class RoomManager {
       code,
       map: map.id,
       // Duo/Squad: nur volle Teams (z. B. Bergtal im Squad 48 statt 50)
-      maxPlayers: training ? 1 : teamPlayerCount(mode === 'single' ? map.singlePlayers : map.maxPlayers, team),
+      maxPlayers: training ? 1 : tdm ? TDM.teamSize * TDM.teams : teamPlayerCount(mode === 'single' ? map.singlePlayers : map.maxPlayers, team),
       teamSize: team,
+      event: ev,
       view: sanitizeView(view),
       ranked: !!ranked,
       lobbyWait: this.config.lobbyWaitSeconds,
@@ -129,7 +135,7 @@ export class RoomManager {
     });
     room.creatorIp = ip;
     this.rooms.set(id, room);
-    this.log.info(`[Raum ${id}] erstellt (${mode}${ranked ? ' Ranked' : ''}, ${map.name}, ${teamModeName(team)}${code ? `, Code ${code}` : ''})`);
+    this.log.info(`[Raum ${id}] erstellt (${mode}${ranked ? ' Ranked' : ''}${ev ? ` Event ${ev}` : ''}, ${map.name}, ${tdm ? '8 gegen 8' : teamModeName(team)}${code ? `, Code ${code}` : ''})`);
     return room;
   }
 
@@ -166,7 +172,10 @@ export class RoomManager {
     const data = payload && typeof payload === 'object' ? payload : {};
     const mode = sanitizeMode(data.mode);
     const mapId = sanitizeMap(data.map);
-    const teamSize = sanitizeTeam(data.team);
+    // Event-Modus: im öffentlichen Matchmaking und Einzelspieler nur das laufende Wochenend-Event,
+    // in privaten Lobbys (Raumcode) jeder Modus jederzeit
+    const event = mode === 'training' ? null : sanitizeEvent(data.event);
+    const teamSize = event === 'tdm' ? TDM.teamSize : sanitizeTeam(data.team);
     const view = sanitizeView(data.view);
     const fail = (error) => members.map(() => ({ ok: false, error }));
     let code = mode === 'multi' ? sanitizeRoomCode(data.code) : null;
@@ -175,7 +184,12 @@ export class RoomManager {
     }
     const n = members.length;
     if (mode === 'training' && n > 1) return fail('The training ground is just for you. Start it without the party.');
-    if (!partyFitsMode(n, teamSize)) {
+    if (event && data.ranked === true) return fail('Ranked is not available in event modes. Turn off Ranked or the event.');
+    if (event && !code && data.private !== true && !eventLive(event, this.clock())) {
+      const next = eventSchedule(this.clock()).next;
+      return fail(`${EVENTS[event].name} is not on right now. Event modes run on weekends, next: ${EVENTS[next.id].name} on ${eventTimeLabel(next.start)}. Private lobbies can play every event at any time.`);
+    }
+    if (event === 'tdm' ? n > TDM.teamSize : !partyFitsMode(n, teamSize)) {
       return fail(`Your party has ${n} players, that is too many for ${teamModeName(teamSize)}. Choose ${n <= 2 ? 'Duo or ' : ''}Squad, or Solo.`);
     }
     // Wer noch mitten in einer Partie lebt, kann nicht mitgenommen werden
@@ -205,7 +219,7 @@ export class RoomManager {
       // Einzelspieler mit Party: gemeinsame Partie nur gegen KI; Trainingsplatz immer allein
       const refused = this.canCreateRoom(ip);
       if (refused) return fail(refused);
-      room = this.createRoom(mode, null, ip, mapId, mode === 'training' ? 1 : teamSize, view);
+      room = this.createRoom(mode, null, ip, mapId, mode === 'training' ? 1 : teamSize, view, false, event);
     } else if (code) {
       room = [...this.rooms.values()].find((r) => r.mode === 'multi' && r.code === code && r.state !== 'closed');
       if (room && !room.canJoin(n, key)) {
@@ -220,7 +234,7 @@ export class RoomManager {
         const refused = this.canCreateRoom(ip);
         if (refused) return fail(refused);
         // Private Räume: Karte und Teamgröße bestimmt, wer den Raum anlegt (änderbar in der Lobby)
-        room = this.createRoom('multi', code, ip, mapId, teamSize, view);
+        room = this.createRoom('multi', code, ip, mapId, teamSize, view, false, event);
       }
     } else if (data.private === true) {
       // Neue private Lobby mit zufälligem Code
@@ -228,14 +242,14 @@ export class RoomManager {
       if (refused) return fail(refused);
       code = this.freeRoomCode();
       if (!code) return fail('Could not create a private lobby, please try again.');
-      room = this.createRoom('multi', code, ip, mapId, teamSize, view);
+      room = this.createRoom('multi', code, ip, mapId, teamSize, view, false, event);
     } else {
       // Öffentliches Matchmaking getrennt nach Karte und Teamgröße (alle Partien in der 1. Person)
-      room = [...this.rooms.values()].find((r) => r.mode === 'multi' && !r.code && r.ranked === ranked && r.map.id === mapId && r.teamSize === teamSize && r.canJoin(n, key));
+      room = [...this.rooms.values()].find((r) => r.mode === 'multi' && !r.code && r.ranked === ranked && r.event === event && r.map.id === mapId && r.teamSize === teamSize && r.canJoin(n, key));
       if (!room) {
         const refused = this.canCreateRoom(ip);
         if (refused) return fail(refused);
-        room = this.createRoom('multi', null, ip, mapId, teamSize, view, ranked);
+        room = this.createRoom('multi', null, ip, mapId, teamSize, view, ranked, event);
       }
     }
 
@@ -261,6 +275,7 @@ export class RoomManager {
       team: room.teamSize,
       view: room.view,
       ranked: room.ranked,
+      event: room.event,
       playerId: player.id,
       name: player.name,
       guest,
@@ -298,7 +313,7 @@ export class RoomManager {
     const room = this.roomOf(socket);
     if (!room) return { ok: false, error: 'You are not in a lobby.' };
     const res = room.configure(socket.id, opts);
-    if (res.ok) this.log.info(`[Raum ${room.id}] geändert: ${room.map.name}, ${teamModeName(room.teamSize)}`);
+    if (res.ok) this.log.info(`[Raum ${room.id}] geändert: ${room.map.name}, ${room.event === 'tdm' ? '8 gegen 8' : teamModeName(room.teamSize)}${room.event ? `, Event ${room.event}` : ''}`);
     return res;
   }
 

@@ -6,6 +6,19 @@
 
 export const CHANGELOG = [
   {
+    version: '1.48.0',
+    date: '2026-12-19',
+    title: 'Weekend events and daily quests',
+    changes: [
+      { type: 'neu', text: 'Weekend events: every weekend from Friday 18:00 to Sunday 24:00 (German time) a special mode is on, one after the other. Turn on the event switch above the start buttons to play it in single player or multiplayer.' },
+      { type: 'neu', text: 'Sniper Showdown: only sniper rifles and marksman rifles drop, and everyone lands with a sniper rifle. Rocket Mayhem: only Phoenix rocket launchers drop, everyone lands with one and ammo boxes hold rockets.' },
+      { type: 'neu', text: 'Team Deathmatch: two teams of 8 in a small arena without the dragon. After an elimination you are back at your team’s start after 5 seconds with a fresh loadout, protected for 2 seconds or until you shoot. The first team to 40 eliminations wins, after 8 minutes the team with more eliminations wins. The score and the time are shown at the top right.' },
+      { type: 'neu', text: 'Private lobbies can play every event at any time: the host picks it under “Event” in the lobby.' },
+      { type: 'neu', text: 'Quests (new button at the top of the menu): signed-in players get 3 daily and 3 weekly quests, like eliminations, damage, top 10 finishes, headshots or eliminations with a weapon type. Each quest gives 250 to 2,000 XP as soon as it is done. Daily quests change at midnight, weekly quests on Monday.' },
+      { type: 'besser', text: 'The results screen shows how far your quests moved in the match, and the recent matches in your profile show the event mode.' },
+    ],
+  },
+  {
     version: '1.47.0',
     date: '2026-12-19',
     title: 'Ziplines, jump pads, radio towers and character abilities',

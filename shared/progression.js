@@ -36,13 +36,23 @@ export const XP = {
   placementMax: 200, // anteilig nach Platzierung (Platz 1 = voll)
   win: 300,
   rankedBonus: 0.25, // Ranked: +25 % auf alles
+  tdmWin: 150, // Team Deathmatch: Sieg des eigenen Teams (keine Platzierung)
 };
 
-// XP einer Partie mit Aufschlüsselung. m = { place, total (Teams), kills, damage, revives, seconds, ranked }
+// XP einer Partie mit Aufschlüsselung. m = { place, total (Teams), kills, damage, revives, seconds, ranked, event }
+// Team Deathmatch (event 'tdm'): keine Platzierung und kein Überleben, dafür ein kleiner Bonus fürs Siegerteam.
 export function matchXp(m) {
   const place = Math.max(1, m.place | 0);
   const total = Math.max(1, m.total | 0);
   const parts = [['Match played', XP.match]];
+  if (m.event === 'tdm') {
+    if (m.kills > 0) parts.push([`Eliminations ×${m.kills}`, m.kills * XP.kill]);
+    const dmg = Math.floor((m.damage || 0) / XP.damagePer);
+    if (dmg > 0) parts.push(['Damage', dmg]);
+    if (m.won) parts.push(['Team victory', XP.tdmWin]);
+    const sum = parts.reduce((s, [, v]) => s + v, 0);
+    return { total: sum, parts: parts.map(([label, xp]) => ({ label, xp })) };
+  }
   if (m.kills > 0) parts.push([`Eliminations ×${m.kills}`, m.kills * XP.kill]);
   const dmg = Math.floor((m.damage || 0) / XP.damagePer);
   if (dmg > 0) parts.push(['Damage', dmg]);

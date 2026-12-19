@@ -585,6 +585,11 @@ export class Game {
     this.hideMenuScene();
     this.myId = data.you;
     this.mode = data.mode;
+    // Event-Modus (shared/events.js); Team Deathmatch: Punktestand, Tode, Blickrichtung beim (Wieder-)Einstieg
+    this.event = data.event || null;
+    this.tdm = data.tdm || null;
+    this.myDeaths = 0;
+    this.spawnYaw = typeof data.yaw === 'number' ? data.yaw : null;
     this.roster = data.players;
     this.world = createWorld(data.seed, data.map);
     this.worldGroup = buildWorldMesh(this.world, this.quality);
@@ -857,6 +862,7 @@ export class Game {
     this.zone = common.z;
     this.aliveCount = common.a;
     this.aliveTeams = common.ta ?? common.a;
+    if (common.ev) this.tdm = common.ev;
 
     // Der Server überträgt nur sichtbare Gegner; Status und Eliminierungen aller stehen in der Liste "r".
     for (const p of this.players.values()) p.inView = map.has(p.id);
@@ -937,8 +943,9 @@ export class Game {
     const wasRiding = !!this.prediction.state?.riding;
     if (this.prediction.reconcile(me, this.myAlive)) {
       // Erster Zustand: auf dem Drachen in Flugrichtung schauen, sonst zur Kartenmitte
-      this.input.yaw = me.rd && this.dragonRoute ? dragonYaw(this.dragonRoute) : Math.atan2(me.x, me.z);
-      this.input.pitch = me.rd ? -0.12 : -0.25;
+      this.input.yaw = me.rd && this.dragonRoute ? dragonYaw(this.dragonRoute) : this.spawnYaw ?? Math.atan2(me.x, me.z);
+      this.input.pitch = me.rd ? -0.12 : this.spawnYaw != null ? -0.05 : -0.25;
+      this.spawnYaw = null;
     } else if (wasRiding && !this.prediction.state.riding && this.myAlive) {
       // Absprung vom Drachen: Der Server setzt die Figur ein paar Meter neben und unter den Sattel. Bisher sprang
       // das Bild (und die Kamera) in einem Bild dorthin; jetzt gleitet die Figur vom gezeigten Sattel aus hin.
@@ -1794,6 +1801,7 @@ export class Game {
   }
 
   onEliminated() {
+    if (this.event === 'tdm') this.myDeaths++;
     this.myAlive = false;
     this.setMapOpen(false);
     this.input.mouseDown = false;
@@ -1801,6 +1809,23 @@ export class Game {
     const killer = this.players.get(this.killerId);
     const mate = this.aliveMate();
     this.spectateId = mate ? mate.id : killer && killer.alive ? killer.id : null;
+  }
+
+  // Team Deathmatch: wieder im Spiel. Die Vorhersage beginnt neu am Startpunkt (wie beim Partiestart).
+  onRespawned(d) {
+    if (!this.active || this.ended) return;
+    this.endKillcam();
+    this.myAlive = true;
+    this.spectateId = null;
+    this.specFp = null;
+    this.specReload = null;
+    this.localReload = null;
+    this.localReloadDone = false;
+    this.localCd = 0;
+    this.localBloom = 0;
+    this.lastHp = 100;
+    this.spawnYaw = typeof d?.yaw === 'number' ? d.yaw : null;
+    this.prediction.reset();
   }
 
   // Letzte Person übrig: alles läuft in Zeitlupe weiter, die Steuerung bleibt aktiv
@@ -3153,7 +3178,8 @@ export class Game {
     hud.setSpeedLines(this.graphics.speedlines && this.myAlive && !!this.local && (this.local.sprinting || this.local.gliding || this.local.sliding || (!!drive && Math.abs(drive.speed) > 18)));
     if (this.training) this.updateTrainingPanel();
     else hud.setZone(this.zone);
-    hud.setAlive(this.aliveCount, this.total, selfP ? selfP.kills : 0, this.teamSize > 1 ? this.aliveTeams : null, this.rankedLive(selfP));
+    if (this.event === 'tdm' && this.tdm) hud.setTdm(this.tdm, Math.max(0, (this.myTeam - 1) % 2), selfP ? selfP.kills : 0, this.myDeaths);
+    else hud.setAlive(this.aliveCount, this.total, selfP ? selfP.kills : 0, this.teamSize > 1 ? this.aliveTeams : null, this.rankedLive(selfP));
     hud.setMe(selfP?.name || '', this.teamSize > 1 ? this.mateColors.get(this.myId) : null);
     this.updateTeamHud(me);
 

@@ -28,6 +28,9 @@ import { ProgressUi } from './profile.js';
 import './progress.css';
 import { ChatBox } from './chat.js';
 import { SocialUi } from './social.js';
+import { LiveContent } from './live.js';
+import './live.css';
+import { EVENTS } from '../../shared/events.js';
 
 const net = new Net();
 const canvas = $('game');
@@ -89,6 +92,14 @@ const progress = new ProgressUi({
   },
 });
 $('btn-profile').addEventListener('click', () => progress.open('stats'));
+// Wochenend-Events und Aufgaben (live.js)
+const live = new LiveContent({
+  getAccount: () => account,
+  onSignIn: () => {
+    backToMenu();
+    showAuth('login');
+  },
+});
 
 const lobby = new LobbyView({
   onStartNow: () => net.startNow(),
@@ -181,6 +192,7 @@ function setAccount(next) {
   $('account-action').textContent = account ? 'Sign out' : 'Sign in';
   // Level, Skins und Ranked-Wertung des Kontos laden (Gast: alles zurücksetzen)
   progress.refresh();
+  live?.refreshQuests();
 }
 
 // Nach An- oder Abmelden neu verbinden und warten, bis der Server die Sitzung bestätigt
@@ -257,8 +269,12 @@ async function play(mode, values) {
   game.joining = true;
   // Ranked nur im öffentlichen Matchmaking: nicht bei privater Lobby, Einladung oder „Nochmal“ mit festem Code
   const ranked = mode === 'multi' && values.private !== true && !values.fixedCode && progress.ranked();
+  // Wochenend-Event (Einzel- und Mehrspieler); eine neue private Lobby startet im gewählten Event
+  // (dort ist jedes jederzeit wählbar). Beitritt per Code: Modus bestimmt die Lobby.
+  const event = mode === 'training' || ranked ? null : values.event !== undefined ? values.event : live.event();
+  if (event) values = { ...values, event };
   const res = await net.join({
-    mode, character: values.character, code: ranked ? '' : values.code, map: values.map, team: values.team, view: 'first', private: values.private === true, ranked,
+    mode, character: values.character, code: ranked ? '' : values.code, map: values.map, team: values.team, view: 'first', private: values.private === true, ranked, event,
   });
   game.joining = false;
   menu.setBusy(false);
@@ -309,6 +325,7 @@ function backToMenu(message, { leave = true } = {}) {
   menu.error(message || '');
   menu.loadLeaderboard();
   progress.refresh(); // neues Level und neue Skins nach der Partie
+  live.refresh(); // Aufgaben und Event-Plan
 }
 
 function updateLockOverlay() {
@@ -365,7 +382,10 @@ net.on('matchStart', (data) => {
   else if (data.mode === 'single') notice = `Solo · ${bots} AI opponents`;
   else if (data.humans <= 1) notice = `AI opponents only · ${bots} bots`;
   else notice = `${data.humans} humans · ${bots} AI opponents`;
-  hud.setAiNotice(data.ranked ? `Ranked · ${notice}` : notice);
+  const ev = data.event ? EVENTS[data.event] : null;
+  if (data.event === 'tdm') notice = `Team Deathmatch · 8 vs 8 · first to ${data.tdm?.g ?? 40}`;
+  hud.setAiNotice(data.ranked ? `Ranked · ${notice}` : ev && data.event !== 'tdm' ? `${ev.name} · ${notice}` : notice);
+  if (ev) setTimeout(() => { if (phase === 'playing') hud.center(ev.name, ev.desc, 4200); }, 600);
   // Ranked: Der Einsatz ist mit dem Start gezahlt
   if (data.ranked && data.stake) {
     hud.toast(data.stake.entry > 0 ? `Ranked entry paid: −${data.stake.entry} RP (${data.stake.before} → ${data.stake.after})` : 'Ranked: no entry in Bronze', 3500);
@@ -390,6 +410,10 @@ net.on('feed', (feed) => {
     hud.center(`Target down · ${feed.victim}`, 'Stands up again in 3 s', 1200);
     return;
   }
+  if (game.event === 'tdm') {
+    hud.center(`${feed.victim} eliminated!`, 'One point for your team', 1500);
+    return;
+  }
   if (feed.down) hud.center(`${feed.victim} is down!`, 'Not out yet, the team can help', 1500);
   else hud.center(`${feed.victim} eliminated!`, game.teamSize > 1 ? `${feed.teams} ${feed.teams === 1 ? 'team' : 'teams'} left` : `${feed.alive} left`, 1800);
 });
@@ -407,6 +431,11 @@ net.on('eliminated', (d) => {
     train: 'Hit by the Shinkansen',
   };
   const reason = d.by ? `Eliminated by ${d.by}` : SELF_CAUSE[d.cause] || 'You left the match';
+  if (d.respawn) {
+    // Team Deathmatch: nach ein paar Sekunden geht es am Startpunkt des Teams weiter
+    hud.center('Eliminated', `${reason} · back in ${d.respawn} s`, killcam ? 2500 : Math.round(d.respawn * 1000) - 300);
+    return;
+  }
   if (!d.place) {
     // Duo/Squad: Das Team spielt weiter, man schaut zu
     hud.center('Eliminated, your team fights on', `${reason} · ${d.kills} eliminations · you are spectating your team`, killcam ? 2500 : 6000);
@@ -421,6 +450,14 @@ net.on('recalled', (d) => {
   if (phase !== 'playing') return;
   if (d.ids.includes(myId)) myPlace = 0;
   game.onRecalled(d);
+});
+
+// Team Deathmatch: wieder im Spiel (am Startpunkt des Teams, kurz geschützt)
+net.on('respawned', (d) => {
+  if (phase !== 'playing') return;
+  game.onRespawned(d);
+  hud.center('Back in the fight!', `Protected for ${d.protect} s or until you shoot`, 1600);
+  updateLockOverlay();
 });
 
 // Duo/Squad: Das restliche Team ist auch ausgeschieden (man war schon vorher raus)
@@ -468,7 +505,8 @@ net.on('matchEnd', (data) => {
     }));
     return;
   }
-  hud.center((data.team || 1) > 1 && data.winner ? `${data.winner.name}’s team wins!` : `${data.winner ? data.winner.name : 'Nobody'} wins!`, '', 3000);
+  if (data.event === 'tdm') hud.center(data.winner ? 'Your team lost' : 'Draw!', data.tdm ? `${data.tdm.s.join(' : ')}` : '', 3000);
+  else hud.center((data.team || 1) > 1 && data.winner ? `${data.winner.name}’s team wins!` : `${data.winner ? data.winner.name : 'Nobody'} wins!`, '', 3000);
   setTimeout(() => {
     if (phase === 'results') showScreen('results');
   }, 1800);

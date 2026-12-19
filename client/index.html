@@ -32,6 +32,11 @@
           <span>Friends</span>
           <i id="social-badge" class="social-badge" hidden></i>
         </button>
+        <button data-dialog="quests" aria-label="Daily and weekly quests" class="quests-open">
+          <svg viewBox="0 0 24 24"><path d="M6 3H18V21H6ZM9 8 10.5 9.5 13 7M9 13 10.5 14.5 13 12M15 8.5H16M15 13.5H16M9 18H16"/></svg>
+          <span>Quests</span>
+          <i id="quests-badge" class="social-badge" hidden></i>
+        </button>
         <button data-dialog="scores" aria-label="Leaderboard">
           <svg viewBox="0 0 24 24"><path d="M6 3H18V8C18 18 6 18 6 8ZM6 5H2Q2 12 7 12M18 5H22Q22 12 17 12M12 16V21M7 21H17"/></svg>
           <span>Leaderboard</span>
@@ -86,6 +91,11 @@
               <button id="account-action" type="button" class="account-action">Sign in</button>
             </div>
             <div id="party-strip" class="party-strip" hidden aria-live="polite"></div>
+            <label id="event-strip" class="ranked-toggle event-toggle" hidden>
+              <input id="event-input" type="checkbox" />
+              <span class="rt-switch" aria-hidden="true"></span>
+              <span class="rt-text"><b id="event-name">Weekend event</b> <small id="event-hint"></small></span>
+            </label>
             <button id="btn-single"><span>Single player<small id="single-hint">Against AI</small></span><i></i></button>
             <button id="btn-multi"><span>Multiplayer<small id="multi-hint">Online with up to 50 players</small></span><i></i></button>
             <div class="extra-row">
@@ -228,6 +238,11 @@
         <h2 id="changelog-title">What's new</h2>
         <div class="cl-body"></div>
       </dialog>
+      <dialog id="quests" class="quests" aria-labelledby="quests-title">
+        <form method="dialog"><button aria-label="Close">×</button></form>
+        <h2 id="quests-title">Quests</h2>
+        <div id="quests-body" class="quests-body"><p class="muted">loading …</p></div>
+      </dialog>
       <dialog id="scores" aria-labelledby="scores-title">
         <form method="dialog"><button aria-label="Close">×</button></form>
         <h2 id="scores-title">Leaderboard</h2>
@@ -354,6 +369,7 @@
           <div id="lobby-options" class="lobby-options">
             <label>Map <select id="lobby-map"></select></label>
             <label>Mode <select id="lobby-team"></select></label>
+            <label>Event <select id="lobby-event"></select></label>
           </div>
           <p id="lobby-error" class="social-error" role="alert"></p>
           <div id="lobby-invite" class="lobby-invite" hidden>
