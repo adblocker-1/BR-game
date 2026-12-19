@@ -176,7 +176,8 @@ export function replayRouter({ store, db }) {
       res.json({ ok: true, signedIn: false, replays: [] });
       return;
     }
-    res.json({ ok: true, signedIn: true, replays: db.myReplays(account.id, 30) });
+    // lastClip: Highlight der letzten Siegpartie (1.53.0), solange deren Replay existiert
+    res.json({ ok: true, signedIn: true, replays: db.myReplays(account.id, 30), lastClip: db.lastWinClip?.(account.id) || null });
   });
   router.get('/:id/meta', (req, res) => {
     const id = req.params.id;

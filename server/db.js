@@ -4,6 +4,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { isGenericName } from './game/validation.js';
 import { createProgress, PROGRESS_SCHEMA, migrateProgress } from './progress.js';
+import { createClans, CLAN_SCHEMA } from './clans.js';
+import { clanPoints } from '../shared/clans.js';
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS matches (
@@ -154,6 +156,22 @@ function nullDb(reason) {
     acceptFriend() { return 'unavailable'; },
     declineFriend() { return false; },
     removeFriend() { return false; },
+    clanOf() { return null; },
+    clanTag() { return null; },
+    clanInfo() { return null; },
+    clanMemberIds() { return []; },
+    createClan() { return { error: 'unavailable' }; },
+    clanInvite() { return { result: 'unavailable' }; },
+    clanInvitesFor() { return []; },
+    clanAccept() { return { result: 'unavailable' }; },
+    clanDecline() { return false; },
+    clanLeave() { return { left: false }; },
+    clanKick() { return { result: 'unavailable' }; },
+    clanSetRole() { return { result: 'unavailable' }; },
+    clanSay() { return null; },
+    clanMessages() { return []; },
+    topClans() { return []; },
+    lastWinClip() { return null; },
     close() {},
   };
 }
@@ -181,12 +199,22 @@ function openFile(Database, dbPath, log) {
     db.exec(SCHEMA);
     db.exec(PROGRESS_SCHEMA);
     migrateProgress(db);
+    db.exec(CLAN_SCHEMA);
+    migrateClips(db);
     return { db };
   } catch (err) {
     log.error(`[DB] Datenbank ${dbPath} konnte nicht geöffnet werden: ${err.message}. Statistiken werden NICHT gespeichert.`);
     try { db?.close(); } catch { /* ignorieren */ }
     return { error: err.message };
   }
+}
+
+// Highlight-Clips (1.53.0): Ausschnitt der Siegpartie je Konto in replay_players
+function migrateClips(db) {
+  const cols = new Set(db.prepare('PRAGMA table_info(replay_players)').all().map((c) => c.name));
+  if (!cols.has('clip_from')) db.exec('ALTER TABLE replay_players ADD COLUMN clip_from REAL');
+  if (!cols.has('clip_to')) db.exec('ALTER TABLE replay_players ADD COLUMN clip_to REAL');
+  if (!cols.has('pov')) db.exec('ALTER TABLE replay_players ADD COLUMN pov INTEGER');
 }
 
 function prepareStatements(db) {
@@ -252,13 +280,17 @@ function prepareStatements(db) {
       FROM anticheat_reports ORDER BY id DESC LIMIT ?`),
     insertReplay: db.prepare(`INSERT OR REPLACE INTO replays (id, created_at, map, mode, team_size, duration_s, participants, winner_name, bytes)
       VALUES (@id, @createdAt, @map, @mode, @teamSize, @duration, @participants, @winner, @bytes)`),
-    insertReplayPlayer: db.prepare(`INSERT OR IGNORE INTO replay_players (replay_id, account_id, name, place, kills)
-      VALUES (@replayId, @accountId, @name, @place, @kills)`),
+    insertReplayPlayer: db.prepare(`INSERT OR IGNORE INTO replay_players (replay_id, account_id, name, place, kills, clip_from, clip_to, pov)
+      VALUES (@replayId, @accountId, @name, @place, @kills, @clipFrom, @clipTo, @pov)`),
     selectReplay: db.prepare(`SELECT id, created_at AS createdAt, map, mode, team_size AS teamSize, duration_s AS duration,
       participants, winner_name AS winner, bytes FROM replays WHERE id = ?`),
     selectMyReplays: db.prepare(`SELECT r.id, r.created_at AS createdAt, r.map, r.mode, r.team_size AS teamSize, r.duration_s AS duration,
-      r.participants, r.winner_name AS winner, r.bytes, p.place, p.kills FROM replay_players p JOIN replays r ON r.id = p.replay_id
+      r.participants, r.winner_name AS winner, r.bytes, p.place, p.kills, p.clip_from AS clipFrom, p.clip_to AS clipTo, p.pov
+      FROM replay_players p JOIN replays r ON r.id = p.replay_id
       WHERE p.account_id = ? ORDER BY r.created_at DESC LIMIT ?`),
+    selectLastClip: db.prepare(`SELECT r.id, r.created_at AS createdAt, r.map, r.mode, r.team_size AS teamSize, r.duration_s AS duration,
+      r.participants, p.kills, p.clip_from AS "from", p.clip_to AS "to", p.pov FROM replay_players p JOIN replays r ON r.id = p.replay_id
+      WHERE p.account_id = ? AND p.clip_from IS NOT NULL ORDER BY r.created_at DESC LIMIT 1`),
     selectOldReplays: db.prepare('SELECT id FROM replays WHERE created_at < ? ORDER BY created_at'),
     selectReplayIds: db.prepare('SELECT id, bytes FROM replays ORDER BY created_at DESC'),
     deleteReplay: db.prepare('DELETE FROM replays WHERE id = ?'),
@@ -269,7 +301,7 @@ function prepareStatements(db) {
 
 // Eine Partie samt Teilnehmern und Statistik in einer Transaktion speichern. Liefert die ID der Partie und
 // je Konto die Belohnungen (XP, Level, Erfolge, Skins, Ranked), siehe progress.js.
-function createRecorder(db, st, progress) {
+function createRecorder(db, st, progress, clans) {
   const recordHuman = (p, endedAt, event) => {
     // In die Rangliste kommen nur angemeldete Spieler (Konto); Gäste werden nicht gewertet
     if (!p.accountId) return;
@@ -320,10 +352,21 @@ function createRecorder(db, st, progress) {
         damage: p.damage,
         accountId: !p.isBot && p.accountId ? p.accountId : null,
       });
+      // Custom Game mit eigenen Regeln (shared/custom.js): Partie wird gespeichert, zählt aber für niemanden
+      if (m.custom) continue;
       // Fortschritt vor der Statistik anlegen: Sonst zählte diese Partie als „alte“ Statistik (legacyXp)
       if (!p.isBot && p.accountId) progress.ensure(p.accountId, p.accountName || p.name);
       if (!p.isBot) recordHuman(p, m.endedAt, m.event);
       const award = !p.isBot && p.accountId ? progress.award(p, m, ranked) : null;
+      // Clan-Punkte (nicht auf dem Trainingsplatz)
+      if (!p.isBot && p.accountId && m.mode !== 'training') {
+        const clan = clans.record(p.accountId, {
+          points: clanPoints({ place: p.place, total: m.teamCount || m.participants.length, kills: p.kills }),
+          win: p.place === 1,
+          kills: p.kills,
+        });
+        if (award && clan) award.clan = clan;
+      }
       if (award) awards[p.accountId] = award;
     }
     return { matchId: Number(matchId), awards };
@@ -399,7 +442,9 @@ export async function openDatabase(dbPath, log = console) {
   if (error) return nullDb(error);
   const st = prepareStatements(db);
   const progress = createProgress(db);
-  const recordTx = createRecorder(db, st, progress);
+  const clans = createClans(db);
+  clans.purgeInvites();
+  const recordTx = createRecorder(db, st, progress, clans);
   const purgeTx = createPurger(db, st);
   const accountTx = createAccountTx(db, st);
   const friendTx = createFriendTx(db, st);
@@ -463,7 +508,10 @@ export async function openDatabase(dbPath, log = console) {
           id: r.id, createdAt: r.createdAt, map: r.map, mode: r.mode, teamSize: r.teamSize || 1, duration: r.duration,
           participants: r.participants, winner: r.winner || null, bytes: r.bytes,
         });
-        for (const p of r.accounts || []) st.insertReplayPlayer.run({ replayId: r.id, accountId: p.accountId, name: p.name, place: p.place, kills: p.kills });
+        for (const p of r.accounts || []) st.insertReplayPlayer.run({
+          replayId: r.id, accountId: p.accountId, name: p.name, place: p.place, kills: p.kills,
+          clipFrom: p.clip ? p.clip.from : null, clipTo: p.clip ? p.clip.to : null, pov: p.clip ? p.clip.pov : null,
+        });
       })();
       return true;
     }),
@@ -495,6 +543,24 @@ export async function openDatabase(dbPath, log = console) {
       st.deleteRequest.run(other, me).changes + st.deleteRequest.run(me, other).changes > 0
     )),
     removeFriend: guarded('Freundschaft konnte nicht gelöscht werden', false, (me, other) => st.deleteFriendship.run(...pair(me, other)).changes > 0),
+    // Clans (1.53.0), siehe server/clans.js
+    clanOf: guarded('Clan konnte nicht gelesen werden', null, (accountId) => clans.clanOf(accountId)),
+    clanTag: guarded('Clan konnte nicht gelesen werden', null, (accountId) => clans.tagOf(accountId)),
+    clanInfo: guarded('Clan konnte nicht gelesen werden', null, (clanId) => clans.clanInfo(clanId)),
+    clanMemberIds: guarded('Clan konnte nicht gelesen werden', [], (clanId) => clans.memberIds(clanId)),
+    createClan: guarded('Clan konnte nicht angelegt werden', { error: 'db' }, (accountId, tag, name) => clans.create(accountId, tag, name)),
+    clanInvite: guarded('Clan-Einladung konnte nicht gespeichert werden', { result: 'error' }, (a, b, from) => clans.invite(a, b, from)),
+    clanInvitesFor: guarded('Clan-Einladungen konnten nicht gelesen werden', [], (accountId) => clans.invitesFor(accountId)),
+    clanAccept: guarded('Clan-Einladung konnte nicht angenommen werden', { result: 'error' }, (accountId, clanId) => clans.accept(accountId, clanId)),
+    clanDecline: guarded('Clan-Einladung konnte nicht gelöscht werden', false, (accountId, clanId) => clans.decline(accountId, clanId)),
+    clanLeave: guarded('Clan konnte nicht verlassen werden', { left: false }, (accountId) => clans.leave(accountId)),
+    clanKick: guarded('Mitglied konnte nicht entfernt werden', { result: 'error' }, (a, b) => clans.kick(a, b)),
+    clanSetRole: guarded('Rolle konnte nicht geändert werden', { result: 'error' }, (a, b, role) => clans.setRole(a, b, role)),
+    clanSay: guarded('Clan-Nachricht konnte nicht gespeichert werden', null, (clanId, name, text) => clans.say(clanId, name, text)),
+    clanMessages: guarded('Clan-Chat konnte nicht gelesen werden', [], (clanId) => clans.messages(clanId)),
+    topClans: guarded('Clan-Rangliste konnte nicht gelesen werden', [], (limit = 10) => clans.top(limit)),
+    // Highlight-Clip der letzten Siegpartie eines Kontos (solange das Replay existiert)
+    lastWinClip: guarded('Clip konnte nicht gelesen werden', null, (accountId) => st.selectLastClip.get(accountId) || null),
     close() {
       try { db.close(); } catch { /* ignorieren */ }
     },

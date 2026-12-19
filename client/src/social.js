@@ -19,7 +19,8 @@ export class SocialUi {
    * @param {(text: string) => void} opts.toast  Hinweis, solange eine Partie läuft
    * @param {() => boolean} opts.inMatch
    */
-  constructor({ net, prefs, onJoinRoom, onPartyChange, toast, inMatch }) {
+  constructor({ net, prefs, onJoinRoom, onPartyChange, toast, inMatch, onWatch }) {
+    this.onWatch = onWatch; // Freund:in live zuschauen (1.53.0)
     this.net = net;
     this.prefs = prefs;
     this.onJoinRoom = onJoinRoom;
@@ -67,6 +68,10 @@ export class SocialUi {
       $(id).addEventListener('click', (e) => {
         const b = e.target.closest('button[data-act]');
         if (!b) return;
+        if (b.dataset.act === 'watch') {
+          this.onWatch?.(b.dataset.name);
+          return;
+        }
         const ev = { invite: 'party:invite', accept: 'friends:accept', decline: 'friends:decline', remove: 'friends:remove' }[b.dataset.act];
         if (b.dataset.act === 'remove' && !b.classList.contains('sure')) {
           // Entfernen erst beim zweiten Klick (kein Dialog, der den Ablauf unterbricht)
@@ -232,8 +237,10 @@ export class SocialUi {
         const online = fr.status !== 'offline';
         const invite = online && canInvite && !inParty.has(fr.name)
           ? `<button type="button" class="small-btn" data-act="invite" data-name="${escapeHtml(fr.name)}">Invite</button>` : '';
+        // In einer Partie: live zuschauen (Sicht der Person, solange sie lebt)
+        const watch = fr.status === 'match' ? `<button type="button" class="small-btn" data-act="watch" data-name="${escapeHtml(fr.name)}" title="Watch the match live">Watch</button>` : '';
         return `<li class="${online ? 'on' : 'off'}"><i class="dot" aria-hidden="true"></i><span><b>${escapeHtml(fr.name)}</b> <small>${STATUS_TEXT[fr.status] || ''}</small></span>`
-          + `${invite}<button type="button" class="small-btn ghost" data-act="remove" data-name="${escapeHtml(fr.name)}" title="Remove friend">Remove</button></li>`;
+          + `${watch}${invite}<button type="button" class="small-btn ghost" data-act="remove" data-name="${escapeHtml(fr.name)}" title="Remove friend">Remove</button></li>`;
       }).join('')
       : '<li class="muted empty">No friends yet. Add someone by their username.</li>';
     $('friends-outgoing').innerHTML = f.outgoing.map((n) => `<li class="off"><span><b>${escapeHtml(n)}</b> <small>request sent</small></span>`

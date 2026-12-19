@@ -141,7 +141,7 @@ test('Echte Verbindung: bei zwei Eingaben pro Bild kommt jede an (früher nur je
 });
 
 test('Protokoll 27: Replays, Anti-Cheat; davor gesammelte Eingaben, Ping-Messung, Granaten, Magazine, Drachenhöhe, Klettern mit Sprungtaste, Markierungen, Chat, Party, Westen/Helme/Heil-Items, Airdrops, zerstörbare Holzdeckung, Ranked/Skins/Killcam, Wetter, Training, Rucksäcke, Waffenaufsätze, Seilrutschen/Sprungpads/Funktürme/Fähigkeiten, Event-Modi/Aufgaben', () => {
-  assert.equal(PROTOCOL_VERSION, 27);
+  assert.equal(PROTOCOL_VERSION, 28);
 });
 
 // ---------- Uhr und Puffer ----------

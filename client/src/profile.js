@@ -325,6 +325,12 @@ export class ProgressUi {
       vic.textContent = '';
       return;
     }
+    if (d.custom) {
+      // Custom Game mit eigenen Regeln (1.53.0): zählt für niemanden
+      box.innerHTML = '<div class="rp-head"><b>Custom game</b><span>Matches with custom rules give no XP, quests, leaderboard or clan points.</span></div>';
+      vic.textContent = 'Custom game · no XP';
+      return;
+    }
     const total = d.xp.total + (d.achievementXp || 0) + (d.questXp || 0);
     const parts = d.xp.parts.map((x) => `<li><span>${esc(x.label)}</span><b>+${num(x.xp)}</b></li>`).join('')
       + (d.achievementXp ? `<li class="ach"><span>Achievements</span><b>+${num(d.achievementXp)}</b></li>` : '')
@@ -345,7 +351,9 @@ export class ProgressUi {
     const skins = (d.skins || []).map((id) => skinById(id)).filter(Boolean)
       .map((s) => `<li class="rp-skin">🎨 New skin: <b>${esc(s.name)}</b> <span>(${s.id.startsWith('c-') ? 'character' : 'weapon'})</span></li>`).join('');
     const rk = d.ranked ? rankedBlock(d.ranked) : '';
-    box.innerHTML = `${head}${rk}<ul class="rp-parts">${parts}</ul>${questBlock(d)}${ach || skins ? `<ul class="rp-new">${ach}${skins}</ul>` : ''}`;
+    // Clan-Punkte dieser Partie (1.53.0)
+    const clan = d.clan ? `<p class="rp-clan"><span class="clan-tag small">${esc(d.clan.tag)}</span> +${num(d.clan.points)} clan points</p>` : '';
+    box.innerHTML = `${head}${rk}${clan}<ul class="rp-parts">${parts}</ul>${questBlock(d)}${ach || skins ? `<ul class="rp-new">${ach}${skins}</ul>` : ''}`;
     $('rp-signin')?.addEventListener('click', (e) => {
       e.preventDefault();
       this.onSignIn?.();

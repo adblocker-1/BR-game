@@ -39,6 +39,15 @@ export class Social {
     this.clients = new Map(); // Socket-ID -> Verbindung
     this.byAccount = new Map(); // Konto-ID -> Set(Socket-ID)
     this.parties = new Map(); // Party-Code -> { code, leader: Socket-ID, members: [Socket-ID] }
+    this.onPresence = null; // (Konto-ID) => void: Status eines Kontos hat sich geändert (Clan-Liste, 1.53.0)
+  }
+
+  presence(accountId) {
+    try {
+      this.onPresence?.(accountId);
+    } catch (err) {
+      this.log.error?.(`[Sozial] Status-Meldung fehlgeschlagen: ${err.message}`);
+    }
   }
 
   // ---------- Verbindungen ----------
@@ -67,7 +76,10 @@ export class Social {
       }
       set.add(socket.id);
       this.pushFriends(c.account.id);
-      if (first) this.notifyFriends(c.account.id);
+      if (first) {
+        this.notifyFriends(c.account.id);
+        this.presence(c.account.id);
+      }
     }
     return c;
   }
@@ -83,6 +95,7 @@ export class Social {
       if (set && !set.size) {
         this.byAccount.delete(c.account.id);
         this.notifyFriends(c.account.id);
+        this.presence(c.account.id);
       }
     }
   }
@@ -92,7 +105,10 @@ export class Social {
     const c = this.clients.get(socket.id);
     if (!c) return;
     if (c.party) this.pushParty(this.parties.get(c.party));
-    if (c.account) this.notifyFriends(c.account.id);
+    if (c.account) {
+      this.notifyFriends(c.account.id);
+      this.presence(c.account.id);
+    }
   }
 
   // ---------- Freunde ----------
@@ -372,6 +388,31 @@ export class Social {
     return { ok: true };
   }
 
+  // ---------- Freunden live zuschauen (1.53.0) ----------
+
+  watchFriend(c, data) {
+    const target = this.friendByName(c, data?.name);
+    if (!target) return { ok: false, error: c.account ? 'You can only watch your friends.' : 'Sign in to watch your friends.' };
+    const own = this.manager.matchOf(c.socket);
+    if (own?.player.alive) return { ok: false, error: 'Finish or leave your own match first.' };
+    let found = null;
+    for (const sid of this.byAccount.get(target.id) || []) {
+      const fc = this.clients.get(sid);
+      const m = fc ? this.manager.matchOf(fc.socket) : null;
+      if (m && (!found || (m.player.alive && !found.player.alive))) found = m;
+    }
+    if (!found) return { ok: false, error: `${target.name} is not in a match right now.` };
+    const res = this.manager.watch(c.socket, found.room, found.player.id);
+    this.touch(c.socket);
+    return res;
+  }
+
+  stopWatching(c) {
+    const was = this.manager.unwatch(c.socket);
+    if (was) this.touch(c.socket);
+    return { ok: true };
+  }
+
   partyNotice(party, text, except = null) {
     for (const sid of party.members) if (sid !== except?.sid) this.send(sid, 'chat', { ch: 'sys', text });
   }
@@ -410,5 +451,7 @@ export class Social {
     on('party:invite', (d) => this.inviteToParty(c, d));
     on('party:chat', (d) => this.partyChat(c, d));
     on('room:invite', (d) => this.inviteToRoom(c, d));
+    on('watch:start', (d) => this.watchFriend(c, d));
+    on('watch:stop', () => this.stopWatching(c));
   }
 }

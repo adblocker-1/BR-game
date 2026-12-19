@@ -2,7 +2,7 @@
 // eingesetzt (textContent), nie als HTML.
 import { CHAT_MAX } from '../../shared/social.js';
 
-const CHANNEL_NAMES = { team: 'Team', all: 'All', lobby: 'Lobby', party: 'Party', ping: 'Ping', sys: '' };
+const CHANNEL_NAMES = { team: 'Team', all: 'All', lobby: 'Lobby', party: 'Party', clan: 'Clan', ping: 'Ping', sys: '' };
 const KEEP = 40; // Zeilen im Verlauf
 const FADE_MS = 10000; // im Spiel: geschlossene Zeilen nach 10 s ausblenden
 

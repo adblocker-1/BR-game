@@ -6,6 +6,20 @@
 
 export const CHANGELOG = [
   {
+    version: '1.53.0',
+    date: '2026-12-19',
+    title: 'Clans, custom games, watching friends and highlight clips',
+    changes: [
+      { type: 'neu', text: 'Clans: found a clan with a tag of 2–5 letters (like [KUMO]) and a name, or join one with an invite. The tag is shown in front of every member’s name in lobbies, on name tags and on the scoreboard. Clans have up to 30 members, a leader, officers who can invite and remove members, and their own clan chat that keeps the last 50 messages. Clan messages also show up in the match chat.' },
+      { type: 'neu', text: 'Clan leaderboard: every match a member plays earns clan points (win 20, top 10 % 10, top 25 % 6, upper half 3, otherwise 1, plus 2 per elimination). The best clans are in the Clan menu and in a new “Clans” tab of the leaderboard.' },
+      { type: 'neu', text: 'Custom games: the host of a private lobby can change the rules under “Custom rules”: zone speed (slow, normal, fast, blitz), which weapon types drop, AI opponents on or off and airdrops on or off. Custom games are never Ranked, and matches with changed rules give no XP, quests, leaderboard or clan points.' },
+      { type: 'neu', text: 'Tournaments: set 2, 3 or 5 rounds in a private lobby. Every round gives points for the placement (12, 9, 7, 5, 4, then 2 and 1) plus 1 per elimination, the table is shown in the lobby and after every round, and “Play again” starts the next round with the same code and rules.' },
+      { type: 'neu', text: 'Watch your friends live: in the friend list, press “Watch” next to a friend who is in a match. You see exactly what they see while they are alive, after that you can switch between the remaining players (N or click).' },
+      { type: 'neu', text: 'Highlight clips: after a win you get a highlight of up to 25 seconds from the replay, picked around your eliminations and the winning moment. Watch it, copy a link anyone can open, or save it as a video file (recorded in your browser, with sound). Your last win is also at the top of the Replays menu.' },
+      { type: 'besser', text: '“Play again” in a private lobby now keeps the map, mode, event and rules the host chose, and works right away even while others are still on the results screen.' },
+    ],
+  },
+  {
     version: '1.49.1',
     date: '2026-12-19',
     title: 'Replays show shield domes and radio towers',

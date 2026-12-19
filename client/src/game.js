@@ -1,4 +1,5 @@
 // Spielansicht: Three.js-Szene, Client-Vorhersage mit Server-Abgleich, Interpolation, Kamera, Effekte.
+import { withTag } from '../../shared/clans.js';
 import * as THREE from 'three';
 import { rankedOutcome } from '../../shared/ranked.js';
 import { createWorld, groundHeight, reachableLoot, aimPivot, aimDirection, raycastWorld, canOpenChute, eyeHeight, breakBreakable } from '../../shared/world.js';
@@ -575,6 +576,8 @@ export class Game {
   }
 
   start(data) {
+    this.watching = false; // Live zuschauen (main.js setzt es nach dem Start)
+    this.watchTarget = null;
     this.rankedStake = data.ranked && data.stake ? data.stake : null;
     this.rankedPlace = null;
     // Markierungen (Pings) der letzten Partie entfernen
@@ -619,7 +622,8 @@ export class Game {
     this.players = new Map();
     for (const p of data.players) {
       const mate = this.mates.has(p.id);
-      const model = new CharacterModel(p.character, { name: p.name, isBot: p.bot, nameTag: p.id !== this.myId && !mate, skin: p.skin?.[0], weaponSkin: p.skin?.[1] });
+      // Namensschild mit Clan-Kürzel (1.53.0)
+      const model = new CharacterModel(p.character, { name: withTag(p.name, p.clan), isBot: p.bot, nameTag: p.id !== this.myId && !mate, skin: p.skin?.[0], weaponSkin: p.skin?.[1] });
       this.scene.add(model.root);
       this.players.set(p.id, {
         ...p, model, alive: true, kills: 0, hp: 100, armor: 0, flags: FLAG.ALIVE | FLAG.GLIDING,
@@ -1878,6 +1882,8 @@ export class Game {
   }
 
   nextSpectate() {
+    // Live zuschauen (1.53.0): Solange die beobachtete Person lebt, gibt es nur ihre Sicht
+    if (this.watching && this.players.get(this.watchTarget)?.alive) return;
     // Solange das eigene Team lebt, nur zwischen Teammitgliedern wechseln
     const mates = [...this.mates].map((id) => this.players.get(id)).filter((p) => p && p.alive);
     const alive = mates.length ? mates : [...this.players.values()].filter((p) => p.alive && p.id !== this.myId);
@@ -2038,6 +2044,17 @@ export class Game {
     this.input.pollPad(dt);
     if (R) {
       R.update(dt);
+    } else if (this.watching) {
+      // Live zuschauen: keine eigenen Eingaben; ist die gefolgte Figur raus, kurz danach zur nächsten
+      const s = this.players?.get(this.spectateId);
+      if (!s || !s.alive) {
+        this.watchDeadT = (this.watchDeadT || 0) + dt;
+        if (this.watchDeadT > 2.5) {
+          this.watchDeadT = 0;
+          const next = [...this.players.values()].filter((p) => p.alive).sort((a, b) => b.kills - a.kills)[0];
+          if (next) this.spectateId = next.id;
+        }
+      } else this.watchDeadT = 0;
     } else {
       this.inputAcc = Math.min(this.inputAcc + dt, 0.25);
       while (this.inputAcc >= TICK_DT) {
@@ -3384,7 +3401,7 @@ export class Game {
     }
 
     if (hud.scoreboardVisible) {
-      hud.renderScoreboard([...this.players.values()].map((p) => ({ id: p.id, name: p.name, bot: p.bot, alive: p.alive, kills: p.kills, team: p.team, down: !!p.downed })), this.myId, this.teamSize > 1 ? this.myTeam : null);
+      hud.renderScoreboard([...this.players.values()].map((p) => ({ id: p.id, name: p.name, clan: p.clan || null, bot: p.bot, alive: p.alive, kills: p.kills, team: p.team, down: !!p.downed })), this.myId, this.teamSize > 1 ? this.myTeam : null);
     }
 
     const dragonPos = this.dragon && this.dragon.root.visible ? this.dragon.root.position : null;

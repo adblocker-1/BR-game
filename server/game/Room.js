@@ -46,6 +46,8 @@ import { TDM, sanitizeEvent, eventWeapon, eventStartWeapon, EVENT_BOX_ROCKETS } 
 import { setupTdmArena, placeTdmPlayer, giveTdmLoadout, tdmEliminated, tickTdm, tdmInfo } from './events.js';
 import { AntiCheat } from './anticheat.js';
 import { RECORDED_EVENTS } from '../replays.js';
+import { sanitizeRules, isCustomRules, zoneFactor, scaleZone, allowedWeapons, seriesPoints, sortSeriesTable, rulesSummary } from '../../shared/custom.js';
+import { pickHighlight } from '../../shared/clips.js';
 
 const FIRE_CHUNK = 3;
 import {
@@ -58,6 +60,7 @@ import { STREET_LINES, streetWidth, RAIL, PARK, RIVER, riverZ } from '../../shar
 const MAX_QUEUE = 12;
 // Private Lobbys (mit Code) starten erst, wenn die gastgebende Person es will. Bleibt eine so lange liegen, wird sie geschlossen.
 export const PRIVATE_LOBBY_SECONDS = 30 * 60;
+export const MAX_WATCHERS = 24; // so viele Freunde können eine Partie gleichzeitig live verfolgen
 const MAX_TOKENS = 5;
 const IDLE_AFTER = 0.3; // Sekunden ohne Eingabe -> Server simuliert Leerlauf (Schwerkraft/Gleiten)
 const END_SCREEN_SECONDS = 12;
@@ -127,6 +130,8 @@ export class Room {
    * @param {string|null} [opts.event] Event-Modus aus shared/events.js (snipers, rockets, tdm) oder null
    * @param {'on'|'log'|'off'} [opts.anticheat] Anti-Cheat (Standard 'on'; Trainingsplatz immer aus)
    * @param {import('../replays.js').ReplayStore} [opts.replays] Aufnahme der Partie (nicht auf dem Trainingsplatz)
+   * @param {object} [opts.memo] Private Lobby (1.53.0): gemerkte Einstellungen des Codes { map, team, event, rules, series }
+   *   (RoomManager), damit „Play again“ und Turnierrunden die Regeln und die Tabelle behalten
    */
   constructor(opts) {
     this.id = opts.id;
@@ -142,12 +147,21 @@ export class Room {
       ...base,
       toRoom: (id, ev, ...args) => {
         if (this.recorder && RECORDED_EVENTS.has(ev)) this.recorder.event(ev, this.time, args[0]);
+        // Zuschauende Freunde (1.53.0) bekommen Killfeed, Siegeszeitlupe und Ergebnis
+        if (this.watchers.size && RECORDED_EVENTS.has(ev)) for (const sid of this.watchers.keys()) base.toSocket(sid, ev, ...args);
         return base.toRoom(id, ev, ...args);
       },
     };
+    this.watchers = new Map(); // Socket-ID -> { target: Spieler-ID } (Freunden live zuschauen, 1.53.0)
     this.db = opts.db;
     this.log = opts.log || console;
     this.fillBots = opts.fillBots !== false;
+    // Custom Game (1.53.0): eigene Regeln privater Lobbys (shared/custom.js). memo gehört dem RoomManager.
+    this.memo = opts.memo || null;
+    this.rules = sanitizeRules(this.memo?.rules);
+    this.custom = false; // beim Start: weichen die Regeln vom Standard ab?
+    this.series = null; // laufendes Turnier (Objekt im memo)
+    this.allowed = null; // erlaubte Waffen (Set) oder null
     // Event-Modus (shared/events.js). Team Deathmatch: immer zwei Teams zu TDM.teamSize
     this.event = sanitizeEvent(opts.event);
     this.teamSize = this.event === 'tdm' ? TDM.teamSize : sanitizeTeamSize(opts.teamSize ?? 1);
@@ -229,6 +243,11 @@ export class Room {
     return this.mode === 'multi' && !!this.code;
   }
 
+  // Werden freie Plätze mit KI gefüllt? (Custom Game: abschaltbar)
+  get botsOn() {
+    return this.fillBots && (!this.isPrivate || this.rules.bots);
+  }
+
   // ---------- Verwaltung ----------
 
   get humans() {
@@ -307,6 +326,7 @@ export class Room {
     p.party = party;
     if (loadout?.skins) p.skins = { ...loadout.skins };
     p.level = loadout?.level || 0;
+    p.clan = typeof loadout?.clan === 'string' ? loadout.clan : null; // Clan-Kürzel (1.53.0)
     this.bySocket.set(socketId, p);
     if (this.hostId === null) this.hostId = p.id;
     this.lobbyDirty = true;
@@ -347,6 +367,10 @@ export class Room {
     const p = this.bySocket.get(socketId);
     if (!p || p.id !== this.hostId) return false;
     if (this.state !== 'lobby') return false;
+    if (!this.botsOn && this.humans.length < 2) {
+      this.transport.toSocket(socketId, 'chat', { ch: 'sys', text: 'Without AI opponents the match needs at least 2 players. Turn AI on or wait for friends.' });
+      return false;
+    }
     this.beginCountdown(3);
     return true;
   }
@@ -374,6 +398,63 @@ export class Room {
       }
     }
     this.bySocket.clear();
+    for (const sid of this.watchers.keys()) this.transport.toSocket(sid, 'watch:end', { reason: reason === 'match over' ? 'The match is over.' : `The match ended (${reason}).` });
+    this.watchers.clear();
+    this.onWatchersGone?.(this);
+  }
+
+  // ---------- Freunden live zuschauen (1.53.0) ----------
+
+  /**
+   * Zuschauende(n) aufnehmen. Solange die beobachtete Person lebt, bekommt man genau ihre Sicht (dieselben
+   * Gegner wie sie, also kein Vorteil durch Zuschauen); danach alles wie beim Zuschauen nach dem Ausscheiden.
+   * Liefert die Startdaten (wie matchStart, mit aktueller Beute, Fahrzeugen und zerstörter Holzdeckung).
+   */
+  addWatcher(sid, targetId) {
+    if (this.state !== 'playing' || !this.startInfo) return { ok: false, error: 'The match is not running.' };
+    if (this.mode === 'training') return { ok: false, error: 'The training ground cannot be watched.' };
+    const t = this.players.get(targetId);
+    if (!t) return { ok: false, error: 'This player is not in the match.' };
+    if (!this.watchers.has(sid) && this.watchers.size >= MAX_WATCHERS) return { ok: false, error: 'This match already has the most viewers it can take.' };
+    this.watchers.set(sid, { target: targetId });
+    const broken = [];
+    for (const b of this.world.breakables) if (b.broken) broken.push(b.id);
+    const start = {
+      ...this.startInfo,
+      you: 0,
+      stake: null,
+      replay: undefined,
+      loot: [...this.loot.values()].map(serializeLoot),
+      vehicles: [...this.vehicles.values()].filter((v) => !v.dead).map((v) => serializeVehicle(v)),
+      zone: this.zone.serialize(),
+      broken,
+      time: r3(this.time),
+      watch: { target: targetId, name: t.name },
+    };
+    return { ok: true, start };
+  }
+
+  removeWatcher(sid) {
+    return this.watchers.delete(sid);
+  }
+
+  // Alles sehen (wie Replay und Zuschauen nach dem Ausscheiden)
+  godView(entries, roster, zone, alive, aliveTeams, vehicleEntries, airdrops, domes, tdmState) {
+    const players = [];
+    for (const p of this.players.values()) {
+      if (!p.alive && this.time - p.outAt > OUT_VISIBLE_SECONDS) continue;
+      players.push(entries.get(p.id));
+    }
+    const common = {
+      t: r3(this.time), a: alive, ta: aliveTeams, z: zone, p: players, r: roster, fx: this.fx,
+      la: this.lootAdded, lr: this.lootRemoved, v: vehicleEntries.map(([, e]) => e),
+    };
+    if (airdrops.length) common.ad = airdrops;
+    if (this.brokenNow.length) common.bk = this.brokenNow;
+    if (domes.length) common.dm = domes;
+    if (this.beaconsUsed.size) common.bu = [...this.beaconsUsed];
+    if (tdmState) common.ev = tdmState;
+    return common;
   }
 
   lobbyInfo() {
@@ -399,9 +480,13 @@ export class Room {
       hostId: this.hostId,
       max: this.maxPlayers,
       humans: humans.length,
-      bots: this.fillBots ? Math.max(0, this.maxPlayers - humans.length) : 0,
+      bots: this.botsOn ? Math.max(0, this.maxPlayers - humans.length) : 0,
+      // Custom Game: Regeln, ob die Partie gewertet wird, und das laufende Turnier
+      rules: this.isPrivate ? this.rules : null,
+      custom: this.isPrivate && isCustomRules(this.rules),
+      series: this.isPrivate ? this.seriesInfo(true) : null,
       // Menschen bilden in Beitrittsreihenfolge die ersten Teams (Partys zusammen), KI füllt den Rest
-      players: humans.map((p, i) => ({ id: p.id, name: p.name, character: p.character, team: teams[i], party: partyIndex(p), lvl: p.level || 0 })),
+      players: humans.map((p, i) => ({ id: p.id, name: p.name, character: p.character, team: teams[i], party: partyIndex(p), lvl: p.level || 0, clan: p.clan || null })),
     };
   }
 
@@ -419,10 +504,15 @@ export class Room {
     const humans = this.humans;
     if (humans.length > max) return { ok: false, error: `${map.name} has room for ${max} players in this mode.` };
     if (team > 1 && !arrangeTeams(humans, team, max / team)) return { ok: false, error: 'A party in this lobby is too big for this mode.' };
+    // Regeln (fehlt das Feld, bleiben sie). Andere Rundenzahl beginnt ein neues Turnier.
+    const rules = 'rules' in data ? sanitizeRules(data.rules) : this.rules;
     this.map = map;
     this.event = event;
     this.teamSize = team;
     this.maxPlayers = max;
+    if (rules.rounds !== this.rules.rounds && this.memo) this.memo.series = null;
+    this.rules = rules;
+    if (this.memo) Object.assign(this.memo, { map: map.id, team, event, rules, at: Date.now() });
     this.lobbyDirty = true;
     return { ok: true };
   }
@@ -574,12 +664,18 @@ export class Room {
 
   startMatch() {
     this.world = createWorld(this.seed, this.map.id);
-    this.zone = new Zone(mulberry32(this.seed ^ 0x2545f491), this.map.zone.phases, this.map.zone.move, this.map);
+    // Custom Game: Regeln gelten nur in privaten Lobbys (sonst immer der Standard)
+    if (!this.isPrivate) this.rules = sanitizeRules(null);
+    this.custom = this.isPrivate && isCustomRules(this.rules);
+    this.allowed = this.event ? null : allowedWeapons(this.rules);
+    const zoneRun = scaleZone(this.map.zone.phases, this.map.zone.move, this.event === 'tdm' ? 1 : zoneFactor(this.rules));
+    this.zone = new Zone(mulberry32(this.seed ^ 0x2545f491), zoneRun.phases, zoneRun.move, this.map);
     this.time = 0;
     this.startedAt = new Date();
+    this.startSeries();
 
     // Mit KI-Gegnern auffüllen
-    if (this.fillBots) {
+    if (this.botsOn) {
       const used = new Set([...this.players.values()].map((p) => p.name));
       const names = BOT_NAMES.filter((n) => !used.has(n));
       while (this.players.size < this.maxPlayers) {
@@ -605,7 +701,9 @@ export class Room {
     // Schnelle Karten: alle starten mit einer Pistole im zweiten Feld; Sniper Showdown und Rocket Mayhem
     // mit der Waffe des Events
     const evStart = eventStartWeapon(this.event);
-    const startWeapon = evStart ? evStart.w : this.map.fast?.startWeapon;
+    let startWeapon = evStart ? evStart.w : this.map.fast?.startWeapon;
+    // Custom Game: Startwaffe der schnellen Karten nur, wenn sie erlaubt ist (sonst eine erlaubte Waffe)
+    if (!evStart && startWeapon && this.allowed && !this.allowed.has(startWeapon)) startWeapon = this.allowedFallback();
     const startRarity = evStart ? evStart.r : 0;
     const seat = training || tdm ? null : dragonAt(this.dragon, 0);
     if (training) placeTrainingPlayers(this);
@@ -627,7 +725,7 @@ export class Room {
       p.onGround = false;
       p.yaw = dragonYaw(this.dragon);
       p.lastInputAt = 0;
-      if (startWeapon && !p.slots[1]) p.slots[1] = { w: startWeapon, r: startRarity, ammo: BASE_WEAPONS[startWeapon].ammoPickup };
+      if (startWeapon && !p.slots[1]) p.slots[1] = { w: startWeapon, r: clampRarity(startWeapon, startRarity), ammo: BASE_WEAPONS[startWeapon].ammoPickup };
     }
 
     this.rockets = [];
@@ -641,7 +739,8 @@ export class Room {
     else this.spawnLoot();
     this.spawnVehicles();
     this.airdrops = [];
-    this.airdropsLeft = training || tdm ? 0 : airdropCount(this.map); // Trainingsplatz und TDM: keine Versorgungskisten
+    // Trainingsplatz und TDM: keine Versorgungskisten; Custom Game: abschaltbar
+    this.airdropsLeft = training || tdm || (this.isPrivate && !this.rules.airdrops) ? 0 : airdropCount(this.map);
     this.nextAirdropAt = this.map.fast ? AIRDROP.firstFast : AIRDROP.first;
     this.airdropRand = mulberry32(this.seed ^ 0xa1d409);
     this.state = 'playing';
@@ -661,7 +760,7 @@ export class Room {
 
     const roster = [...this.players.values()].map((p) => ({
       id: p.id, name: p.name, character: p.character, bot: p.isBot, team: p.team,
-      skin: [p.skins.character, p.skins.weapon], lvl: p.level || 0,
+      skin: [p.skins.character, p.skins.weapon], lvl: p.level || 0, ...(p.clan ? { clan: p.clan } : {}),
     }));
     const loot = [...this.loot.values()].map(serializeLoot);
     const humanCount = this.humans.length;
@@ -684,7 +783,11 @@ export class Room {
       ranked: this.ranked,
       event: this.event,
       tdm: this.tdm ? tdmInfo(this) : null,
+      // Custom Game (1.53.0): Kurzbeschreibung der Regeln, Turnierrunde
+      custom: this.custom ? rulesSummary(this.rules) : null,
+      series: this.seriesInfo(false),
     };
+    this.startInfo = start; // für Zuschauende, die später dazukommen (1.53.0)
     // Replay: ganze Partie aufnehmen (nicht auf dem Trainingsplatz)
     if (this.replays && !training && humanCount > 0) {
       this.recorder = this.replays.start({ ...start, you: 0, stake: null });
@@ -817,18 +920,77 @@ export class Room {
     const ev = eventWeapon(this.event, this.rand, rich);
     if (ev) return { w: ev.w, r: clampRarity(ev.w, ev.r) };
     const rocketOk = (this.rocketsSpawned || 0) < this.rocketLimit();
-    let w = pickWeighted(this.rand, rich
+    let table = rich
       ? [['rifle', 18], ['dmr', 12], ['sniper', 10], ['lmg', 10], ['shotgun', 12], ['autoshotgun', 10], ['smg', 12], ['revolver', 10], ['pistol', 6], ['rocket', ROCKET_WEIGHT_RICH]]
-      : [['pistol', 20], ['revolver', 12], ['smg', 16], ['shotgun', 14], ['autoshotgun', 7], ['rifle', 13], ['lmg', 6], ['dmr', 7], ['sniper', 5], ['rocket', ROCKET_WEIGHT]]);
+      : [['pistol', 20], ['revolver', 12], ['smg', 16], ['shotgun', 14], ['autoshotgun', 7], ['rifle', 13], ['lmg', 6], ['dmr', 7], ['sniper', 5], ['rocket', ROCKET_WEIGHT]];
+    // Custom Game: nur erlaubte Waffen. Nur Raketen erlaubt: dann gilt auch keine Obergrenze für Panzerfäuste.
+    if (this.allowed) {
+      table = table.filter(([id]) => this.allowed.has(id)).map(([id, wt]) => [id, id === 'rocket' && this.allowed.size === 1 ? 10 : wt]);
+      if (table.length === 1 && table[0][0] === 'rocket') return { w: 'rocket', r: 3 };
+    }
+    let w = pickWeighted(this.rand, table);
     if (w === 'rocket') {
       if (rocketOk) {
         this.rocketsSpawned = (this.rocketsSpawned || 0) + 1;
         return { w, r: 3 };
       }
       w = rich ? 'rifle' : 'pistol'; // Grenze erreicht: stattdessen eine gewöhnliche Waffe
+      if (this.allowed && !this.allowed.has(w)) w = this.allowedFallback();
     }
     const r = pickWeighted(this.rand, rich ? RARITY_WEIGHTS_RICH : RARITY_WEIGHTS);
     return { w, r: clampRarity(w, r) };
+  }
+
+  // Custom Game: irgendeine erlaubte Waffe ohne Panzerfaust (falls möglich)
+  allowedFallback() {
+    const list = [...(this.allowed || [])].filter((w) => w !== 'rocket');
+    return list.length ? list[Math.floor(this.rand() * list.length)] : 'rocket';
+  }
+
+  // ---------- Turnier (Custom Game mit mehreren Runden, 1.53.0) ----------
+
+  // Beim Start: laufendes Turnier dieses Codes fortsetzen oder ein neues beginnen
+  startSeries() {
+    this.series = null;
+    if (!this.isPrivate || !this.memo || this.rules.rounds <= 1) return;
+    let s = this.memo.series;
+    if (!s || s.played >= s.rounds || s.rounds !== this.rules.rounds) {
+      s = { rounds: this.rules.rounds, played: 0, table: new Map() };
+      this.memo.series = s;
+    }
+    s.round = s.played + 1;
+    this.series = s;
+  }
+
+  // Turnierstand für Lobby (upcoming: nächste Runde), Partiestart und Ergebnis
+  seriesInfo(upcoming) {
+    const s = upcoming ? this.memo?.series : this.series;
+    const rounds = upcoming ? this.rules.rounds : s?.rounds;
+    if (!rounds || rounds <= 1) return null;
+    const valid = s && s.rounds === rounds && s.played < s.rounds;
+    const table = valid || (!upcoming && s) ? sortSeriesTable([...s.table.values()]) : [];
+    return { round: upcoming ? (valid ? s.played + 1 : 1) : s.round, rounds, played: s && (valid || !upcoming) ? s.played : 0, table };
+  }
+
+  // Nach der Partie: Punkte der Runde für alle Menschen eintragen
+  recordSeries(standings) {
+    const s = this.series;
+    if (!s) return;
+    for (const row of standings) {
+      const p = this.players.get(row.id);
+      if (!p || p.isBot) continue;
+      const key = p.account ? `a${p.account.id}` : `n${p.name.toLowerCase()}`;
+      const e = s.table.get(key) || { name: p.account?.name || p.name, points: 0, kills: 0, wins: 0, rounds: 0 };
+      const pts = seriesPoints({ place: row.place, kills: row.kills });
+      e.points += pts;
+      e.kills += row.kills;
+      e.wins += row.place === 1 ? 1 : 0;
+      e.rounds += 1;
+      e.last = pts;
+      s.table.set(key, e);
+    }
+    s.played += 1;
+    if (this.memo) this.memo.at = Date.now();
   }
 
   // Höchstzahl Panzerfäuste als Bodenbeute je Partie (Annahme): Kirschhof 2, Bergtal 3, Tokio 6
@@ -2136,7 +2298,12 @@ export class Room {
     d.openT = this.time;
     const rand = this.airdropRand;
     const evw = eventWeapon(this.event, rand, true);
-    const w = evw ? evw.w : pickWeighted(rand, AIRDROP_WEAPONS);
+    let w = evw ? evw.w : pickWeighted(rand, AIRDROP_WEAPONS);
+    // Custom Game: nur erlaubte Waffen
+    if (!evw && this.allowed && !this.allowed.has(w)) {
+      const ok = AIRDROP_WEAPONS.filter(([id]) => this.allowed.has(id));
+      w = ok.length ? pickWeighted(rand, ok) : this.allowedFallback();
+    }
     const items = [
       { t: 'weapon', w, r: clampRarity(w, 3), m: bestAttachments(w) },
       { t: 'vest', r: 3 },
@@ -2145,7 +2312,7 @@ export class Room {
       { t: 'medkit', a: 1 },
       { t: 'potion', a: 2 },
     ];
-    if (rand() < AIRDROP_ROCKET_CHANCE && (!this.event || this.event === 'rockets')) items.splice(1, 0, { t: 'weapon', w: 'rocket', r: 3 });
+    if (rand() < AIRDROP_ROCKET_CHANCE && (!this.event || this.event === 'rockets') && (!this.allowed || this.allowed.has('rocket'))) items.splice(1, 0, { t: 'weapon', w: 'rocket', r: 3 });
     const R = AIRDROP.half + 1.1;
     items.forEach((it, i) => {
       const a = (i / items.length) * Math.PI * 2 + 0.4;
@@ -2496,6 +2663,7 @@ export class Room {
     const alive = this.alivePlayerCount();
     if (killer) {
       killer.kills += 1;
+      (killer.killTimes ||= []).push(this.time); // Highlight-Clip (1.53.0)
       killer.weaponKills[cause] = (killer.weaponKills[cause] || 0) + 1;
       // Weitester Abschuss: nur Schusswaffen und Klinge (keine Explosionen, kein Anfahren)
       if (BASE_WEAPONS[cause]) killer.longestKill = Math.max(killer.longestKill, Math.hypot(killer.x - v.x, killer.z - v.z));
@@ -2781,6 +2949,7 @@ export class Room {
   // es scheidet niemand mehr aus. Niedergeschlagene im Siegerteam stehen wieder auf. Nach FINALE_SECONDS folgt endMatch().
   startFinale(winner) {
     this.finale = { winner, left: FINALE_SECONDS };
+    this.finaleAt = this.time; // Highlight-Clip endet kurz nach dem Sieg
     for (const m of this.teamOf(winner.team)) {
       m.place = 1;
       this.cancelRevive(m);
@@ -2814,6 +2983,8 @@ export class Room {
       }))
       .sort((a, b) => a.place - b.place || b.kills - a.kills);
     const duration = Math.round(this.time);
+    // Turnier: Punkte dieser Runde eintragen, Tabelle kommt mit ins Ergebnis
+    this.recordSeries(standings);
     this.transport.toRoom(this.id, 'matchEnd', {
       winner: winner ? { id: winner.id, name: winner.name, character: winner.character, bot: winner.isBot } : null,
       winnerTeam,
@@ -2825,7 +2996,15 @@ export class Room {
       tdm: this.tdm ? tdmInfo(this) : null,
       closesIn: END_SCREEN_SECONDS,
       replay: this.recorder ? this.recorder.id : null,
+      custom: this.custom ? rulesSummary(this.rules) : null,
+      series: this.seriesInfo(false),
     });
+    // Highlight-Clip für alle Menschen im Siegerteam (Ausschnitt des Replays, 1.53.0)
+    this.clips = this.recorder ? this.pickClips(winnerTeam) : new Map();
+    for (const [id, clip] of this.clips) {
+      const p = this.players.get(id);
+      if (p?.socketId) this.transport.toSocket(p.socketId, 'clip', { replay: this.recorder.id, ...clip });
+    }
     this.log.info?.(`[Raum ${this.id}] Partie beendet. Sieger: ${winner ? winner.name : '–'} (${duration}s)`);
     let saved = null;
     try {
@@ -2835,6 +3014,7 @@ export class Room {
         seed: this.seed,
         map: this.map.id,
         ranked: this.ranked,
+        custom: this.custom, // eigene Regeln: zählt für niemanden (shared/custom.js)
         event: this.event,
         teamSize: this.teamSize,
         teamCount: this.teamCount || this.players.size,
@@ -2870,7 +3050,7 @@ export class Room {
     const accounts = [];
     for (const s of standings) {
       const p = this.players.get(s.id);
-      if (p?.account && !p.isBot) accounts.push({ accountId: p.account.id, name: p.account.name, place: s.place, kills: s.kills });
+      if (p?.account && !p.isBot) accounts.push({ accountId: p.account.id, name: p.account.name, place: s.place, kills: s.kills, clip: this.clips?.get(p.id) || null });
     }
     rec.finish({ duration, winner: winner ? winner.name : null }, (bytes) => {
       try {
@@ -2883,6 +3063,21 @@ export class Room {
         this.log.error?.(`[Raum ${this.id}] Replay konnte nicht eingetragen werden: ${err.message}`);
       }
     });
+  }
+
+  // Highlight-Ausschnitt je Mensch im Siegerteam: Fenster mit den meisten eigenen Ausschaltungen, sonst die letzten
+  // Sekunden vor dem Sieg (shared/clips.js). pov = Figur, der die Kamera folgt.
+  pickClips(winnerTeam) {
+    const out = new Map();
+    if (this.mode === 'training') return out;
+    const end = this.finaleAt ?? this.time;
+    for (const id of winnerTeam) {
+      const p = this.players.get(id);
+      if (!p || p.isBot) continue;
+      const clip = pickHighlight({ kills: p.killTimes || [], end, start: 0 });
+      out.set(id, { ...clip, pov: p.id });
+    }
+    return out;
   }
 
   // Wie lange eine Figur in der Partie war (Sekunden; Gewinner bis zum Ende)
@@ -2899,6 +3094,11 @@ export class Room {
       if (p.isBot || !p.socketId) continue;
       if (p.cheatFlagged) {
         this.transport.toSocket(p.socketId, 'progress', { xp: 0, guest: !p.account, saved: false, achievements: [], skins: [], ranked: null, level: null, flagged: true });
+        continue;
+      }
+      // Custom Game mit eigenen Regeln: keine XP, Aufgaben oder Wertung
+      if (this.custom) {
+        this.transport.toSocket(p.socketId, 'progress', { xp: 0, guest: !p.account, saved: false, achievements: [], skins: [], ranked: null, level: null, custom: true });
         continue;
       }
       const award = p.account ? awards?.[p.account.id] : null;
@@ -3021,6 +3221,9 @@ export class Room {
       this.recordFrame(entries, roster, zone, alive, aliveTeams, vehicleEntries, airdrops, extra);
     }
     this.losCache = new Map();
+    // Zuschauende: Wer folgt wem? Deren Sicht wird unten mitgeschickt.
+    const watched = this.watchers.size ? new Map() : null;
+    if (watched) for (const w of this.watchers.values()) watched.set(w.target, null);
     for (const viewer of this.players.values()) {
       if (!viewer.socketId) continue;
       const visible = new Set();
@@ -3098,6 +3301,15 @@ export class Room {
       const sc = this.scans.length ? this.scannedIds(viewer.team) : null;
       if (sc?.length) me.sc = sc;
       this.transport.toSocket(viewer.socketId, 'state', common, me);
+      if (watched?.has(viewer.id) && viewer.alive) watched.set(viewer.id, common);
+    }
+    if (watched) {
+      let god = null;
+      for (const [sid, w] of this.watchers) {
+        let common = watched.get(w.target);
+        if (!common) common = god ??= this.godView(entries, roster, zone, alive, aliveTeams, vehicleEntries, airdrops, domes, tdmState);
+        this.transport.toSocket(sid, 'state', common, null);
+      }
     }
     this.fx = [];
     this.lootAdded = [];

@@ -33,6 +33,9 @@ import { LiveContent } from './live.js';
 import './live.css';
 import { EVENTS } from '../../shared/events.js';
 import { ReplayUi, parseReplayRef, rememberReplay } from './replay.js';
+import { ClanUi } from './clans.js';
+import './clans.css';
+import { parseClipQuery } from '../../shared/clips.js';
 
 const net = new Net();
 const canvas = $('game');
@@ -42,7 +45,7 @@ const hud = new Hud();
 const minimap = new Minimap($('minimap'));
 const game = new Game({ canvas, input, net, hud, sfx, minimap });
 
-let phase = 'auth'; // auth | menu | joining | lobby | playing | results | replay
+let phase = 'auth'; // auth | menu | joining | lobby | playing | results | replay | watch
 let myId = null;
 let myPlace = null;
 let lastPlay = null;
@@ -126,8 +129,12 @@ social = new SocialUi({
   onPartyChange: () => updatePartyLock(),
   toast: (text) => hud.toast(text, 3500),
   inMatch: () => phase === 'playing',
+  onWatch: (name) => startWatching(name),
 });
 document.querySelector('[data-dialog="social"]').addEventListener('click', () => social.refreshFriends());
+
+// Clans (1.53.0)
+const clanUi = new ClanUi({ net, toast: (text) => hud.toast(text, 3500), inMatch: () => phase === 'playing' });
 
 // In einer Party startet nur die Führung; alle anderen sehen, auf wen sie warten
 function updatePartyLock() {
@@ -151,6 +158,9 @@ net.on('chat', (m) => {
   if (m.ch === 'party') {
     social.partyChat.add(msg);
     if (phase === 'playing') hudChat.add(msg);
+  } else if (m.ch === 'clan') {
+    clanUi.addMessage(m);
+    if (phase === 'playing' && !m.sys) hudChat.add(msg);
   } else if (m.ch === 'lobby') {
     lobbyChat.add(msg);
   } else if (m.ch === 'sys') {
@@ -187,6 +197,7 @@ let sessionWaiters = [];
 function setAccount(next) {
   account = next;
   social?.setAccount(account);
+  clanUi?.setAccount(account);
   menu.accountName = account ? account.name : null;
   $('account-label').textContent = account ? 'Signed in as' : 'Guest:';
   $('account-name').textContent = account ? account.name : (guestName || 'random name');
@@ -313,9 +324,11 @@ function enterLobby(res) {
 // leave: false, wenn der Server einen schon in einen anderen Raum gebracht hat (Party)
 function backToMenu(message, { leave = true } = {}) {
   hudChat.close();
-  if (phase !== 'menu' && leave) net.leave();
+  if (phase === 'watch') net.send('watch:stop');
+  else if (phase !== 'menu' && leave) net.leave();
   phase = 'menu';
-  document.body.classList.remove('in-match', 'training');
+  $('watch-bar').classList.add('hidden');
+  document.body.classList.remove('in-match', 'training', 'replaying', 'watching');
   game.stop();
   hud.hide();
   showVictory(false);
@@ -346,7 +359,7 @@ net.on('connect_error', () => {
 });
 net.on('disconnect', () => {
   menu.setConnection('bad', 'Disconnected, reconnecting …');
-  if (phase === 'lobby' || phase === 'playing' || phase === 'joining') {
+  if (phase === 'lobby' || phase === 'playing' || phase === 'joining' || phase === 'watch') {
     backToMenu('The connection to the server was lost. Please join again.');
   }
 });
@@ -386,6 +399,9 @@ net.on('matchStart', (data) => {
   else notice = `${data.humans} humans · ${bots} AI opponents`;
   const ev = data.event ? EVENTS[data.event] : null;
   if (data.event === 'tdm') notice = `Team Deathmatch · 8 vs 8 · first to ${data.tdm?.g ?? 40}`;
+  // Custom Game: Regeln und Turnierrunde (1.53.0)
+  if (data.custom) notice = `${data.custom} · ${notice}`;
+  if (data.series) notice = `Tournament round ${data.series.round} of ${data.series.rounds} · ${notice}`;
   hud.setAiNotice(data.ranked ? `Ranked · ${notice}` : ev && data.event !== 'tdm' ? `${ev.name} · ${notice}` : notice);
   if (ev) setTimeout(() => { if (phase === 'playing') hud.center(ev.name, ev.desc, 4200); }, 600);
   // Ranked: Der Einsatz ist mit dem Start gezahlt
@@ -404,6 +420,11 @@ net.on('matchStart', (data) => {
 net.on('state', (common, me) => game.onState(common, me));
 
 net.on('feed', (feed) => {
+  if (phase === 'watch') {
+    hud.addFeed(feed, -1, game.mates);
+    game.onFeed(feed);
+    return;
+  }
   if (phase !== 'playing') return;
   hud.addFeed(feed, myId, game.mates);
   game.onFeed(feed);
@@ -471,6 +492,12 @@ net.on('teamOut', (d) => {
 
 // Letzte Person übrig: Zeitlupe, die siegreiche Figur kann sich weiter bewegen
 net.on('finale', (d) => {
+  if (phase === 'watch') {
+    game.onFinale(d);
+    document.body.classList.add('slowmo');
+    hud.center(d.team?.length > 1 ? `${d.winner.name}’s team wins!` : `${d.winner.name} wins!`, '', d.seconds * 1000);
+    return;
+  }
   if (phase !== 'playing') return;
   game.onFinale(d);
   document.body.classList.add('slowmo');
@@ -487,9 +514,20 @@ net.on('finale', (d) => {
 });
 
 net.on('matchEnd', (data) => {
+  if (phase === 'watch') {
+    // Zuschauen: Ergebnis kurz zeigen, dann zurück ins Menü
+    game.onMatchEnd();
+    document.body.classList.remove('slowmo');
+    const w = data.winner;
+    hud.center('Match over', w ? `${w.name}${w.bot ? ' (AI)' : ''}${(data.team || 1) > 1 ? '’s team' : ''} won` : '', 5000);
+    setTimeout(() => { if (phase === 'watch') backToMenu(); }, 6000);
+    return;
+  }
   if (phase !== 'playing') return;
   // Replay der Partie: im Ergebnis anbieten und im Browser merken (auch für Gäste)
   lastReplay = data.replay || null;
+  lastClip = null;
+  showClipButtons();
   $('results-replay').hidden = !lastReplay;
   if (lastReplay) {
     const mine = data.standings.find((s) => s.id === myId);
@@ -530,6 +568,20 @@ net.on('progress', (d) => {
   progress.renderResult(d);
 });
 
+// Highlight-Clip der eigenen Siegpartie (1.53.0): kommt direkt nach matchEnd
+net.on('clip', (c) => {
+  if (!c || c.replay !== lastReplay) return;
+  lastClip = { from: c.from, to: c.to, pov: c.pov, kills: c.kills };
+  rememberReplay({ ...(localReplayInfo(lastReplay) || { id: lastReplay }), clip: lastClip });
+  showClipButtons();
+});
+
+// Live zuschauen endet (Partie vorbei, Raum zu)
+net.on('watch:end', (d) => {
+  if (phase !== 'watch') return;
+  backToMenu(d?.reason || 'The match is over.');
+});
+
 net.on('roomClosed', (d) => {
   if (d?.cheat && (phase === 'lobby' || phase === 'playing' || phase === 'results')) {
     backToMenu(`You were ${d.reason}. The match does not count for you.`);
@@ -564,7 +616,7 @@ input.on('ping', () => {
   if (phase === 'playing') game.requestMark();
 });
 input.on('tab', (down) => {
-  if (phase === 'playing' || phase === 'replay') hud.toggleScoreboard(down);
+  if (phase === 'playing' || phase === 'replay' || phase === 'watch') hud.toggleScoreboard(down);
 });
 input.on('map', () => {
   if (phase === 'playing') game.toggleMap();
@@ -715,7 +767,7 @@ Promise.all([
 ]).then(() => {
   $('loading').classList.add('hidden');
   buildWeaponIcons(game.renderer);
-  if (linkedReplay) replayUi.open(linkedReplay);
+  if (linkedReplay) replayUi.open(linkedReplay, linkedClip);
 });
 
 // ---------- Replays ----------
@@ -723,7 +775,7 @@ Promise.all([
 let lastReplay = null; // ID der Aufnahme der letzten Partie
 let replayFrom = 'menu'; // wohin „Exit“ zurückführt
 const replayUi = new ReplayUi({
-  game, hud, input,
+  game, hud, input, sfx,
   toast: (text) => hud.toast(text, 3500),
   enter: () => {
     hudChat.close();
@@ -759,8 +811,93 @@ const replayUi = new ReplayUi({
 });
 $('btn-watch-replay').addEventListener('click', () => lastReplay && replayUi.open(lastReplay));
 $('btn-share-replay').addEventListener('click', () => lastReplay && replayUi.copyLink(lastReplay));
-// Link mit ?replay=… öffnet die Aufnahme direkt, sobald das Spiel geladen ist
+// Link mit ?replay=… öffnet die Aufnahme direkt, sobald das Spiel geladen ist (mit &clip=… als Highlight)
 const linkedReplay = parseReplayRef(location.search);
+const linkedClip = linkedReplay ? parseClipQuery(location.search) : null;
+
+// ---------- Highlight-Clip (1.53.0) ----------
+
+let lastClip = null; // { from, to, pov, kills } der letzten Siegpartie
+function localReplayInfo(id) {
+  try {
+    return JSON.parse(localStorage.getItem('kumo.replays') || '[]').find((r) => r?.id === id) || null;
+  } catch {
+    return null;
+  }
+}
+function showClipButtons() {
+  const has = !!(lastReplay && lastClip);
+  $('victory-clip').hidden = !has;
+  $('btn-watch-clip').hidden = !has;
+  $('btn-save-clip').hidden = !has;
+}
+const watchClip = () => lastReplay && lastClip && replayUi.open(lastReplay, lastClip);
+$('btn-victory-clip').addEventListener('click', watchClip);
+$('btn-watch-clip').addEventListener('click', watchClip);
+$('btn-victory-clip-share').addEventListener('click', () => lastReplay && lastClip && replayUi.copyClipLink(lastReplay, lastClip));
+const saveClip = () => lastReplay && lastClip && replayUi.open(lastReplay, lastClip, { record: true });
+$('btn-victory-clip-save').addEventListener('click', saveClip);
+$('btn-save-clip').addEventListener('click', saveClip);
+
+// ---------- Live zuschauen (1.53.0) ----------
+
+async function startWatching(name) {
+  if (phase !== 'menu' && phase !== 'results') {
+    hud.toast('Leave your match first to watch a friend.', 3000);
+    return;
+  }
+  const res = await net.request('watch:start', { name });
+  if (!res.ok || !res.start) {
+    social.notice(res.error || 'Could not watch this match.');
+    return;
+  }
+  const dlg = $('social');
+  if (dlg.open) dlg.close();
+  if (phase === 'results') net.leave();
+  const start = res.start;
+  sfx.ensure();
+  sfx.setMenuMusic(false);
+  showVictory(false);
+  showScreen(null);
+  $('lock-overlay').classList.add('hidden');
+  hudChat.clear();
+  hud.reset();
+  hud.show();
+  game.start(start);
+  game.watching = true;
+  game.watchTarget = start.watch.target;
+  game.myAlive = false;
+  game.spectateId = start.watch.target;
+  for (const id of start.broken || []) game.breakWood(id);
+  myId = 0;
+  phase = 'watch';
+  document.body.classList.add('in-match', 'replaying', 'watching');
+  document.body.classList.toggle('training', false);
+  const mapName = game.world?.map?.name || '';
+  $('watch-title').textContent = `${start.watch.name} · ${mapName}${start.team > 1 ? ` · ${teamModeName(start.team)}` : ''}`;
+  $('watch-bar').classList.remove('hidden');
+  hud.toast(`Watching ${start.watch.name} live. You see what they see.`, 3500);
+}
+// N oder Klick ins Bild: nächste Figur (erst, wenn die beobachtete Person raus ist)
+window.addEventListener('keydown', (e) => {
+  if (phase !== 'watch' || e.target?.closest?.('input, textarea')) return;
+  if (e.code === 'KeyN') game.nextSpectate();
+  else if (e.code === 'Escape') backToMenu();
+});
+canvas.addEventListener('click', () => {
+  if (phase === 'watch') game.nextSpectate();
+});
+$('watch-exit').addEventListener('click', () => {
+  if (phase === 'watch') backToMenu();
+});
+setInterval(() => {
+  if (phase !== 'watch') return;
+  const s = game.players?.get(game.spectateId);
+  const target = game.players?.get(game.watchTarget);
+  $('watch-who').textContent = target?.alive
+    ? `${target.kills} elim. · ${game.aliveCount} alive`
+    : s ? `${target?.name || 'Your friend'} is out · following ${s.name}${s.bot ? ' (AI)' : ''} (N or click: next)` : '';
+}, 300);
 
 // Für automatisierte Tests im Browser (z. B. Playwright) einsehbar
 window.__kumo = { game, net, input, sfx, social, hudChat, lobbyChat, replayUi, get phase() { return phase; } };

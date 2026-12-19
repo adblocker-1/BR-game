@@ -4,6 +4,7 @@
 import { ReplayDecoder, REPLAY_ID, formatReplayTime } from '../../shared/replay.js';
 import { getMap } from '../../shared/maps.js';
 import { teamModeName } from '../../shared/teams.js';
+import { clipQuery } from '../../shared/clips.js';
 
 const LEAD = 0.12; // s: Bilder so weit im Voraus einspielen (Überblendung braucht das nächste Bild)
 export const SPEEDS = [0.25, 0.5, 1, 2, 4, 8];
@@ -81,6 +82,11 @@ export function rememberReplay(info) {
   localStorage.setItem(LOCAL_LIST, JSON.stringify(list));
 }
 
+// data-Attribute eines Highlight-Knopfs
+function clipData(c) {
+  return `data-from="${Number(c.from)}" data-to="${Number(c.to)}" data-pov="${Number(c.pov) || ''}"`;
+}
+
 // ---------- Wiedergabe ----------
 
 export class ReplayPlayer {
@@ -103,6 +109,26 @@ export class ReplayPlayer {
     this.followDeadT = 0;
     // Ausschaltungen für die Zeitleiste
     this.kills = this.entries.filter((e) => e.e === 'feed' && !e.d?.down).map((e) => ({ t: e.t, d: e.d }));
+    this.clip = null; // Highlight (1.53.0): { from, to, pov } – Wiedergabe hält am Ende an
+    this.clipDone = false;
+  }
+
+  // Nur den Ausschnitt zeigen: an den Anfang springen, der Figur folgen
+  setClip(clip) {
+    if (!clip) {
+      this.clip = null;
+      this.clipDone = false;
+      this.emit();
+      return;
+    }
+    const from = Math.max(this.t0, Math.min(this.duration - 1, clip.from));
+    const to = Math.max(from + 1, Math.min(this.duration, clip.to));
+    this.clip = { ...clip, from, to };
+    this.clipDone = false;
+    this.paused = false;
+    this.free = false;
+    this.seek(from);
+    if (clip.pov && this.game.players.get(clip.pov)) this.follow(clip.pov);
   }
 
   get playing() {
@@ -180,12 +206,21 @@ export class ReplayPlayer {
 
   update(dt) {
     if (this.playing) {
-      this.playT = Math.min(this.duration, this.playT + dt * this.speed);
+      const stop = this.clip ? this.clip.to : this.duration;
+      this.playT = Math.min(stop, this.playT + dt * this.speed);
       this.feedUntil(this.playT + LEAD, false);
-      if (this.playT >= this.duration) {
+      if (this.clip && this.playT >= this.clip.to) {
+        this.paused = true;
+        this.clipDone = true;
+        this.emit();
+      } else if (this.playT >= this.duration) {
         this.ended = true;
         this.emit();
       }
+    }
+    // Highlight: die eigene Figur bleibt im Bild, auch wenn sie kurz ausgewählt war
+    if (this.clip?.pov && !this.free && this.game.spectateId !== this.clip.pov && this.game.players?.get(this.clip.pov)?.alive) {
+      this.game.spectateId = this.clip.pov;
     }
     // Gefolgte Figur ausgeschieden: kurz danach zur nächsten lebenden (Killer zuerst, sonst wer am meisten hat)
     const G = this.game;
@@ -223,6 +258,11 @@ export class ReplayPlayer {
   }
 
   togglePause() {
+    if (this.clip && this.clipDone) {
+      // Highlight vorbei: noch einmal von vorn
+      this.setClip(this.clip);
+      return;
+    }
     if (this.ended) {
       this.seek(this.t0);
       this.paused = false;
@@ -260,8 +300,10 @@ export class ReplayPlayer {
  * enter(player) / exit() kümmern sich in main.js um Bildschirme und Phase.
  */
 export class ReplayUi {
-  constructor({ game, hud, input, toast, enter, exit, isSignedIn }) {
+  constructor({ game, hud, input, toast, enter, exit, isSignedIn, sfx = null }) {
     this.game = game;
+    this.sfx = sfx; // Ton für das Highlight-Video
+    this.recorder = null;
     this.hud = hud;
     this.input = input;
     this.toast = toast;
@@ -305,8 +347,12 @@ export class ReplayUi {
       const b = e.target.closest('button[data-replay]');
       if (!b) return;
       const id = b.dataset.replay;
+      const clip = b.dataset.from ? { from: Number(b.dataset.from), to: Number(b.dataset.to), pov: Number(b.dataset.pov) || null } : null;
       if (b.dataset.act === 'watch') this.open(id);
       else if (b.dataset.act === 'link') this.copyLink(id);
+      else if (b.dataset.act === 'clip') this.open(id, clip);
+      else if (b.dataset.act === 'cliplink') this.copyClipLink(id, clip);
+      else if (b.dataset.act === 'clipsave') this.open(id, clip, { record: true });
     });
     document.querySelector('[data-dialog="replays"]')?.addEventListener('click', () => this.refreshList());
   }
@@ -327,9 +373,21 @@ export class ReplayUi {
       mine = j.replays || [];
       signedIn = !!j.signedIn;
     } catch { /* offline: nur lokale Liste */ }
+    let lastClip = null;
+    try {
+      const res = await fetch('/api/replays/mine', { credentials: 'same-origin' });
+      lastClip = (await res.json()).lastClip || null;
+    } catch { /* nur lokal */ }
     const byId = new Map();
-    for (const r of mine) byId.set(r.id, { ...r, createdAt: r.createdAt });
+    for (const r of mine) byId.set(r.id, { ...r, createdAt: r.createdAt, clip: r.clipFrom != null ? { from: r.clipFrom, to: r.clipTo, pov: r.pov } : null });
     for (const r of local) if (!byId.has(r.id)) byId.set(r.id, r);
+    else if (r.clip && !byId.get(r.id).clip) byId.get(r.id).clip = r.clip;
+    // Highlight der letzten Siegpartie (Konto oder dieser Browser)
+    if (!lastClip) {
+      const won = [...byId.values()].filter((r) => r.clip).sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))[0];
+      if (won) lastClip = { id: won.id, createdAt: won.createdAt, map: won.map, kills: won.kills, from: won.clip.from, to: won.clip.to, pov: won.clip.pov };
+    }
+    this.renderLastClip(lastClip);
     const rows = [...byId.values()].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))).slice(0, 30);
     $('replay-hint').textContent = signedIn
       ? 'Your matches of the last 14 days, plus replays opened in this browser.'
@@ -344,9 +402,33 @@ export class ReplayUi {
       const mode = `${r.mode === 'single' ? 'Solo vs AI' : 'Multiplayer'}${r.teamSize > 1 ? ` · ${teamModeName(r.teamSize)}` : ''}`;
       const place = r.place ? ` · you: #${r.place}, ${r.kills} elim.` : '';
       return `<li><div><b>${esc(map)}</b> <span class="muted">${esc(when)}</span><br><small>${esc(mode)} · ${formatReplayTime(r.duration || 0)}${r.winner ? ` · winner ${esc(r.winner)}` : ''}${esc(place)}</small></div>`
-        + `<span class="replay-acts"><button type="button" class="small-btn" data-act="watch" data-replay="${r.id}">Watch</button>`
+        + `<span class="replay-acts">${r.clip ? `<button type="button" class="small-btn" data-act="clip" data-replay="${r.id}" ${clipData(r.clip)} title="Watch the highlight of this win">🎬</button>` : ''}<button type="button" class="small-btn" data-act="watch" data-replay="${r.id}">Watch</button>`
         + `<button type="button" class="small-btn" data-act="link" data-replay="${r.id}" title="Copy link">Copy link</button></span></li>`;
     }).join('');
+  }
+
+  // Karte „Your last win“ oben im Dialog
+  renderLastClip(c) {
+    const box = $('replay-clip');
+    box.hidden = !c;
+    if (!c) return;
+    const map = getMap(c.map)?.name || '';
+    const when = c.createdAt ? new Date(c.createdAt).toLocaleDateString([], { dateStyle: 'medium' }) : '';
+    const len = Math.round(c.to - c.from);
+    box.innerHTML = `<div><b>🎬 Your last win</b> <span class="muted">${esc(map)} · ${esc(when)} · ${len} s highlight${c.kills ? ` · ${c.kills} elim.` : ''}</span></div>`
+      + `<span class="replay-acts"><button type="button" class="small-btn" data-act="clip" data-replay="${c.id}" ${clipData(c)}>Watch</button>`
+      + `<button type="button" class="small-btn" data-act="cliplink" data-replay="${c.id}" ${clipData(c)}>Copy link</button>`
+      + `<button type="button" class="small-btn" data-act="clipsave" data-replay="${c.id}" ${clipData(c)}>Save video</button></span>`;
+  }
+
+  async copyClipLink(id, clip) {
+    const link = `${replayLink(id)}&${clipQuery(clip)}`;
+    try {
+      await navigator.clipboard.writeText(link);
+      this.toast('Highlight link copied. Anyone with the link can watch it in the browser.');
+    } catch {
+      window.prompt('Copy this link:', link);
+    }
   }
 
   async copyLink(id) {
@@ -359,15 +441,27 @@ export class ReplayUi {
     }
   }
 
-  // Laden über die ID (Menü, Ergebnis, Link)
-  async open(id) {
+  // Laden über die ID (Menü, Ergebnis, Link). clip: nur den Highlight-Ausschnitt zeigen; record: als Video speichern
+  async open(id, clip = null, opts = {}) {
     if (this.loading) return;
+    if (this.player && this.player.id === id) {
+      // Schon geladen: nur Ausschnitt umstellen
+      this.player.setClip(clip);
+      this.renderClip();
+      if (opts.record) this.record();
+      return;
+    }
     this.loading = true;
     this.say('Loading replay …');
     $('replay-loading')?.classList.remove('hidden');
     try {
       const data = await fetchReplay(id);
       this.start(data, id);
+      if (clip) {
+        this.player.setClip(clip);
+        this.renderClip();
+        if (opts.record) this.record();
+      }
     } catch (err) {
       this.say(err.message);
       this.toast(err.message);
@@ -390,7 +484,7 @@ export class ReplayUi {
     this.player = new ReplayPlayer({ game: this.game, hud: this.hud, data, id });
     this.player.on(() => this.renderBar());
     this.player.begin();
-    this.buildTimeline();
+    this.renderClip(); // ruft buildTimeline
     this.renderPlayers(true);
     const map = getMap(h.start.map)?.name || h.start.map;
     $('replay-title').textContent = `${map} · ${h.start.mode === 'single' ? 'Solo vs AI' : 'Multiplayer'}${h.start.team > 1 ? ` · ${teamModeName(h.start.team)}` : ''}`;
@@ -407,6 +501,7 @@ export class ReplayUi {
 
   exit() {
     if (!this.player) return;
+    this.stopRecording(false);
     clearInterval(this.timer);
     this.player = null;
     this.game.replay = null;
@@ -455,6 +550,14 @@ export class ReplayUi {
       a.click();
     });
     $('replay-exit').addEventListener('click', () => this.exit());
+    // Highlight (1.53.0)
+    $('replay-clip-full').addEventListener('click', () => {
+      P()?.setClip(null);
+      this.renderClip();
+    });
+    $('replay-clip-share').addEventListener('click', () => P()?.clip && this.copyClipLink(P().id, P().clip));
+    $('replay-clip-save').addEventListener('click', () => P()?.clip && this.record());
+    $('clip-rec-stop').addEventListener('click', () => this.stopRecording(false));
     // Tastatur: Leertaste/K Pause, ←/→ 5 s, ↑/↓ Tempo, F freie Kamera, N nächste Figur
     window.addEventListener('keydown', (e) => {
       const p = P();
@@ -516,13 +619,121 @@ export class ReplayUi {
     // Ausschaltungen als Striche über der Zeitleiste
     const ticks = $('replay-ticks');
     const span = Math.max(1, p.duration - p.t0);
-    ticks.innerHTML = p.kills.map((k) => `<i style="left:${(((k.t - p.t0) / span) * 100).toFixed(2)}%" title="${esc(k.d.killer || k.d.cause)} → ${esc(k.d.victim)}"></i>`).join('');
+    const c = p.clip;
+    const range = c ? `<b class="clip-range" style="left:${(((c.from - p.t0) / span) * 100).toFixed(2)}%;width:${(((c.to - c.from) / span) * 100).toFixed(2)}%"></b>` : '';
+    ticks.innerHTML = range + p.kills.map((k) => `<i style="left:${(((k.t - p.t0) / span) * 100).toFixed(2)}%" title="${esc(k.d.killer || k.d.cause)} → ${esc(k.d.victim)}"></i>`).join('');
+  }
+
+  // Leiste im Highlight-Modus: Abzeichen, Ausschnitt auf der Zeitleiste, Knöpfe
+  renderClip() {
+    const p = this.player;
+    const c = p?.clip;
+    $('replay-badge').textContent = c ? 'HIGHLIGHT' : 'REPLAY';
+    $('replay-badge').classList.toggle('clip', !!c);
+    $('replay-clipline').hidden = !c;
+    if (c) {
+      const who = p.game.players?.get(c.pov)?.name;
+      $('replay-clipinfo').textContent = `${Math.round(c.to - c.from)} s${who ? ` · ${who}` : ''} · ${formatReplayTime(c.from - p.t0)}–${formatReplayTime(c.to - p.t0)}`;
+    }
+    $('replay-clip-share').hidden = !p?.id;
+    this.buildTimeline();
+  }
+
+  // ----- Highlight als Video speichern (MediaRecorder, im Browser) -----
+
+  record() {
+    const p = this.player;
+    if (!p?.clip || this.recorder) return;
+    const canvas = this.game.renderer.domElement;
+    const types = ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm', 'video/mp4'];
+    const mime = typeof MediaRecorder !== 'undefined' ? types.find((t) => MediaRecorder.isTypeSupported?.(t)) : null;
+    if (!canvas.captureStream || !mime) {
+      this.toast('This browser cannot record videos. Use “Copy highlight link” to share the highlight instead.');
+      return;
+    }
+    const stream = canvas.captureStream(30);
+    // Ton der Wiedergabe mit aufnehmen (falls die Tonausgabe schon läuft)
+    let tap = null;
+    const sfx = this.sfx;
+    try {
+      sfx?.ensure?.();
+      if (sfx?.ctx && sfx.master) {
+        tap = sfx.ctx.createMediaStreamDestination();
+        sfx.master.connect(tap);
+        const track = tap.stream.getAudioTracks()[0];
+        if (track) stream.addTrack(track);
+      }
+    } catch {
+      tap = null;
+    }
+    let rec;
+    try {
+      rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 8_000_000 });
+    } catch {
+      this.toast('Could not start the video recording in this browser.');
+      return;
+    }
+    const chunks = [];
+    rec.ondataavailable = (e) => {
+      if (e.data?.size) chunks.push(e.data);
+    };
+    const id = p.id;
+    this.recorder = { rec, chunks, tap, mime, save: true, id };
+    rec.onstop = () => {
+      const r = this.recorder;
+      this.recorder = null;
+      try {
+        if (r?.tap) sfx.master.disconnect(r.tap);
+      } catch { /* schon getrennt */ }
+      for (const t of stream.getTracks()) t.stop();
+      document.body.classList.remove('clip-recording');
+      $('clip-rec').classList.add('hidden');
+      if (!r?.save || !chunks.length) return;
+      const blob = new Blob(chunks, { type: mime.split(';')[0] });
+      const ext = mime.startsWith('video/mp4') ? 'mp4' : 'webm';
+      const day = new Date().toISOString().slice(0, 10);
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `kumo-royale-highlight-${day}-${id}.${ext}`;
+      document.body.append(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+      this.lastVideo = { bytes: blob.size, type: blob.type, name: a.download };
+      this.toast(`Highlight video saved (${(blob.size / 1048576).toFixed(1)} MB). Post it anywhere you like!`);
+    };
+    // Von vorn, in Echtzeit, ohne Leiste im Bild
+    p.setSpeed(1);
+    $('replay-speed').value = '1';
+    p.setClip(p.clip);
+    document.body.classList.add('clip-recording');
+    $('clip-rec').classList.remove('hidden');
+    rec.start(500);
+    const tick = () => {
+      if (this.recorder?.rec !== rec) return;
+      const left = Math.max(0, Math.ceil(p.clip ? p.clip.to - p.playT : 0));
+      $('clip-rec-text').textContent = `Recording highlight … ${left} s`;
+      if (!p.clip || p.clipDone || this.player !== p) {
+        this.stopRecording(true);
+        return;
+      }
+      setTimeout(tick, 200);
+    };
+    tick();
+  }
+
+  stopRecording(save) {
+    const r = this.recorder;
+    if (!r) return;
+    r.save = save;
+    if (r.rec.state !== 'inactive') r.rec.stop();
+    else r.rec.onstop?.();
   }
 
   renderBar() {
     const p = this.player;
     if (!p) return;
-    $('replay-play').textContent = p.ended ? '↺' : p.paused ? '▶' : '❚❚';
+    $('replay-play').textContent = p.ended || p.clipDone ? '↺' : p.paused ? '▶' : '❚❚';
     $('replay-play').setAttribute('aria-label', p.ended ? 'Watch again' : p.paused ? 'Play' : 'Pause');
     if (!this.scrubbing) {
       $('replay-time').value = String(p.playT);
@@ -539,6 +750,11 @@ export class ReplayUi {
       this.hud.center('Replay finished', w ? `${w.name}${w.bot ? ' (AI)' : ''} won` : '', 4000);
     }
     if (!p.ended) this.endShown = false;
+    if (p.clipDone && !this.clipShown && !this.recorder) {
+      this.clipShown = true;
+      this.hud.center('Highlight finished', 'Press ↺ to watch again or “Watch full replay”', 3500);
+    }
+    if (!p.clipDone) this.clipShown = false;
   }
 
   // Auswahl, wem die Kamera folgt (Lebende zuerst, nach Ausschaltungen)
