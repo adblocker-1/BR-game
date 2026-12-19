@@ -33,6 +33,7 @@ import { ChatBox } from './chat.js';
 import { SocialUi } from './social.js';
 import { LiveContent } from './live.js';
 import './live.css';
+import './playpanel.css';
 import { EVENTS } from '../../shared/events.js';
 import { ReplayUi, parseReplayRef, rememberReplay } from './replay.js';
 

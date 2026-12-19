@@ -1,0 +1,75 @@
+/* ---------- Hauptmenü: Spielauswahl kompakt unten links, Figurenakte rechts (1.55.0) ---------- */
+#menu { --play: clamp(350px, 27vw, 440px); }
+#menu .studio-grid {
+  grid-template-columns: var(--play) 1fr var(--card);
+  padding: 14px 0 clamp(18px, 4vh, 44px);
+}
+#menu .studio-grid > .launch { grid-column: 1; grid-row: 1; align-self: end; }
+#menu .studio-grid > .viewer { grid-column: 2; grid-row: 1; }
+#menu .studio-grid > .roster { grid-column: 3; grid-row: 1; align-self: center; }
+body.paper #menu .roster { transform: rotate(1deg); }
+body.paper #menu .launch { transform: rotate(-.6deg); }
+
+/* Inhalt enger */
+#menu .launch .match-options { gap: 8px; padding: 16px 16px 14px; }
+body.paper #menu .launch .pick-label { margin: 0 0 -3px 2px; font-size: 9px; }
+body.paper #menu .launch .pick-label:first-child { margin-top: 2px; }
+
+/* Karten: kleine Fotos ohne Untertitel */
+body.paper #menu .launch .match-options #map-list { gap: 8px; }
+body.paper #menu .launch .match-options #map-list .map-card img { aspect-ratio: 16 / 8; }
+body.paper #menu .launch .match-options #map-list .map-card b { font-size: 12px; padding: 2px 0 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+body.paper #menu .launch .match-options .map-list .map-card small { display: none; }
+
+/* Modus: Reiter statt Fotos */
+body.paper #menu .launch .match-options #team-list { gap: 0; padding: 0; border: 1.5px solid var(--ink); background: #fffdf680; }
+body.paper #menu .launch .match-options #team-list .team-card {
+  padding: 6px 0; background: none; box-shadow: none; transform: none; filter: none; text-align: center;
+}
+body.paper #menu .launch .match-options #team-list .team-card + .team-card { border-left: 1.5px solid var(--ink); }
+body.paper #menu .launch .match-options #team-list .team-card img { display: none; }
+body.paper #menu .launch .match-options #team-list .team-card b { padding: 0; font-size: 14px; color: var(--ink-2); }
+body.paper #menu .launch .match-options #team-list .team-card:hover { background: var(--note); }
+body.paper #menu .launch .match-options #team-list .team-card[aria-checked="true"] {
+  background: linear-gradient(transparent 12%, #ffd95ad9 12% 88%, transparent 88%); transform: none; box-shadow: none;
+}
+body.paper #menu .launch .match-options #team-list .team-card[aria-checked="true"] b { color: var(--ink); }
+body.paper #menu .launch .match-options #team-list .team-card[aria-checked="true"]::before { display: none; }
+
+/* Konto in einer Zeile */
+body.paper #menu .launch .account-box { margin: 0; padding: 4px 8px; flex-wrap: nowrap; min-width: 0; }
+body.paper #menu .launch .account-box b { font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+
+/* Ranked und Event: je eine Zeile, Hinweis direkt hinter dem Titel */
+#menu .launch .toggle-row { display: grid; gap: 4px; }
+#menu .launch .toggle-row .ranked-toggle { min-width: 0; display: flex; align-items: center; gap: 10px; }
+#menu .launch .toggle-row .rt-switch { flex: none; }
+#menu .launch .toggle-row .rt-text { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+#menu .launch .toggle-row .rt-text b { font-size: 14px; white-space: nowrap; flex: none; }
+#menu .launch .toggle-row .rt-text small { font-size: 11px; display: inline-flex; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+#menu .launch .toggle-row .event-toggle { padding: 1px 6px; margin: 0 0 0 -8px; }
+#menu .launch .toggle-row .event-toggle[hidden] { display: none; }
+
+/* Einzel- und Mehrspieler nebeneinander */
+#menu .launch .play-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+#menu .launch .match-options .play-row button {
+  height: clamp(54px, 7vh, 66px); padding: 0 12px; font-size: clamp(14px, 1.05vw, 18px);
+}
+#menu .launch .match-options .play-row small { font-size: 10px; line-height: 1.2; }
+#menu .launch .match-options .play-row i { display: none; }
+#menu .launch .match-options .play-row button > span { white-space: nowrap; min-width: 0; }
+#menu .launch .match-options .play-row small { white-space: normal; }
+
+/* Training, Raumcode und private Lobby in einer Zeile */
+#menu .launch .match-options .extra-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: end; }
+body.paper #menu .launch .match-options #btn-training,
+body.paper #menu .launch .match-options .private-btn {
+  -webkit-mask: none; mask: none; height: 30px; padding: 0 10px; white-space: nowrap; font-style: normal;
+  font: 700 11px var(--type); text-transform: uppercase; letter-spacing: .03em; box-shadow: 2px 3px 0 #2a211840;
+}
+#menu .launch .match-options .extra-row .room { display: grid; gap: 0; font-size: 9px; }
+#menu .launch .match-options .extra-row .room input { width: 100%; padding: 3px 2px; font-size: 14px; }
+
+/* Party-Mitglied: nur der Anführer startet, Raumcode und private Lobby ausblenden (Training bleibt) */
+#menu .launch.party-follower :is(.extra-row .room, #btn-private) { display: none; }
+#menu .launch.party-follower .match-options .extra-row { grid-template-columns: auto; }

@@ -109,23 +109,25 @@
               <button id="account-action" type="button" class="account-action">Sign in</button>
             </div>
             <div id="party-strip" class="party-strip" hidden aria-live="polite"></div>
-            <label id="event-strip" class="ranked-toggle event-toggle" hidden>
-              <input id="event-input" type="checkbox" />
-              <span class="rt-switch" aria-hidden="true"></span>
-              <span class="rt-text"><b id="event-name">Weekend event</b> <small id="event-hint"></small></span>
-            </label>
-            <button id="btn-single"><span>Single player<small id="single-hint">Against AI</small></span><i></i></button>
-            <button id="btn-multi"><span>Multiplayer<small id="multi-hint">Online with up to 50 players</small></span><i></i></button>
-            <div class="extra-row">
+            <div class="toggle-row">
               <label class="ranked-toggle">
                 <input id="ranked-input" type="checkbox" />
                 <span class="rt-switch" aria-hidden="true"></span>
                 <span class="rt-text"><b>Ranked</b> <small id="ranked-hint"></small></span>
               </label>
-              <button id="btn-training" class="training-btn" title="Shooting range with every weapon, targets up to 150 m, infinite ammo"><span>Training<small>Shooting range</small></span><i></i></button>
+              <label id="event-strip" class="ranked-toggle event-toggle" hidden>
+                <input id="event-input" type="checkbox" />
+                <span class="rt-switch" aria-hidden="true"></span>
+                <span class="rt-text"><b id="event-name">Weekend event</b> <small id="event-hint"></small></span>
+              </label>
             </div>
-            <div class="room-row">
-              <label class="room">Room code
+            <div class="play-row">
+              <button id="btn-single"><span>Single player<small id="single-hint">Against AI</small></span><i></i></button>
+              <button id="btn-multi"><span>Multiplayer<small id="multi-hint">Online with up to 50 players</small></span><i></i></button>
+            </div>
+            <div class="extra-row">
+              <button id="btn-training" class="training-btn" title="Shooting range with every weapon, targets up to 150 m, infinite ammo"><span>Training</span></button>
+              <label class="room"><span>Room code</span>
                 <input id="code-input" type="text" maxlength="8" placeholder="Optional" autocomplete="off" />
               </label>
               <button id="btn-private" type="button" class="private-btn" title="Create a private lobby with its own code for your friends. You choose when it starts.">+ Private lobby</button>
