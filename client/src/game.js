@@ -3209,7 +3209,7 @@ export class Game {
     if (!this.riding) return `${key('move')} glide · ${key('sprint')} descend faster`;
     const t = this.serverNow();
     const r = this.dragonRoute;
-    if (t < r.open) return `The cloud dragon is flying over the ${this.world?.map?.kind === 'city' ? 'city' : 'valley'} · jump in ${Math.ceil(r.open - t)} s`;
+    if (t < r.open) return `The cloud dragon is flying over the ${this.world?.map?.kind === 'city' ? 'city' : this.world?.map?.island ? 'island' : 'valley'} · jump in ${Math.ceil(r.open - t)} s`;
     const auto = `automatic in ${Math.max(0, Math.ceil(r.forced - t))} s`;
     return `${key('jump')} jump · <kbd>Mouse</kbd> look around · ${auto}`;
   }

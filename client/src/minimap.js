@@ -1,5 +1,5 @@
 // Minikarte: Arena, Hindernisse, aktuelle und nächste Zone, eigene Position.
-import { ARENA_HALF } from '../../shared/constants.js';
+import { ARENA_HALF, WATER_LEVEL } from '../../shared/constants.js';
 import { STREET_LINES, streetWidth, riverZ, RIVER, PARK } from '../../shared/city.js';
 
 export class Minimap {
@@ -41,7 +41,23 @@ export function drawMapBase(world, out = 512) {
     const s = size / (H * 2);
     const tx = (x) => (x + H) * s;
     if (world.map?.kind === 'city') drawCity(ctx, world, s, tx);
-    else {
+    else if (world.map?.snowy) {
+      // Schneeinsel: weißes Land, Meer ringsum, Höhen leicht bläulich schattiert
+      ctx.fillStyle = '#dde5ee';
+      ctx.fillRect(0, 0, size, size);
+      for (let y = 0; y < size; y += 4) {
+        for (let x = 0; x < size; x += 4) {
+          const h = world.heightAt(x / s - H, y / s - H);
+          if (h < WATER_LEVEL) ctx.fillStyle = h < WATER_LEVEL - 0.35 ? '#3d6d8a' : '#5f8ea8';
+          else ctx.fillStyle = `rgba(70,95,130,${Math.max(0, Math.min(0.32, 0.3 - (h + 3) * 0.022))})`;
+          ctx.fillRect(x, y, 4, 4);
+        }
+      }
+      ctx.fillStyle = '#b9c2cf';
+      ctx.beginPath();
+      ctx.arc(tx(0), tx(0), 14 * s, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
       ctx.fillStyle = '#54726a';
       ctx.fillRect(0, 0, size, size);
       // Höhenschattierung
@@ -75,6 +91,14 @@ export function drawMapBase(world, out = 512) {
       } else if (d.type === 'well' || d.type === 'shrine' || d.type === 'cart') {
         ctx.fillStyle = d.type === 'shrine' ? '#e05a4a' : d.type === 'well' ? '#8fd0e0' : '#d9b860';
         ctx.fillRect(tx(d.x) - 1.5, tx(d.z) - 1.5, 3, 3);
+      } else if (d.type === 'lighthouse') {
+        ctx.fillStyle = '#d43c3c';
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(tx(d.x), tx(d.z), 4, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
       } else if (d.type === 'tower') {
         // Wachturm: kleines Dreieck als Orientierungspunkt
         const x = tx(d.x), y = tx(d.z);

@@ -15,8 +15,8 @@ const silent = { info() {}, warn() {}, error() {} };
 const transport = { toRoom() {}, toSocket() {}, leaveRoom() {} };
 const zoneTime = (m) => m.zone.phases.reduce((n, p) => n + p.wait + p.shrink, 0) + m.zone.move.time;
 
-test('Kartenliste: drei Karten, unbekannte Namen fallen auf das Bergtal zurück', () => {
-  assert.deepEqual(MAP_IDS, ['bergtal', 'kirschhof', 'tokio']);
+test('Kartenliste: vier Karten, unbekannte Namen fallen auf das Bergtal zurück', () => {
+  assert.deepEqual(MAP_IDS, ['bergtal', 'kirschhof', 'tokio', 'schneeinsel']);
   assert.equal(getMap('gibtsnicht').id, 'bergtal');
   assert.equal(sanitizeMap('tokio'), 'tokio');
   assert.equal(sanitizeMap('__proto__'), 'bergtal');

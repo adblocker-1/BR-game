@@ -101,7 +101,7 @@ export function plantValley(group, world, animated, low, bark) {
     if (tree.type !== 'tree') continue;
     const {x,z,y0,scale:s,rot} = tree;
     const cherry = tree.kind === 'cherry';
-    const pine = !cherry && rand() < 0.72;
+    const pine = !cherry && (rand() < 0.72 || Boolean(world.map?.snowy));
     const tint = new THREE.Color(cherry ? (rand()<0.45 ? '#ffe0da' : '#ff92b0') :
       pine ? '#46836d' : (rand()<0.5 ? '#b1bb62' : '#d87f40'));
     const at = (u,v,w) => new THREE.Vector3(x+u*s,y0+v*s,z+w*s);
@@ -228,17 +228,19 @@ export function foothills(group,world) {
     for(let i=0;i<=segments;i++){
       const a=i/segments*TAU;
       const x=Math.cos(a),z=Math.sin(a);
-      const start=(world.half+10)/Math.max(Math.abs(x),Math.abs(z));
+      // Insel: ferne Küsten weit draußen im Meer (Kreis), sonst direkt am quadratischen Kartenrand
+      const start=world.island ? world.half*1.45+150+40*Math.sin(a*3+1) : (world.half+10)/Math.max(Math.abs(x),Math.abs(z));
       const crest=layer? 40+17*Math.sin(a*7)+17*Math.cos(a*11) : 17+8*Math.sin(a*9)+6*Math.cos(a*17);
       for(let j=0;j<=rows;j++){
         const f=j/rows;
         const r=start+layer*88+f*(layer?175:110);
         // Die vordere Kette setzt an der Geländehöhe des Kartenrands an (Hügel im Außenbereich), ohne Stufe
-        const base=layer? -5 : world.heightAt(x*start,z*start)*(1-f)-0.6-4.4*f;
+        const base=layer||world.island ? -5 : world.heightAt(x*start,z*start)*(1-f)-0.6-4.4*f;
         const h=base+Math.sin(f*Math.PI)*(crest+2*Math.sin(a*52+f*6)+rand()*2.2);
         pos.setXYZ(j*(segments+1)+i,x*r,h,z*r);
         const tint=new THREE.Color(layer?'#57627c':'#27464d');
         tint.lerp(new THREE.Color('#a7a4aa'),Math.min(0.7,h/165+rand()*0.13));
+        if(world.map?.snowy) tint.lerp(new THREE.Color(layer?'#dfe6f0':'#eef3f8'),Math.min(0.92,0.55+h/60)); // verschneite Hänge
         colors.push(tint.r,tint.g,tint.b);
         if(!layer && j>0 && j<10 && rand()<0.65) {
           const s=2+rand()*6;

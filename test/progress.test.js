@@ -67,7 +67,7 @@ test('Erfolge: Bedingungen und keine doppelte Vergabe', () => {
   // Ohne Partie (Nachholen aus der Statistik) zählen nur Summen
   assert.ok(!newAchievements([], totals, null).includes('hat-trick'));
   assert.ok(newAchievements([], { ...totals, kills: 0, wins: 1 }, { kills: 0, won: true }).includes('pacifist'));
-  assert.ok(newAchievements([], { ...totals, mapWins: { bergtal: 1, kirschhof: 2, tokio: 1 } }).includes('globetrotter'));
+  assert.ok(newAchievements([], { ...totals, mapWins: { bergtal: 1, kirschhof: 2, tokio: 1, schneeinsel: 1 } }).includes('globetrotter'));
   assert.equal(new Set(ACHIEVEMENTS.map((a) => a.id)).size, ACHIEVEMENTS.length, 'IDs eindeutig');
 });
 

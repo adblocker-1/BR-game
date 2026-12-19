@@ -218,7 +218,7 @@ body.paper #loading-fill { background: repeating-linear-gradient(-45deg, var(--i
   body.paper #menu { background: linear-gradient(transparent 50%, #f4ecd9cc 60%); }
   body.paper .roster, body.paper .launch { transform: none; }
 }
-/* Kartenwahl auf dem Startzettel: drei kleine Karteikarten */
+/* Kartenwahl auf dem Startzettel: vier kleine Karteikarten */
 body.paper .stage { background-image: var(--map-img, url('/bergtal.png')); background-size: cover; background-position: center 26%; }
 body.paper .map-tagline { color: #fffdf6; font-family: var(--type); text-shadow: 0 1px 4px #000a; }
 body.paper #menu .map-list .map-card {
@@ -253,13 +253,14 @@ body.paper #menu .match-options .map-list .map-card {
 }
 body.paper #menu .match-options .map-list .map-card:nth-child(2) { transform: rotate(1.2deg); }
 body.paper #menu .match-options .map-list .map-card:nth-child(3) { transform: rotate(-.6deg); }
+body.paper #menu .match-options .map-list .map-card:nth-child(4) { transform: rotate(.7deg); }
 body.paper #menu .match-options .map-list .map-card:hover { filter: grayscale(.3); }
 body.paper #menu .match-options .map-list .map-card:focus-visible { outline: 2px dashed var(--stamp); outline-offset: 3px; }
 body.paper #menu .match-options .map-list .map-card img {
   display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; background: #d8cbae;
 }
 body.paper #menu .match-options .map-list .map-card b {
-  display: block; text-align: center; font: italic 800 13px/1.25 var(--serif); color: var(--ink); padding-top: 3px;
+  display: block; text-align: center; font: italic 800 12px/1.2 var(--serif); color: var(--ink); padding-top: 3px;
 }
 body.paper #menu .match-options .map-list .map-card small {
   display: block; text-align: center; font: 500 9px/1.3 var(--type); color: var(--ink-2); margin: 0; padding-bottom: 4px;

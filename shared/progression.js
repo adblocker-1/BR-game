@@ -96,7 +96,7 @@ export const ACHIEVEMENTS = [
   { id: 'blade-master', name: 'Blade Master', desc: 'Get 25 eliminations with the Energy Blade.', xp: 300, skin: 'c-ronin', check: (t) => (t.weaponKills.blade || 0) >= 25 },
   { id: 'squad-goals', name: 'Squad Goals', desc: 'Win a Squad match.', xp: 300, check: (t) => t.squadWins >= 1 },
   { id: 'dynamic-duo', name: 'Dynamic Duo', desc: 'Win a Duo match.', xp: 300, check: (t) => t.duoWins >= 1 },
-  { id: 'globetrotter', name: 'Globetrotter', desc: 'Win on every map.', xp: 500, skin: 'w-jade', check: (t) => ['bergtal', 'kirschhof', 'tokio'].every((id) => (t.mapWins[id] || 0) >= 1) },
+  { id: 'globetrotter', name: 'Globetrotter', desc: 'Win on every map.', xp: 500, skin: 'w-jade', check: (t) => ['bergtal', 'kirschhof', 'tokio', 'schneeinsel'].every((id) => (t.mapWins[id] || 0) >= 1) },
   { id: 'veteran', name: 'Veteran', desc: 'Play 50 matches.', xp: 400, check: (t) => t.matches >= 50 },
   { id: 'centurion', name: 'Centurion', desc: 'Get 100 eliminations.', xp: 500, skin: 'c-shadow', check: (t) => t.kills >= 100 },
   { id: 'champion', name: 'Champion', desc: 'Win 10 matches.', xp: 750, skin: 'c-champion', check: (t) => t.wins >= 10 },

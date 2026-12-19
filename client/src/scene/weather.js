@@ -90,7 +90,7 @@ function baseOf(game) {
  * Alle Werte für Tageszeit + Wetter (+ Rauch im verwüsteten Tokio) ausrechnen. Rein rechnerisch, damit es
  * sich testen lässt. base: Grundwerte des hellen Tages (siehe baseOf).
  */
-export function atmosphere(base, cond, smoky = false) {
+export function atmosphere(base, cond, smoky = false, winter = false) {
   const c = sanitizeConditions(cond);
   const T = TIMES[c.time];
   const W = WEATHER[c.weather];
@@ -124,16 +124,24 @@ export function atmosphere(base, cond, smoky = false) {
     greyOut(out.mountains, W.grey);
     out.cloud.lerp(_a.setRGB(0.62, 0.65, 0.7).multiplyScalar(c.time === 'night' ? 0.45 : 1), W.grey);
   }
-  if (W.cool) {
+  // Winterkarte (Schneeinsel): auch ohne Schneefall kühler Dunst und Licht vom Schnee, etwas schwächer
+  const cool = W.cool || (winter ? 0.4 : 0);
+  if (cool) {
     // Schnee: kühler, heller Dunst (nachts bläulich), Boden des Papierhimmels weiß
+    const k = W.cool ? 1 : 0.75;
     const night = c.time === 'night';
     const snowFog = C(night ? '#3a4766' : '#e4ebf4');
-    out.fog.lerp(snowFog, W.cool);
-    out.skyBottom.lerp(snowFog, W.cool * 0.8);
-    out.cloud.lerp(C(night ? '#56607e' : '#f4f6fa'), 0.7);
+    out.fog.lerp(snowFog, cool);
+    out.skyBottom.lerp(snowFog, cool * 0.8);
+    out.cloud.lerp(C(night ? '#56607e' : '#f4f6fa'), 0.7 * k);
     out.hemiGround.lerp(C(night ? '#55607e' : '#e8eef6'), 0.8); // Licht vom Schnee zurückgeworfen
     out.skyGround.lerp(new THREE.Color(0.93, 0.95, 0.98).multiplyScalar(night ? 0.3 : 1), 0.9);
     out.mountains.lerp(C('#f4f6fa').multiplyScalar(night ? 0.4 : 1), 0.6);
+  }
+  if (winter) {
+    // Meer der Schneeinsel: kalter, blaugrauer Himmel im Wasser statt warmem Abendton
+    out.waterLow.lerp(new THREE.Color(0.5, 0.62, 0.74).multiplyScalar(c.time === 'night' ? 0.35 : 1), 0.8);
+    out.waterHigh.lerp(new THREE.Color(0.14, 0.3, 0.45), 0.5);
   }
   if (W.storm) {
     // Sturm: tiefe, dunkle Wolkendecke; Dunst passend dunkler, damit ferne Hügel nicht hell leuchten
@@ -163,7 +171,7 @@ export function atmosphere(base, cond, smoky = false) {
  */
 export function applyConditions(game, world, group, cond) {
   const base = baseOf(game);
-  const A = atmosphere(base, cond, Boolean(world?.ruins));
+  const A = atmosphere(base, cond, Boolean(world?.ruins), Boolean(world?.map?.snowy));
   game.atmo = A;
   game.scene.fog.color.copy(A.fog);
   game.scene.fog.density = A.density;
@@ -213,7 +221,8 @@ export function applyConditions(game, world, group, cond) {
     if (!outer.userData.baseColor) outer.userData.baseColor = outer.material.color.clone();
     outer.material.color.copy(A.outer ?? outer.userData.baseColor);
   }
-  setSnowCover(group, A.snow);
+  // Schneeinsel: die Schneedecke liegt immer, nicht nur bei Schneefall
+  setSnowCover(group, world?.map?.snowy ? 1 : A.snow);
   return A;
 }
 

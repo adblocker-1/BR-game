@@ -109,7 +109,8 @@ class TreeField {
     for (const tree of world.decor) {
       if (tree.type !== 'tree') continue;
       // Wie bisher: Kirschen laut Welt, sonst ~72 % Kiefern und der Rest Laubbäume
-      const kind = tree.kind === 'cherry' ? 'cherry' : (rand() < 0.72 ? 'pine' : 'broad');
+      // Schneeinsel: nur Kiefern (Laubbäume wären im Winter kahl)
+      const kind = tree.kind === 'cherry' ? 'cherry' : (rand() < 0.72 || world.map?.snowy ? 'pine' : 'broad');
       const key = `${kind}_${Math.floor(rand() * TREE_VARIANTS)}`;
       const s = tree.scale;
       const matrix = new THREE.Matrix4().compose(
