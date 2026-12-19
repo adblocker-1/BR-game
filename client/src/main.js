@@ -55,6 +55,7 @@ const menu = new Menu({
   onPlay: (mode, values) => play(mode, values),
   onInspect: (delta, view) => game.inspectCharacter(delta, view),
   onCharacterChange: (id) => game.showMenuScene(id),
+  onMapChange: (id) => game.setMenuMap(id),
   onSensitivity: (v) => input.setSensitivity(v),
   getGraphics: () => game.graphics,
   onGraphics: (next) => game.setGraphics(next),

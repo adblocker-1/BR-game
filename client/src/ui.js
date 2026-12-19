@@ -552,7 +552,8 @@ export class Hud {
 }
 
 export class Menu {
-  constructor({ onPlay, onCharacterChange, onInspect, onSensitivity, getGraphics, onGraphics, onPrefs, onPlayer }) {
+  constructor({ onPlay, onCharacterChange, onInspect, onSensitivity, getGraphics, onGraphics, onPrefs, onPlayer, onMapChange }) {
+    this.onMapChange = onMapChange; // Hintergrund im Menü wechselt zur gewählten Karte
     this.onPlay = onPlay;
     this.onPlayer = onPlayer;
     this.onPrefs = onPrefs; // Auswahl geändert (für die Party)
@@ -719,6 +720,7 @@ export class Menu {
     $('map-tagline').textContent = m.tagline;
     $('map-stage').style.setProperty('--map-img', `url('${import.meta.env.BASE_URL}${m.preview}')`);
     $('map-stage').dataset.map = m.id;
+    this.onMapChange?.(m.id);
     this.updateHints();
     this.onPrefs?.();
   }

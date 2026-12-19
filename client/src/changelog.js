@@ -12,6 +12,7 @@ export const CHANGELOG = [
     changes: [
       { type: 'besser', text: 'The bar at the top of the main menu is now sorted into drop-down menus: “Career” holds your profile, quests, leaderboard and replays, “Social” holds friends and party. Your account (name, level, Sign in / Sign out) and the icons for What\'s new and Settings sit on the right. A red dot on a group shows that something new is waiting inside.' },
       { type: 'besser', text: 'The play panel moved to the bottom left and is much more compact: only the chosen map is shown as a large photo (press “Change” or the photo to pick another), Solo/Duo/Squad as one button with 1, 2 or 4 player icons (each click switches to the next mode), Ranked and the weekend event as one line each, Single player and Multiplayer side by side, and Training, room code and private lobby in one row. The character file now sits on the right.' },
+      { type: 'neu', text: 'The world behind your character now changes to the chosen map (Mountain Valley, Cherry Grove or Tokyo) with a soft cross-fade.' },
       { type: 'besser', text: 'The drop-downs work with mouse, keyboard (arrow keys, Enter, Esc) and controller (A opens, B closes).' },
     ],
   },

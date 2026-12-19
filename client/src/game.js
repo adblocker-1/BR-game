@@ -55,6 +55,13 @@ function updateShadowAxes() {
 }
 updateShadowAxes();
 const MENU_SEED = 99;
+// Standplatz der Figur im Hauptmenü je Karte: x/z in der Welt, yaw = Blickrichtung der Kamera (0 = nach +z)
+const MENU_SPOTS = {
+  bergtal: { x: 0, z: -5.6, yaw: 0 },
+  kirschhof: { x: 0, z: -5.6, yaw: 0 },
+  tokio: { x: 0, z: -30, yaw: 0 }, // südlich der großen Kreuzung, Blick nach Norden die Hauptstraße hinauf
+};
+const menuSpot = (mapId) => MENU_SPOTS[mapId] || MENU_SPOTS.bergtal;
 const CAM_DIST = 3.7;
 // Augenhöhe im Kopf der Figur (Kopfraum, m) und Abstand nach vorn in Blickrichtung, damit Kragen, Schal und
 // Haare nicht ins Bild ragen
@@ -300,12 +307,13 @@ export class Game {
   showMenuScene(selectedId) {
     if (this.active) return;
     if (!this.menu) {
-      const world = createWorld(MENU_SEED);
+      const mapId = this.menuMapId || 'bergtal';
+      const world = createWorld(MENU_SEED, mapId);
       const group = buildWorldMesh(world, this.quality);
       this.scene.add(group);
       this.conditions = CLEAR_DAY; // Charakterstudio immer bei Tag und klarem Himmel
       applyConditions(this, world, group, CLEAR_DAY);
-      this.menu = { world, group, models: new Map(), t: 0, selected: null, angle:0, drag:0 };
+      this.menu = { world, group, mapId, spot: menuSpot(mapId), models: new Map(), t: 0, selected: null, angle:0, drag:0 };
       this.camera.fov = 30;
       this.camera.updateProjectionMatrix();
     }
@@ -321,7 +329,7 @@ export class Game {
     if (menu.selected) menu.models.get(menu.selected).root.visible = false;
     if (!menu.models.has(key)) {
       const model = new CharacterModel(selectedId, { nameTag: false, skin: look.skin, weaponSkin: look.weaponSkin });
-      model.root.position.set(0, menu.world.heightAt(0, -5.6)+0.05, -5.6);
+      model.root.position.set(menu.spot.x, menu.world.heightAt(menu.spot.x, menu.spot.z)+0.05, menu.spot.z);
       model.shadow.visible = true;
       model.shadow.position.y = 0.012;
       model.shadow.material.opacity = 0.5;
@@ -338,6 +346,52 @@ export class Game {
       menu.angle = -0.32;
       menu.drag = 0;
     }
+  }
+
+  // Hintergrund im Hauptmenü: die gewählte Karte. Weicher Übergang: das letzte Bild der alten Welt liegt
+  // als Foto über der Szene und wird ausgeblendet, sobald die neue Welt gezeichnet ist.
+  setMenuMap(mapId) {
+    if (this.menuMapId === mapId) return;
+    this.menuMapId = mapId;
+    if (!this.menu || this.active) return;
+    const fade = document.getElementById('scene-fade');
+    let shot = null;
+    try {
+      this.pipeline.render();
+      shot = this.renderer.domElement.toDataURL('image/jpeg', 0.85);
+    } catch {
+      shot = null;
+    }
+    if (fade && shot) {
+      fade.classList.remove('fading');
+      fade.src = shot;
+      fade.hidden = false;
+    }
+    const swap = () => {
+      if (this.menuMapId !== mapId) return; // schon die nächste Karte gewählt: deren Wechsel übernimmt
+      if (!this.menu || this.active) {
+        if (fade) fade.hidden = true;
+        return;
+      }
+      const { selectedId, angle, drag, t } = this.menu;
+      const view = { dist: this.menu.dist, height: this.menu.height };
+      this.hideMenuScene();
+      this.showMenuScene(selectedId);
+      Object.assign(this.menu, { angle, drag, t }, view);
+      // Neue Welt erst zwei Bilder lang zeichnen lassen, dann das Foto ausblenden
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        if (!fade || fade.hidden) return;
+        fade.classList.add('fading');
+        clearTimeout(this.fadeTimer);
+        this.fadeTimer = setTimeout(() => {
+          fade.hidden = true;
+          fade.classList.remove('fading');
+          fade.removeAttribute('src');
+        }, 950);
+      }));
+    };
+    // Erst das Foto anzeigen lassen, dann die (für Tokio spürbar längere) Neuberechnung starten
+    requestAnimationFrame(() => setTimeout(swap, 0));
   }
 
   // Skins und gezeigte Waffe der Figur im Hauptmenü (Skin-Auswahl zeigt die Waffe in der Hand)
@@ -376,7 +430,7 @@ export class Game {
     this.time += dt;
     const model = menu.models.get(menu.selected);
     menu.angle = THREE.MathUtils.damp(menu.angle,menu.drag,13,dt);
-    model.root.rotation.y = (model.def.gender === 'f' ? -0.42 : 0.42) + menu.angle + Math.sin(menu.t * 0.6) * 0.07;
+    model.root.rotation.y = menu.spot.yaw + (model.def.gender === 'f' ? -0.42 : 0.42) + menu.angle + Math.sin(menu.t * 0.6) * 0.07;
     model.update(dt, { lobby:true, heightAt:menu.world.heightAt, speed:0, grounded:true, alive:true, pitch:0 });
 
     // Gleiche Bildkomposition bei verschiedenen Körpergrößen und im Hochformat.
@@ -390,8 +444,9 @@ export class Game {
     menu.dist = THREE.MathUtils.damp(menu.dist ?? distance, distance, 9, dt);
     menu.height = THREE.MathUtils.damp(menu.height ?? target, target, 9, dt);
     const y = model.root.position.y + menu.height;
-    this.camera.position.set(0, y + 0.07, -5.6 - menu.dist);
-    this.camera.lookAt(0, y, -5.6);
+    const { x: sx, z: sz, yaw } = menu.spot;
+    this.camera.position.set(sx - Math.sin(yaw) * menu.dist, y + 0.07, sz - Math.cos(yaw) * menu.dist);
+    this.camera.lookAt(sx, y, sz);
     this.camera.userData.focusDistance = menu.dist;
     this.sun.position.copy(sunOffset);
     this.sun.target.position.set(0, 0, 0);

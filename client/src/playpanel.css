@@ -103,3 +103,8 @@ body.paper #menu .launch .match-options .private-btn {
 /* Party-Mitglied: nur der Anführer startet, Raumcode und private Lobby ausblenden (Training bleibt) */
 #menu .launch.party-follower :is(.extra-row .room, #btn-private) { display: none; }
 #menu .launch.party-follower .match-options .extra-row { grid-template-columns: auto; }
+
+/* Kartenwechsel im Menü: Foto der alten Welt über der neuen, weich ausgeblendet */
+.scene-fade { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: fill; pointer-events: none; opacity: 1; }
+.scene-fade[hidden] { display: none; }
+.scene-fade.fading { opacity: 0; transition: opacity .9s ease-in-out; }
