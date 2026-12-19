@@ -8,13 +8,14 @@ export const CHANGELOG = [
   {
     version: '1.44.0',
     date: '2026-12-19',
-    title: 'Day and night, weather and a training ground',
+    title: 'Day and night, rain, snow, storm and a training ground',
     changes: [
       { type: 'neu', text: 'Every match now has its own time of day: day, early morning with a low sun, sunset with long shadows, or a moonlit night with stars. At night lanterns, windows and the neon signs of Tokyo light up.' },
-      { type: 'neu', text: 'Weather: some matches are rainy with thunder and lightning, others are in thick fog where you see only about 100 m. The AI also sees less far at night and in fog. The match start tells you what to expect.' },
+      { type: 'neu', text: 'Weather: some matches are rainy with thunder and lightning, others are in thick fog where you see only about 100 m. The AI also sees less far at night and in bad weather. The match start tells you what to expect.' },
+      { type: 'neu', text: 'Snow: flakes drift down, the ground, roofs and treetops turn white and the land goes quiet. Storm: heavy slanting rain, trees bend in the gusts, the wind howls and lightning strikes every few seconds.' },
       { type: 'neu', text: 'Training ground (new button in the main menu): a shooting range with targets from 10 to 150 m, moving and crouching targets, every weapon on racks behind you (common and legendary), infinite ammo and grenades, cover and a climbing tower. Targets stand up again after 3 s. You cannot die there and it does not count for the leaderboard.' },
       { type: 'neu', text: 'On the training ground a panel shows hits, accuracy, headshots, damage and your last hit with its distance. N switches the time of day, B the weather, K resets the numbers.' },
-      { type: 'besser', text: 'Rain is a single light-weight effect and fog hides far parts of the world earlier, so weather costs almost nothing on weak graphics chips.' },
+      { type: 'besser', text: 'Rain and snow are a single light-weight effect and fog hides far parts of the world earlier, so weather costs almost nothing on weak graphics chips.' },
     ],
   },
   {

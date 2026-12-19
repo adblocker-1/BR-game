@@ -24,6 +24,8 @@ const PALETTE = {
 
 const wind = { value: 0 };
 const windMaterial = { uniforms: { uTime: wind } }; // für group.userData.animated
+// Sturmstärke (0 = ruhig, 1 = Sturm, Wert enthält die Böen), gesetzt aus game.updateWeather
+export const TREE_STORM = { value: 0 };
 
 let loading = null;
 let models = null; // { 'pine_0': { near: [{geometry, material, leaf}], far: [...] }, ... }
@@ -32,13 +34,15 @@ function leafMaterial(src) {
   const m = new THREE.MeshLambertMaterial({ map: src.map, side: THREE.DoubleSide, alphaTest: 0.4 });
   m.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = wind;
-    shader.vertexShader = 'uniform float uTime;\nvarying float vH;\n' + shader.vertexShader.replace('#include <begin_vertex>', `
+    shader.uniforms.uStorm = TREE_STORM;
+    shader.vertexShader = 'uniform float uTime;\nuniform float uStorm;\nvarying float vH;\n' + shader.vertexShader.replace('#include <begin_vertex>', `
       #include <begin_vertex>
       vH = clamp(position.y / 9.0, 0.0, 1.0);
       vec3 origin = instanceMatrix[3].xyz;
-      float sway = max(position.y - 2.0, 0.0) * 0.012;
-      transformed.x += sway * sin(uTime*1.7 + origin.x*0.4 + origin.z*0.3 + position.y*0.6);
-      transformed.z += sway * 0.6 * sin(uTime*1.3 + origin.z*0.5 + position.x);
+      float sway = max(position.y - 2.0, 0.0) * 0.012 * (1.0 + 2.5 * uStorm);
+      float tt = uTime;
+      transformed.x += sway * (sin(tt*1.7 + origin.x*0.4 + origin.z*0.3 + position.y*0.6) + 1.6 * uStorm);
+      transformed.z += sway * 0.6 * (sin(tt*1.3 + origin.z*0.5 + position.x) + 1.2 * uStorm);
     `);
     // Unten und innen dunkler, oben heller; Licht gleichmäßig wie bei einer Krone statt je Blattkarte
     shader.fragmentShader = 'varying float vH;\n' + shader.fragmentShader.replace('#include <map_fragment>', `

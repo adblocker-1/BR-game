@@ -19,6 +19,7 @@ import { createRenderPipeline, setupLights } from './scene/pipeline.js';
 import { loadSettings, saveSettings, renderQuality, frameGate, WORLD_KEYS, PRESET_KEYS, DynamicResolution, hasStoredSettings, detectPreset, defaultSettings } from './graphics.js';
 import { applyPaperScene } from './scene/paper.js';
 import { applyConditions, RainView, nextLightning, lightningCurve } from './scene/weather.js';
+import { TREE_STORM } from './scene/trees.js';
 import { matchConditions, sanitizeConditions, CLEAR_DAY } from '../../shared/conditions.js';
 import { TrainingStats, trainingKey } from './training.js';
 import { ACTIONS } from './keybinds.js';
@@ -209,7 +210,7 @@ export class Game {
     this.pipeline = createRenderPipeline(this.renderer, this.scene, this.camera, this.quality);
     this.dynRes?.reset(); // neue Einstellungen: wieder bei voller Auflösung anfangen
     this.effects.amount = this.quality.particles;
-    if (this.rain?.amount) this.rain.setAmount(this.rain.amount, this.quality.particles ?? 1);
+    if (this.rain?.amount) this.rain.setAmount(this.rain.amount, this.quality.particles ?? 1, this.rain.kind, this.rain.storm);
     const size = this.quality.shadows || 512;
     this.sun.castShadow = this.quality.shadows > 0;
     if (this.sun.shadow.mapSize.x !== size) {
@@ -397,9 +398,13 @@ export class Game {
   setConditions(cond) {
     this.conditions = sanitizeConditions(cond);
     applyConditions(this, this.world, this.worldGroup, this.conditions);
-    this.rain.setAmount(this.atmo.rain, this.quality.particles ?? 1);
-    this.sfx.setWeather?.({ rain: this.atmo.rain, night: this.conditions.time === 'night' });
+    const A = this.atmo;
+    const fall = A.snow ? A.snow : A.rain;
+    this.rain.setAmount(fall, this.quality.particles ?? 1, A.snow ? 'snow' : 'rain', A.storm);
+    this.sfx.setWeather?.({ rain: A.rain, snow: A.snow, storm: A.storm, night: this.conditions.time === 'night' });
     this.flashT = -1;
+    this.nextFlash = A.flash ? nextLightning(Math.random, A.flash) : Infinity;
+    TREE_STORM.value = A.storm;
   }
 
   // Sonne bzw. Mond aus dieser Richtung (Schatten folgen ihr)
@@ -408,10 +413,14 @@ export class Game {
     updateShadowAxes();
   }
 
-  // Regen um die Kamera und Blitze mit Donner (nur bei Regen)
+  // Regen/Schnee um die Kamera, Sturmböen, Blitze mit Donner (Regen und Sturm)
   updateWeather(dt) {
     const A = this.atmo;
-    if (!A?.rain) return;
+    if (!A || !(A.rain || A.snow)) return;
+    if (A.storm) {
+      const gust = this.rain.gust(this.time);
+      TREE_STORM.value = A.storm * gust;
+    }
     this.weatherT = (this.weatherT ?? 0) - dt;
     if (this.weatherT <= 0) {
       // Unter einem Dach regnet es nicht (Strahl nach oben, viermal pro Sekunde)
@@ -422,7 +431,7 @@ export class Game {
     const light = this.conditions.time === 'night' ? 0.35 : 1;
     this.nextFlash -= dt;
     if (this.nextFlash <= 0) {
-      this.nextFlash = nextLightning();
+      this.nextFlash = A.flash ? nextLightning(Math.random, A.flash) : Infinity;
       this.flashT = 0;
       // Donner kommt je nach Entfernung des (gedachten) Blitzes 0,6–3 s später
       this.sfx.thunder?.(0.6 + Math.random() * 2.4);
@@ -533,8 +542,6 @@ export class Game {
     // Tageszeit und Wetter der Partie (vom Server; ältere Server schicken es nicht: gleiche Rechnung aus dem Seed)
     this.setConditions(data.cond ? sanitizeConditions(data.cond) : matchConditions(data.seed, data.map));
     this.training = data.mode === 'training' ? new TrainingStats() : null;
-    this.nextFlash = nextLightning();
-    this.flashT = -1;
     this.ambienceT = 0;
     this.ambienceInfo = null;
     this.zoneMesh = createZoneMesh();
@@ -693,6 +700,7 @@ export class Game {
     this.vehicles = null;
     this.effects.clear();
     this.rain.setAmount(0);
+    TREE_STORM.value = 0;
     this.atmo = null;
     this.rockets.clear();
     this.grenades.clear();

@@ -36,12 +36,18 @@ const TIMES = {
 };
 
 // Wetter: verändert die Tageszeit-Werte
+// rain: Regen (1 = Landregen, 1,6 = Sturm), snow: Schneefall und Schneedecke, storm: Sturmböen,
+// flash: mittlerer Abstand der Blitze in Sekunden (0 = keine)
 const WEATHER = {
-  clear: { sunK: 1, hemiK: 1, grey: 0, density: null, densityK: 1, haze: 0, disc: 1, clouds: 1, glintK: 1, mountainsK: 1, rangeK: 1, rain: 0 },
+  clear: { sunK: 1, hemiK: 1, grey: 0, density: null, densityK: 1, haze: 0, disc: 1, clouds: 1, glintK: 1, mountainsK: 1, rangeK: 1, rain: 0, snow: 0, storm: 0, flash: 0 },
   // Landregen: grauer, dichterer Dunst, Sonne hinter Wolken, gedämpftes Licht
-  rain: { sunK: 0.38, hemiK: 0.88, grey: 0.6, density: null, densityK: 2.5, haze: 0.72, disc: 0, clouds: 0.55, glintK: 0.18, mountainsK: 0.35, rangeK: 0.85, rain: 1 },
+  rain: { sunK: 0.38, hemiK: 0.88, grey: 0.6, density: null, densityK: 2.5, haze: 0.72, disc: 0, clouds: 0.55, glintK: 0.18, mountainsK: 0.35, rangeK: 0.85, rain: 1, snow: 0, storm: 0, flash: 27 },
   // Dichter Nebel: halbe Sicht nach ~80 m, ab ~200 m sieht man fast nichts mehr
-  fog: { sunK: 0.55, hemiK: 0.95, grey: 0.55, density: 0.0105, densityK: 1, haze: 1, disc: 0, clouds: 0, glintK: 0.3, mountainsK: 0, rangeK: 0.6, rain: 0 },
+  fog: { sunK: 0.55, hemiK: 0.95, grey: 0.55, density: 0.0105, densityK: 1, haze: 1, disc: 0, clouds: 0, glintK: 0.3, mountainsK: 0, rangeK: 0.6, rain: 0, snow: 0, storm: 0, flash: 0 },
+  // Schnee: weiße Decke auf Boden, Dächern und Bäumen, Flocken, heller, kühler Dunst
+  snow: { sunK: 0.62, hemiK: 1.05, grey: 0.5, cool: 0.55, density: null, densityK: 2.2, haze: 0.7, disc: 0.4, clouds: 0.8, glintK: 0.4, mountainsK: 0.55, rangeK: 0.8, rain: 0, snow: 1, storm: 0, flash: 0 },
+  // Sturm: dunkle Wolken, schräger Starkregen in Böen, oft Blitze, laut
+  storm: { sunK: 0.22, hemiK: 0.72, grey: 0.72, density: null, densityK: 3.4, haze: 0.85, disc: 0, clouds: 0.4, glintK: 0.1, mountainsK: 0.2, rangeK: 0.75, rain: 1.6, snow: 0, storm: 1, flash: 9 },
 };
 
 // Verwüstetes Tokio: warmer Rauchdunst über allem (wie bisher SMOKE_MOOD in paper.js)
@@ -102,6 +108,7 @@ export function atmosphere(base, cond, smoky = false) {
     waterLow: new THREE.Color(...T.waterLow), waterHigh: new THREE.Color(...T.waterHigh), glint: new THREE.Color(...T.glint).multiplyScalar(W.glintK),
     mountains: C(T.mountains), mountainsK: T.mountainsK * W.mountainsK, outer: T.outer ? C(T.outer) : null,
     skyGround: new THREE.Color(...T.skyGround), clouds: W.clouds, rangeK: W.rangeK, rain: W.rain,
+    snow: W.snow, storm: W.storm, flash: W.flash,
   };
   if (c.time === 'night' && c.weather === 'fog') out.density = 0.0085; // nachts etwas lichter, sonst sieht man gar nichts
   if (W.grey > 0) {
@@ -116,6 +123,25 @@ export function atmosphere(base, cond, smoky = false) {
     greyOut(out.waterHigh, W.grey);
     greyOut(out.mountains, W.grey);
     out.cloud.lerp(_a.setRGB(0.62, 0.65, 0.7).multiplyScalar(c.time === 'night' ? 0.45 : 1), W.grey);
+  }
+  if (W.cool) {
+    // Schnee: kühler, heller Dunst (nachts bläulich), Boden des Papierhimmels weiß
+    const night = c.time === 'night';
+    const snowFog = C(night ? '#3a4766' : '#e4ebf4');
+    out.fog.lerp(snowFog, W.cool);
+    out.skyBottom.lerp(snowFog, W.cool * 0.8);
+    out.cloud.lerp(C(night ? '#56607e' : '#f4f6fa'), 0.7);
+    out.hemiGround.lerp(C(night ? '#55607e' : '#e8eef6'), 0.8); // Licht vom Schnee zurückgeworfen
+    out.skyGround.lerp(new THREE.Color(0.93, 0.95, 0.98).multiplyScalar(night ? 0.3 : 1), 0.9);
+    out.mountains.lerp(C('#f4f6fa').multiplyScalar(night ? 0.4 : 1), 0.6);
+  }
+  if (W.storm) {
+    // Sturm: tiefe, dunkle Wolkendecke; Dunst passend dunkler, damit ferne Hügel nicht hell leuchten
+    out.cloud.multiplyScalar(0.7);
+    out.fog.multiplyScalar(0.4);
+    out.skyBottom.multiplyScalar(0.55);
+    out.skyTop.multiplyScalar(0.8);
+    out.mountains.multiplyScalar(0.7);
   }
   if (smoky) {
     const tint = C(SMOKE.tint);
@@ -187,11 +213,56 @@ export function applyConditions(game, world, group, cond) {
     if (!outer.userData.baseColor) outer.userData.baseColor = outer.material.color.clone();
     outer.material.color.copy(A.outer ?? outer.userData.baseColor);
   }
-  game.rain?.setAmount(A.rain);
+  setSnowCover(group, A.snow);
   return A;
 }
 
-// ---------- Regen ----------
+// ---------- Schneedecke ----------
+
+// Ein gemeinsamer Wert für alle Weltmaterialien: 0 = kein Schnee, 1 = alles, was nach oben zeigt, ist weiß.
+// Die Materialien bekommen den Schnee erst, wenn es in einer Partie schneit (einmal beim Partiestart,
+// bevor die Welt zum ersten Mal gezeichnet wird; danach kostet es nur eine Zeile im Shader).
+export const SNOW = { value: 0 };
+const SNOW_GLSL = `
+  #include <normal_fragment_maps>
+  {
+    vec3 snowN = normalize((vec4(normal, 0.0) * viewMatrix).xyz);
+    float snowK = uSnow * smoothstep(0.3, 0.72, snowN.y);
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.9, 0.93, 0.98), snowK);
+  }`;
+
+export function addSnowToMaterial(m) {
+  if (!m || m.userData.snow || m.isShaderMaterial || m.isMeshBasicMaterial || m.isLineBasicMaterial || m.isPointsMaterial || m.isSpriteMaterial) return;
+  if (!(m.isMeshLambertMaterial || m.isMeshToonMaterial || m.isMeshStandardMaterial || m.isMeshPhongMaterial)) return;
+  m.userData.snow = true;
+  const before = m.onBeforeCompile;
+  const key = m.customProgramCacheKey;
+  m.onBeforeCompile = (shader, renderer) => {
+    before?.call(m, shader, renderer);
+    shader.uniforms.uSnow = SNOW;
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform float uSnow;')
+      .replace('#include <normal_fragment_maps>', SNOW_GLSL);
+  };
+  m.customProgramCacheKey = () => `${key.call(m)}|snow`;
+  m.needsUpdate = true;
+}
+
+function setSnowCover(group, amount) {
+  SNOW.value = amount;
+  if (!group) return;
+  if (amount > 0) {
+    group.traverse((o) => {
+      if (!o.material) return;
+      for (const m of Array.isArray(o.material) ? o.material : [o.material]) addSnowToMaterial(m);
+    });
+  }
+  // Gras steckt unter dem Schnee (spart nebenbei Rechenzeit)
+  const grass = group.userData.grass;
+  if (grass) grass.visible = amount <= 0;
+}
+
+// ---------- Regen und Schnee ----------
 
 const RAIN_BOX = 36; // m: Würfel um die Kamera, in dem es regnet
 const RAIN_DROPS = 7000; // bei „Viele“ (Partikel-Menge), weniger bei kleineren Stufen
@@ -245,38 +316,50 @@ export class RainView {
         uWind: { value: new THREE.Vector2(1.6, 0.9) },
         uColor: { value: new THREE.Color(0.78, 0.84, 0.92) },
         uAlpha: { value: 0.32 },
+        uSnow: { value: 0 },
       }]),
       vertexShader: `
-        uniform float uTime; uniform float uBox; uniform float uSpeed; uniform vec2 uWind;
+        uniform float uTime; uniform float uBox; uniform float uSpeed; uniform vec2 uWind; uniform float uSnow;
         attribute vec3 aSeed; attribute vec2 aCorner;
-        varying float vFade; varying float vX;
+        varying float vFade; varying vec2 vUv;
         #include <fog_pars_vertex>
         void main() {
           float speed = uSpeed * (0.85 + 0.3 * aSeed.x);
           vec3 vel = vec3(uWind.x, -speed, uWind.y);
           vec3 p = aSeed * uBox + vel * uTime;
+          // Schnee: Flocken taumeln seitlich
+          float ph = aSeed.x * 40.0 + aSeed.z * 17.0;
+          p.xz += uSnow * vec2(sin(uTime * 1.3 + ph), cos(uTime * 1.1 + ph * 1.7)) * 0.45;
           // Würfel wandert mit der Kamera: Tropfen immer rund um den Betrachter
           vec3 rel = mod(p - cameraPosition, uBox) - 0.5 * uBox;
           vec3 world = cameraPosition + rel;
           vec3 dir = normalize(vel);
           vec3 toCam = normalize(cameraPosition - world);
           vec3 side = normalize(cross(dir, toCam));
-          float len = 0.55 + 0.35 * aSeed.z;
-          world += dir * aCorner.y * len + side * aCorner.x * 0.012 * (1.0 + length(rel) * 0.05);
-          vX = aCorner.x;
           float d = length(rel);
+          if (uSnow > 0.5) {
+            // Flocke: kleines Quadrat zur Kamera gedreht
+            vec3 up = normalize(cross(toCam, side));
+            float size = 0.035 + 0.03 * aSeed.z;
+            world += side * aCorner.x * size + up * (aCorner.y * 2.0 - 1.0) * size;
+            vUv = vec2(aCorner.x, aCorner.y * 2.0 - 1.0);
+          } else {
+            float len = 0.55 + 0.35 * aSeed.z;
+            world += dir * aCorner.y * len + side * aCorner.x * 0.012 * (1.0 + d * 0.05);
+            vUv = vec2(aCorner.x, 0.0);
+          }
           // nah an der Kamera und am Rand des Würfels ausblenden (kein Aufblitzen, keine Kante)
-          vFade = smoothstep(0.6, 2.5, d) * (1.0 - smoothstep(uBox * 0.32, uBox * 0.5, d));
+          vFade = smoothstep(0.6 - 0.45 * uSnow, 2.5 - 1.5 * uSnow, d) * (1.0 - smoothstep(uBox * 0.32, uBox * 0.5, d));
           vec4 mvPosition = viewMatrix * vec4(world, 1.0);
           gl_Position = projectionMatrix * mvPosition;
           #include <fog_vertex>
         }`,
       fragmentShader: `
         uniform vec3 uColor; uniform float uAlpha;
-        varying float vFade; varying float vX;
+        varying float vFade; varying vec2 vUv;
         #include <fog_pars_fragment>
         void main() {
-          float a = uAlpha * vFade * (1.0 - abs(vX));
+          float a = uAlpha * vFade * (1.0 - min(1.0, length(vUv)));
           if (a < 0.004) discard;
           gl_FragColor = vec4(uColor, a);
           #include <fog_fragment>
@@ -290,13 +373,29 @@ export class RainView {
     this.scene.add(this.mesh);
   }
 
-  // amount: 0 = kein Regen, 1 = Landregen. quality: Partikel-Menge der Grafik-Einstellungen (0,4–1)
-  setAmount(amount, quality = this.quality ?? 1) {
+  // amount: 0 = kein Regen, 1 = Landregen, >1 Sturm. quality: Partikel-Menge der Grafik-Einstellungen (0,4–1)
+  // kind: 'rain' | 'snow'; storm: 0–1 (stärkerer, böiger Wind, schneller Fall)
+  setAmount(amount, quality = this.quality ?? 1, kind = 'rain', storm = 0) {
     this.amount = amount;
     this.quality = quality;
-    const drops = Math.round(RAIN_DROPS * quality);
+    this.kind = kind;
+    this.storm = storm;
+    const drops = Math.round(RAIN_DROPS * quality * (kind === 'snow' ? 0.8 : 1));
     if (amount > 0 && (!this.mesh || this.drops !== drops)) this.build(drops);
-    if (this.mesh) this.mesh.visible = amount > 0;
+    if (!this.mesh) return;
+    this.mesh.visible = amount > 0;
+    const u = this.mesh.material.uniforms;
+    const snow = kind === 'snow';
+    u.uSnow.value = snow ? 1 : 0;
+    u.uSpeed.value = snow ? 1.5 : 15 + 9 * storm;
+    this.baseWind = snow ? [0.5, 0.25] : [1.6 + 7 * storm, 0.9 + 3 * storm];
+    u.uWind.value.set(this.baseWind[0], this.baseWind[1]);
+  }
+
+  // Böen im Sturm: Windstärke 0,6–1,4 (für Regen und Bäume)
+  gust(time) {
+    if (!this.storm) return 1;
+    return 1 + 0.4 * Math.sin(time * 0.7) * Math.sin(time * 0.23 + 1.3);
   }
 
   // Farbe passend zum Licht (nachts dunkler), unter Dächern fast unsichtbar
@@ -305,8 +404,11 @@ export class RainView {
     this.indoor = THREE.MathUtils.damp(this.indoor, indoor ? 1 : 0, 4, dt);
     const u = this.mesh.material.uniforms;
     u.uTime.value = time % 1000;
-    u.uAlpha.value = 0.32 * this.amount * (1 - 0.85 * this.indoor) * (0.55 + 0.45 * light);
-    u.uColor.value.setRGB(0.78, 0.84, 0.92).multiplyScalar(0.35 + 0.65 * light);
+    const snow = this.kind === 'snow';
+    const base = snow ? 0.75 : 0.32;
+    u.uAlpha.value = base * Math.min(1.2, this.amount) * (1 - 0.85 * this.indoor) * (0.55 + 0.45 * light);
+    if (snow) u.uColor.value.setRGB(0.97, 0.98, 1).multiplyScalar(0.3 + 0.7 * light);
+    else u.uColor.value.setRGB(0.78, 0.84, 0.92).multiplyScalar(0.35 + 0.65 * light);
   }
 
   dispose() {
@@ -319,11 +421,12 @@ export class RainView {
   }
 }
 
-// ---------- Blitze (nur bei Regen) ----------
+// ---------- Blitze (Regen und Sturm) ----------
 
 // Zeitpunkt des nächsten Blitzes und Verlauf eines Blitzes (zwei kurze Zuckungen, dann abklingend)
-export function nextLightning(rand = Math.random) {
-  return 14 + rand() * 26;
+// mean: mittlerer Abstand in Sekunden (Regen 27 → 14–40 s, Sturm 9 → 5–13 s)
+export function nextLightning(rand = Math.random, mean = 27) {
+  return mean * (0.52 + rand() * 0.96);
 }
 
 export function lightningCurve(t) {

@@ -9,7 +9,7 @@ import { Room } from '../server/game/Room.js';
 import { sanitizeMode } from '../server/game/validation.js';
 import { RoomManager } from '../server/game/RoomManager.js';
 import { KEY, TICK_DT, EYE_HEIGHT } from '../shared/constants.js';
-import { atmosphere, lightningCurve } from '../client/src/scene/weather.js';
+import { atmosphere, lightningCurve, nextLightning } from '../client/src/scene/weather.js';
 import { TrainingStats, trainingKey, nextOf } from '../client/src/training.js';
 import * as THREE from 'three';
 
@@ -46,14 +46,20 @@ test('Bedingungen: fest aus dem Seed, alle Arten kommen vor, Anteile ungefähr w
   const share = (k) => count[k] / n;
   assert.ok(Math.abs(share('day') - 0.45) < 0.04, `Tag ${share('day')}`);
   assert.ok(Math.abs(share('night') - 0.2) < 0.04, `Nacht ${share('night')}`);
-  assert.ok(Math.abs(share('clear') - 0.55) < 0.04, `klar ${share('clear')}`);
-  assert.ok(Math.abs(share('fog') - 0.2) < 0.04, `Nebel ${share('fog')}`);
+  assert.ok(Math.abs(share('clear') - 0.45) < 0.04, `klar ${share('clear')}`);
+  assert.ok(Math.abs(share('fog') - 0.14) < 0.035, `Nebel ${share('fog')}`);
+  assert.ok(Math.abs(share('snow') - 0.12) < 0.035, `Schnee ${share('snow')}`);
+  assert.ok(Math.abs(share('storm') - 0.12) < 0.035, `Sturm ${share('storm')}`);
   assert.deepEqual(matchConditions(5, 'training'), CLEAR_DAY, 'Trainingsplatz startet bei Tag und klarem Himmel');
 });
 
 test('Bedingungen: unbekannte Werte fallen auf Tag/klar zurück, Texte und KI-Sicht', () => {
   assert.deepEqual(sanitizeConditions(null), { time: 'day', weather: 'clear' });
-  assert.deepEqual(sanitizeConditions({ time: '__proto__', weather: 'snow' }), { time: 'day', weather: 'clear' });
+  assert.deepEqual(sanitizeConditions({ time: '__proto__', weather: 'hail' }), { time: 'day', weather: 'clear' });
+  assert.deepEqual(sanitizeConditions({ time: 'night', weather: 'snow' }), { time: 'night', weather: 'snow' });
+  assert.equal(conditionsLabel({ time: 'evening', weather: 'storm' }), 'Sunset · Storm');
+  assert.ok(sightFactor({ time: 'day', weather: 'storm' }) < sightFactor({ time: 'day', weather: 'rain' }));
+  assert.ok(sightFactor({ time: 'day', weather: 'snow' }) < 1);
   assert.equal(conditionsLabel({ time: 'night', weather: 'rain' }), 'Night · Rain');
   assert.equal(conditionsLabel({ time: 'day', weather: 'clear' }), 'Day');
   assert.equal(conditionsAnnouncement({ time: 'day', weather: 'fog' }), 'Thick fog, short sight');
@@ -245,6 +251,22 @@ test('Atmosphäre: jede Kombination ergibt gültige Werte, Nacht ist dunkler, Ne
   assert.ok(fog.rangeK < 1 && fog.mountainsK === 0);
   assert.equal(rain.rain, 1);
   assert.equal(day.rain, 0);
+  // Schnee: Flocken statt Regen, Schneedecke, kühler Dunst; Sturm: mehr Regen, Wind, häufigere Blitze, dunkler
+  const snow = atmosphere(base, { time: 'day', weather: 'snow' });
+  const storm = atmosphere(base, { time: 'day', weather: 'storm' });
+  assert.equal(snow.snow, 1);
+  assert.equal(snow.rain, 0);
+  assert.equal(snow.flash, 0, 'kein Gewitter im Schnee');
+  assert.ok(snow.fog.b >= snow.fog.r, 'Schneedunst ist kühl');
+  assert.ok(storm.rain > rain.rain && storm.storm === 1);
+  assert.ok(storm.flash > 0 && storm.flash < rain.flash, 'im Sturm blitzt es öfter');
+  assert.ok(storm.sunI < rain.sunI && storm.density > rain.density);
+  for (let i = 0; i < 50; i++) {
+    const r = nextLightning(Math.random, storm.flash);
+    assert.ok(r >= 4 && r <= 13.5, `Sturmblitz nach ${r}`);
+    const q = nextLightning(Math.random, rain.flash);
+    assert.ok(q >= 14 && q <= 40.5, `Regenblitz nach ${q}`);
+  }
   // Halbe Sicht im Nebel zwischen 60 und 120 m
   const half = Math.sqrt(Math.log(2)) / fog.density;
   assert.ok(half > 60 && half < 120, `Nebel: halbe Sicht bei ${half.toFixed(0)} m`);
@@ -268,7 +290,8 @@ test('Trainingsplatz im Client: Tasten schalten Tageszeit und Wetter durch, Stat
   assert.equal(seen.size, TIMES.length);
   assert.equal(c.time, 'day', 'einmal rum');
   assert.equal(trainingKey('KeyB', c).weather, 'rain');
-  assert.equal(nextOf(WEATHERS, 'fog'), 'clear');
+  assert.equal(nextOf(WEATHERS, 'fog'), 'snow');
+  assert.equal(nextOf(WEATHERS, 'storm'), 'clear');
   assert.equal(trainingKey('KeyK', c), 'reset');
   assert.equal(trainingKey('KeyW', c), null);
   const st = new TrainingStats();

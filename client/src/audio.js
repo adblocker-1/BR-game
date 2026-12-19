@@ -1066,11 +1066,15 @@ export class Sfx {
     };
   }
 
-  // Wetter der Partie: Regen rauscht (helles Prasseln + dumpfes Rauschen), nachts zirpen Grillen statt Vögeln
-  setWeather({ rain = 0, night = false } = {}) {
+  // Wetter der Partie: Regen rauscht (helles Prasseln + dumpfes Rauschen), nachts zirpen Grillen statt Vögeln,
+  // im Sturm heult der Wind in kurzen Böen, bei Schnee ist es still (keine Tiere, leiser Wind)
+  setWeather({ rain = 0, night = false, storm = 0, snow = 0 } = {}) {
     const a = this.amb;
     if (!a || !this.ctx) return;
     a.night = night;
+    a.storm = storm;
+    a.snow = snow;
+    a.next.gust = 0;
     const t = this.ctx.currentTime;
     if (rain > 0 && !a.rain) {
       const layer = (type, freq, q, brown) => {
@@ -1146,10 +1150,11 @@ export class Sfx {
     // Windböen
     n.gust -= dt;
     if (n.gust <= 0) {
-      n.gust = 2 + Math.random() * 4;
-      const base = a.city ? 0.03 : 0.045;
-      a.wind.g.gain.setTargetAtTime(base * (0.6 + Math.random() * 0.9) + high * 0.09, t, 1.2);
-      a.wind.f.frequency.setTargetAtTime((a.city ? 330 : 450) + Math.random() * 300 + high * 400, t, 1.5);
+      const storm = a.storm || 0;
+      n.gust = (2 + Math.random() * 4) * (1 - 0.55 * storm);
+      const base = (a.city ? 0.03 : 0.045) * (1 + 3.2 * storm) * (a.snow ? 0.6 : 1);
+      a.wind.g.gain.setTargetAtTime(base * (0.6 + Math.random() * 0.9) + high * 0.09, t, 1.2 - 0.6 * storm);
+      a.wind.f.frequency.setTargetAtTime((a.city ? 330 : 450) + Math.random() * (300 + 500 * storm) + high * 400 + storm * 250, t, 1.5 - 0.8 * storm);
     }
     a.water.g.gain.setTargetAtTime(0.07 * info.water * (1 - high), t, 0.4);
     if (a.hum) a.hum.g.gain.setTargetAtTime(0.07 * (1 - high * 0.6), t, 0.5);
@@ -1164,8 +1169,17 @@ export class Sfx {
         this.crackle(a.bus, 0.07 * fire * (0.3 + Math.random() * 0.7), pan);
       }
     }
-    const life = 1 - high;
-    if (life < 0.05) return;
+    // Schnee und Sturm: Vögel und Grillen schweigen
+    const life = (1 - high) * (a.snow || a.storm ? 0 : 1);
+    if (life < 0.05 && !(a.city && high < 0.95)) return;
+    if (life < 0.05) {
+      n.train -= dt;
+      if (n.train <= 0) {
+        n.train = 40 + Math.random() * 35;
+        this.distantTrain(a.bus, 0.05 * (1 - high));
+      }
+      return;
+    }
     if (a.night) {
       // Nachts: Grillen zirpen (Tal und Stadtpark), keine Vögel und Krähen; ferne Züge fahren weiter
       n.cricket -= dt;

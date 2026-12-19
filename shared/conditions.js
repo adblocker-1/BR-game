@@ -4,19 +4,19 @@
 import { mulberry32, pickWeighted } from './rng.js';
 
 export const TIMES = ['day', 'morning', 'evening', 'night'];
-export const WEATHERS = ['clear', 'rain', 'fog'];
+export const WEATHERS = ['clear', 'rain', 'fog', 'snow', 'storm'];
 
 // Anteile (Annahme): meistens Tag und klar, Nacht in gut jeder fünften Partie
 const TIME_WEIGHTS = [['day', 45], ['morning', 15], ['evening', 20], ['night', 20]];
-const WEATHER_WEIGHTS = [['clear', 55], ['rain', 25], ['fog', 20]];
+const WEATHER_WEIGHTS = [['clear', 45], ['rain', 17], ['fog', 14], ['snow', 12], ['storm', 12]];
 
 export const TIME_LABELS = { day: 'Day', morning: 'Morning', evening: 'Sunset', night: 'Night' };
-export const WEATHER_LABELS = { clear: 'Clear', rain: 'Rain', fog: 'Fog' };
+export const WEATHER_LABELS = { clear: 'Clear', rain: 'Rain', fog: 'Fog', snow: 'Snow', storm: 'Storm' };
 
 // Wie weit die KI-Gegner sehen (Anteil der normalen Sichtweite). Spieler sehen dasselbe Bild, die KI soll
 // im Nebel und in der Nacht nicht weiter schauen als ein Mensch.
 const TIME_SIGHT = { day: 1, morning: 1, evening: 0.95, night: 0.8 };
-const WEATHER_SIGHT = { clear: 1, rain: 0.9, fog: 0.65 };
+const WEATHER_SIGHT = { clear: 1, rain: 0.9, fog: 0.65, snow: 0.85, storm: 0.75 };
 
 export const CLEAR_DAY = Object.freeze({ time: 'day', weather: 'clear' });
 
@@ -46,7 +46,7 @@ export function sightFactor(c) {
 
 // Ansage zu Beginn der Partie (nicht bei Tag und klarem Himmel)
 const TIME_NOTES = { morning: 'Early morning, low sun', evening: 'Sunset, long shadows', night: 'Night, moonlight only' };
-const WEATHER_NOTES = { rain: 'rain and thunder', fog: 'thick fog, short sight' };
+const WEATHER_NOTES = { rain: 'rain and thunder', fog: 'thick fog, short sight', snow: 'snow covers the land', storm: 'storm with heavy rain and lightning' };
 export function conditionsAnnouncement(c) {
   const s = sanitizeConditions(c);
   const parts = [];
