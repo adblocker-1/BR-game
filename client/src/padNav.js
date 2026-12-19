@@ -128,6 +128,13 @@ export class PadNav {
       if (top.dispatchEvent(ev)) top.close();
       return;
     }
+    // Offenes Dropdown im Hauptmenü zuklappen
+    const nav = document.querySelector('.nav-trigger[aria-expanded="true"]');
+    if (nav) {
+      nav.click();
+      nav.focus();
+      return;
+    }
     document.activeElement?.blur?.();
   }
 

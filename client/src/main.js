@@ -1,4 +1,5 @@
 // Einstiegspunkt des Browser-Clients: verbindet Menüs, Netzwerk und Spielansicht.
+import { setupMainNav } from './mainnav.js';
 import { isSoftwareRenderer } from './graphics.js';
 import './styles.css';
 import './showcase.css';
@@ -8,6 +9,7 @@ import './victory.css';
 import './squad.css';
 import './auth.css';
 import './social.css';
+import './mainnav.css';
 import { Net } from './net.js';
 import { Input } from './input.js';
 import { Sfx } from './audio.js';
@@ -59,6 +61,7 @@ const menu = new Menu({
   onPrefs: () => social?.sendPrefs(),
 });
 setupChangelog(document.querySelector('[data-dialog="changelog"]'), $('changelog'));
+setupMainNav(document.querySelector('.main-nav'));
 showGpuInfo(game.gpu);
 
 // Welche Grafik nutzt der Browser? Im Grafikmenü anzeigen und im Hauptmenü warnen, wenn ohne

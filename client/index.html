@@ -22,36 +22,50 @@
           </svg>
           Kumo <em>Royale</em>
         </h1>
+        <nav class="main-nav" aria-label="Main menu">
+          <div class="nav-group">
+            <button type="button" class="nav-trigger" aria-haspopup="true" aria-expanded="false" aria-controls="nav-career">
+              <span>Career</span><svg class="nav-chev" viewBox="0 0 24 24"><path d="M6 9 12 15 18 9"/></svg>
+            </button>
+            <div id="nav-career" class="nav-menu" hidden>
+              <button id="btn-profile" type="button" aria-label="Profile and stats">
+                <svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21C4 15 20 15 20 21"/></svg>
+                <span>Profile<small>Level, stats, achievements</small></span>
+              </button>
+              <button data-dialog="quests" type="button" aria-label="Daily and weekly quests" class="quests-open">
+                <svg viewBox="0 0 24 24"><path d="M6 3H18V21H6ZM9 8 10.5 9.5 13 7M9 13 10.5 14.5 13 12M15 8.5H16M15 13.5H16M9 18H16"/></svg>
+                <span>Quests<small>Daily and weekly XP</small></span>
+                <i id="quests-badge" class="social-badge" hidden></i>
+              </button>
+              <button data-dialog="scores" type="button" aria-label="Leaderboard">
+                <svg viewBox="0 0 24 24"><path d="M6 3H18V8C18 18 6 18 6 8ZM6 5H2Q2 12 7 12M18 5H22Q22 12 17 12M12 16V21M7 21H17"/></svg>
+                <span>Leaderboard<small>Top players and Ranked</small></span>
+              </button>
+              <button data-dialog="replays" type="button" aria-label="Replays">
+                <svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M10 9V15L15 12Z"/></svg>
+                <span>Replays<small>Watch your past matches</small></span>
+              </button>
+            </div>
+          </div>
+          <div class="nav-group">
+            <button type="button" class="nav-trigger" aria-haspopup="true" aria-expanded="false" aria-controls="nav-social">
+              <span>Social</span><svg class="nav-chev" viewBox="0 0 24 24"><path d="M6 9 12 15 18 9"/></svg>
+            </button>
+            <div id="nav-social" class="nav-menu" hidden>
+              <button data-dialog="social" type="button" aria-label="Friends and party" class="social-open">
+                <svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2 21C2 15 5 13 9 13S16 15 16 21M16 4.5A3.5 3.5 0 0 1 16 11.5M18 13.5C20.5 14.5 22 16.5 22 21"/></svg>
+                <span>Friends<small>Friends, party and chat</small></span>
+                <i id="social-badge" class="social-badge" hidden></i>
+              </button>
+            </div>
+          </div>
+        </nav>
         <span id="conn-status" class="conn" role="status">Connecting …</span>
-        <button data-dialog="changelog" aria-label="What's new">
+        <button data-dialog="changelog" type="button" class="nav-icon" aria-label="What's new" title="What's new">
           <svg viewBox="0 0 24 24"><path d="M5 3H15L19 7V21H5ZM15 3V7H19M8 11H16M8 15H16M8 18H13"/></svg>
-          <span>What's new</span>
         </button>
-        <button data-dialog="social" aria-label="Friends and party" class="social-open">
-          <svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2 21C2 15 5 13 9 13S16 15 16 21M16 4.5A3.5 3.5 0 0 1 16 11.5M18 13.5C20.5 14.5 22 16.5 22 21"/></svg>
-          <span>Friends</span>
-          <i id="social-badge" class="social-badge" hidden></i>
-        </button>
-        <button data-dialog="quests" aria-label="Daily and weekly quests" class="quests-open">
-          <svg viewBox="0 0 24 24"><path d="M6 3H18V21H6ZM9 8 10.5 9.5 13 7M9 13 10.5 14.5 13 12M15 8.5H16M15 13.5H16M9 18H16"/></svg>
-          <span>Quests</span>
-          <i id="quests-badge" class="social-badge" hidden></i>
-        </button>
-        <button data-dialog="scores" aria-label="Leaderboard">
-          <svg viewBox="0 0 24 24"><path d="M6 3H18V8C18 18 6 18 6 8ZM6 5H2Q2 12 7 12M18 5H22Q22 12 17 12M12 16V21M7 21H17"/></svg>
-          <span>Leaderboard</span>
-        </button>
-        <button data-dialog="replays" aria-label="Replays">
-          <svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M10 9V15L15 12Z"/></svg>
-          <span>Replays</span>
-        </button>
-        <button id="btn-profile" aria-label="Profile and stats">
-          <svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21C4 15 20 15 20 21"/></svg>
-          <span>Profile</span>
-        </button>
-        <button data-dialog="settings" aria-label="Settings">
+        <button data-dialog="settings" type="button" class="nav-icon" aria-label="Settings" title="Settings">
           <svg viewBox="0 0 24 24"><path d="M2 5H8M12 5H22M2 12H14M18 12H22M2 19H6M10 19H22"/><circle cx="10" cy="5" r="2"/><circle cx="16" cy="12" r="2"/><circle cx="8" cy="19" r="2"/></svg>
-          <span>Settings</span>
         </button>
       </header>
       <div id="gpu-warning" class="gpu-warning" role="alert" hidden></div>

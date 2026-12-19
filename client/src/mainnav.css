@@ -1,0 +1,70 @@
+/* ---------- Hauptmenü oben: Gruppen als Dropdown ---------- */
+#menu .studio-bar { position: relative; z-index: 20; }
+#menu .studio-bar h1 { margin-right: clamp(14px, 2.4vw, 44px); }
+.main-nav { display: flex; align-items: center; gap: 4px; height: 100%; }
+.nav-group { position: relative; }
+#menu .studio-bar .nav-trigger {
+  height: 44px; padding: 0 14px; gap: 6px; background: none; border: 0; border-radius: 0; box-shadow: none;
+  font-size: 15px; letter-spacing: .08em; text-transform: uppercase; position: relative;
+}
+#menu .studio-bar .nav-trigger:hover, #menu .studio-bar .nav-trigger[aria-expanded="true"] { background: #ffffff1c; }
+#menu .studio-bar .nav-trigger::before {
+  content: ''; position: absolute; left: 14px; right: 14px; bottom: 4px; height: 3px;
+  background: var(--sun); transform: scaleX(0); transition: transform .15s;
+}
+#menu .studio-bar .nav-trigger[aria-expanded="true"]::before { transform: scaleX(1); }
+#menu .studio-bar .nav-trigger svg.nav-chev { width: 16px; height: 16px; transition: transform .15s; }
+#menu .studio-bar .nav-trigger[aria-expanded="true"] svg.nav-chev { transform: rotate(180deg); }
+/* Punkt am Gruppentitel, wenn drinnen etwas Neues wartet */
+.nav-group:has(.social-badge:not([hidden])) .nav-trigger::after {
+  content: ''; position: absolute; top: 7px; right: 4px; width: 9px; height: 9px; border-radius: 50%;
+  background: var(--stamp, #ff6574);
+}
+.nav-menu {
+  position: absolute; top: calc(100% + 8px); left: 0; min-width: 270px; padding: 6px;
+  display: grid; gap: 2px; background: #0e1936f7; border: 1px solid #ffffff45; border-radius: 8px;
+  box-shadow: 0 16px 40px #0815344d; animation: nav-drop .14s ease-out;
+}
+.nav-menu[hidden] { display: none; }
+@keyframes nav-drop { from { opacity: 0; transform: translateY(-6px); } }
+#menu .studio-bar .nav-menu button {
+  position: relative; justify-content: flex-start; height: auto; padding: 9px 12px; gap: 12px;
+  background: none; border: 0; border-radius: 4px; box-shadow: none; text-align: left; width: 100%;
+}
+#menu .studio-bar .nav-menu button:hover, #menu .studio-bar .nav-menu button:focus-visible { background: #ffffff1c; }
+#menu .studio-bar .nav-menu button svg { width: 22px; height: 22px; flex: none; }
+#menu .studio-bar .nav-menu button > span { display: grid; gap: 2px; font-size: 14px; }
+#menu .studio-bar .nav-menu small { font-weight: 500; font-size: 12px; text-transform: none; opacity: .75; letter-spacing: 0; }
+#menu .studio-bar .nav-menu .social-badge { position: static; margin-left: auto; box-shadow: none; }
+#menu .studio-bar .nav-icon { width: 44px; height: 44px; padding: 0; }
+#menu .studio-bar .nav-icon svg { width: 22px; height: 22px; }
+#menu .studio-bar .conn { margin-left: auto; }
+
+/* Papier-Look */
+body.paper .studio-bar { clip-path: none; background: none; }
+body.paper .studio-bar::before {
+  content: ''; position: absolute; inset: 0; z-index: -1; background: var(--paper-bg); clip-path: var(--torn);
+}
+body.paper #menu .studio-bar .nav-trigger,
+body.paper #menu .studio-bar .nav-menu button { border: 0; box-shadow: none; background: none; }
+body.paper #menu .studio-bar .nav-trigger { font: 700 15px var(--type); letter-spacing: .08em; }
+body.paper #menu .studio-bar .nav-trigger:hover,
+body.paper #menu .studio-bar .nav-trigger[aria-expanded="true"] { background: var(--note); }
+body.paper .nav-menu {
+  background: var(--paper-bg); border: 1.5px solid var(--ink); border-radius: 2px;
+  box-shadow: 4px 6px 0 #2a211833, 0 14px 30px #2a211833; transform-origin: top left;
+}
+body.paper .nav-menu::before {
+  content: ''; position: absolute; top: -8px; right: 18px; width: 58px; height: 15px;
+  background: #f3dc8acc; transform: rotate(-3deg);
+}
+body.paper #menu .studio-bar .nav-menu button { font-family: var(--type); font-size: 13px; }
+body.paper #menu .studio-bar .nav-menu button:hover,
+body.paper #menu .studio-bar .nav-menu button:focus-visible { background: var(--note); }
+body.paper #menu .studio-bar .nav-menu small { font-family: var(--serif); font-style: italic; font-size: 13px; opacity: .8; }
+body.paper #menu .studio-bar .nav-icon { padding: 0; }
+
+@media (max-width: 760px) {
+  #menu .studio-bar .nav-trigger { padding: 0 8px; font-size: 12px; }
+  .nav-menu { min-width: 230px; }
+}
