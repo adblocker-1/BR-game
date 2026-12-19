@@ -149,6 +149,14 @@ export function respawn(room, p) {
   p.queue.length = 0;
   p.hist = [];
   p.protectUntil = room.time + TDM.protect;
+  // Fähigkeiten, Seilrutschen und Funkturm (ab 1.47.0) zurücksetzen
+  p.abCd = 0;
+  p.veilUntil = 0;
+  p.dashT = 0;
+  p.zip = 0;
+  p.zipCd = 0;
+  p.padSafe = false;
+  p.recalling = null;
   giveTdmLoadout(room, p);
   placeTdmPlayer(room, p);
   if (p.isBot) p.brain = new BotBrain(room, p, mulberry32(room.seed + p.id * 7919 + Math.round(room.time * 10)));
