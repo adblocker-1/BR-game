@@ -436,6 +436,8 @@
       <div class="hud-tl">
         <canvas id="minimap" width="180" height="180"></canvas>
         <div id="zone-info" class="pill"></div>
+        <!-- Rote Zone (Bombardement): Ankündigung und Restzeit, rot, wenn man drin steht -->
+        <div id="redzone-info" class="pill small hidden" aria-live="polite"></div>
         <div id="match-info" class="pill small">
           <span id="zone-arrow" aria-hidden="true" class="hidden">↑</span>
           <span id="zone-distance"></span>
@@ -464,6 +466,8 @@
       <div id="center-msg"></div>
       <div id="sub-msg"></div>
       <div id="prompt" class="pill hidden"></div>
+      <!-- Death Box in Reichweite: Name und Beuteliste, Mausrad wählt, E nimmt -->
+      <div id="deathbox" class="deathbox hidden" aria-live="off"></div>
       <!-- Fahrzeug am Steuer: Name, Zustand, Tempo -->
       <div id="vehicle-panel" class="pill hidden" aria-live="off">
         <b id="vehicle-name">Jeep</b>

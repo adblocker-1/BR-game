@@ -6,6 +6,17 @@
 
 export const CHANGELOG = [
   {
+    version: '1.51.0',
+    date: '2026-12-19',
+    title: 'Katana strike, death boxes and the red zone',
+    changes: [
+      { type: 'neu', text: 'Katana strike on F: slash with your katana at any time without switching weapons. Your gun drops out of view, the katana cuts across the screen and comes back. Same damage as the katana in slot 1 (Ren hits harder), one strike every 0.8 s. Next to a vehicle F still gets in, and you can put the strike on its own key in Settings › Keys.' },
+      { type: 'besser', text: 'The Energy Blade is now a katana with a wrapped handle, a round guard and a glowing edge. Strikes of other players leave an anime slash in the air.' },
+      { type: 'neu', text: 'Death boxes: eliminated players leave one box with everything they carried instead of loot scattered on the ground. The box glows in the color of its best item. Step up to it to see the loot list: ammo, healing, grenades, better armor and attachments that fit are taken automatically, the mouse wheel picks an entry and E takes it. A weapon you take swaps with the one in your hand, which goes into the box.' },
+      { type: 'neu', text: 'Red zone: from about two minutes into a match, a random area inside the zone is marked red on the map and in the world, with a siren. After 8 seconds shells rain down on it for 14 seconds. Get under a roof or run out. The top left shows the countdown, the AI flees too. No red zones once the zone is small, in training or Team Deathmatch.' },
+    ],
+  },
+  {
     version: '1.49.1',
     date: '2026-12-19',
     title: 'Replays show shield domes and radio towers',

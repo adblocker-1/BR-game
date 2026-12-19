@@ -369,13 +369,14 @@ test('Beute: Granaten liegen aus, werden bis zur Höchstzahl aufgesammelt, falle
   assert.equal(human.gren[0], FRAG.max, 'aufgefüllt bis zur Höchstzahl');
   assert.ok(room.loot.has(it.id), 'Rest bleibt liegen');
   assert.equal(it.a, 1);
-  // Ausscheiden: Granaten fallen als Beute
+  // Ausscheiden: Granaten kommen in die Death Box
   const [enemy] = enemiesOf(room, human);
   place(room, enemy, s.x + 30, s.z);
   enemy.gren = [2, 1];
   room.applyDamage(enemy, 999, human, 'rifle', false);
   assert.ok(!enemy.alive);
-  const dropped = [...room.loot.values()].filter((l) => Math.hypot(l.x - enemy.x, l.z - enemy.z) < 2 && (l.t === 'frag' || l.t === 'smoke'));
+  const box = [...room.boxes.values()].find((b) => b.owner === enemy.id);
+  const dropped = box.items.filter((l) => l.t === 'frag' || l.t === 'smoke');
   assert.deepEqual(dropped.map((l) => [l.t, l.a]).sort(), [['frag', 2], ['smoke', 1]]);
 });
 

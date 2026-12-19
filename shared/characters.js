@@ -73,9 +73,9 @@ export const CHARACTERS = [
 // Attribute je Figur. Fehlende Werte gelten als Standard (DEFAULT_STATS).
 //   hp:       maximale Lebenspunkte
 //   speed:    Faktor auf Gehen, Sprinten und Ducken
-//   slots:    Waffenplätze zusätzlich zur Energieklinge
+//   slots:    Waffenplätze zusätzlich zum Katana
 //   climb, jump, glide: Faktoren auf Klettertempo, Sprungkraft und Gleittempo
-//   blade:    Faktor auf den Schaden der Energieklinge
+//   blade:    Faktor auf den Schaden des Katanas (auch beim Hieb auf F)
 //   spread:   Faktor auf die Streuung von Schusswaffen (kleiner = präziser)
 //   headshot: Faktor auf den Kopftreffer-Bonus von Schusswaffen
 export const DEFAULT_STATS = Object.freeze({ hp: 100, speed: 1, slots: 2, climb: 1, jump: 1, glide: 1, blade: 1, spread: 1, headshot: 1 });
@@ -98,7 +98,7 @@ export function characterTraits(id) {
   if (s.climb !== 1) add(s.climb > 1, `Climbing ${pct(s.climb)}`);
   if (s.jump !== 1) add(s.jump > 1, `Jump height ${pct(s.jump)}`);
   if (s.glide !== 1) add(s.glide > 1, `Gliding ${pct(s.glide)}`);
-  if (s.blade !== 1) add(s.blade > 1, `Blade damage ${pct(s.blade)}`);
+  if (s.blade !== 1) add(s.blade > 1, `Katana damage ${pct(s.blade)}`);
   if (s.spread !== 1) add(s.spread < 1, `Spread ${pct(s.spread)}`);
   if (s.headshot !== 1) add(s.headshot > 1, `Headshots ${pct(s.headshot)}`);
   return out.sort((a, b) => b.good - a.good);

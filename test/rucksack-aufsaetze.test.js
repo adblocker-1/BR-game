@@ -312,14 +312,15 @@ test('Server: Aufsätze bleiben an der Waffe (Tausch, Ausscheiden), Rucksack fä
   // Nicht passende Aufsätze an einer Waffe am Boden werden entfernt
   const odd = room.addLoot({ t: 'weapon', w: 'shotgun', r: 0, m: att, x: human.x + 50, z: human.z });
   assert.equal(odd.m, 0);
-  // Ausscheiden: Waffen mit Aufsätzen und Rucksack fallen
+  // Ausscheiden: Waffen mit Aufsätzen und Rucksack kommen in die Death Box
   for (const id of [...room.loot.keys()]) room.removeLoot(id);
   const enemy = [...room.players.values()].find((p) => p !== human);
   room.applyDamage(human, 5000, enemy, 'rifle', false);
   assert.equal(human.alive, false);
-  const lmg = lootOf(room, 'weapon').find((it) => it.w === 'lmg');
+  const box = [...room.boxes.values()].find((b) => b.owner === human.id);
+  const lmg = box.items.find((it) => it.t === 'weapon' && it.w === 'lmg');
   assert.equal(attachAt(lmg.m, 'sight'), 'scope4');
-  const bag = lootOf(room, 'backpack');
+  const bag = box.items.filter((it) => it.t === 'backpack');
   assert.equal(bag.length, 1);
   assert.equal(bag[0].r, 2);
   assert.equal(human.bp, 0);

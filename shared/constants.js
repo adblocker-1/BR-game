@@ -2,7 +2,7 @@
 // Änderungen hier wirken auf Simulation (Server) und Vorhersage (Client) gleichermaßen.
 
 export const GAME_NAME = 'Kumo Royale';
-export const PROTOCOL_VERSION = 27; // 27: Replays (matchStart.replay, matchEnd.replay), Anti-Cheat (roomClosed.cheat, progress.flagged); 26: Event-Modi (join.event, matchStart.event/tdm/yaw, state ev, Ereignis respawned, eliminated.respawn), Aufgaben (progress.quests/questXp); 25: Seilrutschen/Sprungpads/Funktürme, Fähigkeiten (KEY.ABILITY, FLAG.CLOAK/ZIP, me.tv/me.ab/me.sc/me.bc, dm, Ereignis recalled); 24: Rucksack (me.eq[2], Spielerfeld [15], Beute backpack), Waffenaufsätze (sl[i][4], Spielerfeld [14], Beute attach und weapon.m, fx at, Schuss q); 23: Tageszeit/Wetter (matchStart.cond), Trainingsplatz (Modus training); 22: Ranked (join.ranked), Skins und Level im Kader (skin, lvl), Killcam (eliminated.killer/t), Ereignis progress; 21: Westen/Helme/Heil-Items (Eingabe h, me.eq/hi/hl, Beute vest/helmet/bandage/potion), Airdrops (ad), zerstörbare Holzdeckung (bk); 20: Markierungen (mark), Chat (chat), Party (partyJoined, party:*), Freunde (friends:*), private Lobbys (lobbyOptions); 19: Klettern nur mit gehaltener Sprungtaste (mv[11] climbHold); 18: Drache fliegt auf 160 m (DRAGON_HEIGHT); 17: Magazine (KEY.RELOAD, sl[3] = Schuss im Magazin, fx rd/rc); 16: Granaten (KEY.FRAG/KEY.SMOKE, Beute frag/smoke, fx gt/gx/gs, me.gr/me.gh); 15: Klettergrenze, Fallschirm im Spiel (mv[9..10]); 14: Mitfahrer
+export const PROTOCOL_VERSION = 29; // 29: Katana-Hieb (KEY.MELEE, fx m.q), Death Boxes (ba/br, me.bx, Eingabe b), Rote Zone (rz, fx sh); 28: frei für 1.50.0; 27: Replays (matchStart.replay, matchEnd.replay), Anti-Cheat (roomClosed.cheat, progress.flagged); 26: Event-Modi (join.event, matchStart.event/tdm/yaw, state ev, Ereignis respawned, eliminated.respawn), Aufgaben (progress.quests/questXp); 25: Seilrutschen/Sprungpads/Funktürme, Fähigkeiten (KEY.ABILITY, FLAG.CLOAK/ZIP, me.tv/me.ab/me.sc/me.bc, dm, Ereignis recalled); 24: Rucksack (me.eq[2], Spielerfeld [15], Beute backpack), Waffenaufsätze (sl[i][4], Spielerfeld [14], Beute attach und weapon.m, fx at, Schuss q); 23: Tageszeit/Wetter (matchStart.cond), Trainingsplatz (Modus training); 22: Ranked (join.ranked), Skins und Level im Kader (skin, lvl), Killcam (eliminated.killer/t), Ereignis progress; 21: Westen/Helme/Heil-Items (Eingabe h, me.eq/hi/hl, Beute vest/helmet/bandage/potion), Airdrops (ad), zerstörbare Holzdeckung (bk); 20: Markierungen (mark), Chat (chat), Party (partyJoined, party:*), Freunde (friends:*), private Lobbys (lobbyOptions); 19: Klettern nur mit gehaltener Sprungtaste (mv[11] climbHold); 18: Drache fliegt auf 160 m (DRAGON_HEIGHT); 17: Magazine (KEY.RELOAD, sl[3] = Schuss im Magazin, fx rd/rc); 16: Granaten (KEY.FRAG/KEY.SMOKE, Beute frag/smoke, fx gt/gx/gs, me.gr/me.gh); 15: Klettergrenze, Fallschirm im Spiel (mv[9..10]); 14: Mitfahrer
 
 // Simulation
 export const TICK_RATE = 30; // Server-Simulationsschritte pro Sekunde
@@ -104,8 +104,9 @@ export const KEY = Object.freeze({
   SMOKE: 8192, // Rauchgranate bereithalten (gehalten), Loslassen wirft
   RELOAD: 16384, // Nachladen (Flanke)
   ABILITY: 32768, // Fähigkeit der Figur (Flanke, shared/abilities.js)
+  MELEE: 65536, // Katana-Hieb ohne Waffenwechsel (Flanke, shared/combat.js)
 });
-export const KEY_MASK = 65535;
+export const KEY_MASK = 131071;
 
 export const MAX_PITCH = 1.3;
 

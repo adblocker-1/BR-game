@@ -93,7 +93,7 @@ export const ACHIEVEMENTS = [
   { id: 'headhunter', name: 'Headhunter', desc: 'Land 100 headshots.', xp: 300, skin: 'w-obsidian', check: (t) => t.headshots >= 100 },
   { id: 'medic', name: 'Field Medic', desc: 'Revive 10 teammates.', xp: 250, check: (t) => t.revives >= 10 },
   { id: 'demolition', name: 'Demolition', desc: 'Get 10 eliminations with grenades or rockets.', xp: 250, check: (t) => (t.weaponKills.frag || 0) + (t.weaponKills.rocket || 0) >= 10 },
-  { id: 'blade-master', name: 'Blade Master', desc: 'Get 25 eliminations with the Energy Blade.', xp: 300, skin: 'c-ronin', check: (t) => (t.weaponKills.blade || 0) >= 25 },
+  { id: 'blade-master', name: 'Blade Master', desc: 'Get 25 eliminations with the katana.', xp: 300, skin: 'c-ronin', check: (t) => (t.weaponKills.blade || 0) >= 25 },
   { id: 'squad-goals', name: 'Squad Goals', desc: 'Win a Squad match.', xp: 300, check: (t) => t.squadWins >= 1 },
   { id: 'dynamic-duo', name: 'Dynamic Duo', desc: 'Win a Duo match.', xp: 300, check: (t) => t.duoWins >= 1 },
   { id: 'globetrotter', name: 'Globetrotter', desc: 'Win on every map.', xp: 500, skin: 'w-jade', check: (t) => ['bergtal', 'kirschhof', 'tokio'].every((id) => (t.mapWins[id] || 0) >= 1) },

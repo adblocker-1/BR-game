@@ -27,6 +27,7 @@ import { setupChangelog } from './changelog.js';
 import { setupAuth, fetchAccount, logout } from './auth.js';
 import { ProgressUi } from './profile.js';
 import './progress.css';
+import './combat.css';
 import { ChatBox } from './chat.js';
 import { SocialUi } from './social.js';
 import { LiveContent } from './live.js';

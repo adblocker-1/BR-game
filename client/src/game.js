@@ -6,11 +6,13 @@ import { HEAL_KINDS, HEALS, pickHeal, healUseful, vestShield, healMax, TIER_NAME
 import { ATTACH_IDS, ATTACHMENTS, attachByKind, attachFits, attachAt, attachList, attachSummary } from '../../shared/attachments.js';
 import { BreakablesView, AirdropView, HeldHeal } from './scene/gear.js';
 import { TICK_DT, FLAG, WATER_LEVEL, PICKUP_RANGE, KEY, MAX_PITCH, DOWN_HP, DOWN_BLEED, REVIVE_RANGE, CHUTE_AUTO_HEIGHT, DRAGON_HEIGHT, EYE_HEIGHT, CLIMB_REGRIP } from '../../shared/constants.js';
-import { WEAPON_IDS, RARITY_COLORS, weaponStats, weaponLabel, addBloom, decayBloom, spreadFactor, aimSpreadFactor, canReload, reloadCount } from '../../shared/weapons.js';
+import { WEAPON_IDS, RARITY_COLORS, RARITY_NAMES, weaponStats, weaponLabel, addBloom, decayBloom, spreadFactor, aimSpreadFactor, canReload, reloadCount } from '../../shared/weapons.js';
 import { reloadPlan, reloadPose, reloadState, setSpent } from './scene/reload.js';
 import { dragonAt, dragonYaw } from '../../shared/dragon.js';
 import { DragonModel } from './scene/dragon.js';
 import { createViewModel, poseViewModel, viewCamera, viewFovFor, viewPointToWorld, VIEW_LAYER } from './scene/viewmodel.js';
+import { DeathBoxView, RedZoneView, Slashes } from './scene/combat.js';
+import { QUICK_MELEE, DEATHBOX, redZonePhase } from '../../shared/combat.js';
 import { HeldMap } from './scene/heldMap.js';
 import { HeldGrenade } from './scene/heldGrenade.js';
 import { ClimbHands } from './scene/climbHands.js';
@@ -639,6 +641,18 @@ export class Game {
     this.breakables = new BreakablesView(this.world, this.scene);
     this.airdrops = new AirdropView(this.scene, this.world, { effects: this.effects, sfx: this.sfx });
     this.airdrops.onNew = (d) => this.onAirdrop(d);
+    // Death Boxes, Rote Zone, Katana-Schnitte (1.51.0)
+    this.deathBoxes?.dispose();
+    this.redZone?.dispose();
+    this.deathBoxes = new DeathBoxView(this.scene);
+    this.redZone = new RedZoneView(this.scene);
+    this.slashes?.dispose();
+    this.slashes = new Slashes(this.scene, this.camera);
+    this.boxItems = null; // Beuteliste der Kiste in Reichweite [ID, Name, Einträge]
+    this.boxSel = 0;
+    this.redZoneAnnounced = 0;
+    this.localMeleeCd = 0;
+    this.vmQuick = 0;
     // Seilrutschen, Sprungpads, Funktürme und Schildkuppeln (1.47.0)
     this.traversal = new TraversalView(this.world, this.scene);
     this.domes = new DomeView(this.scene);
@@ -769,6 +783,13 @@ export class Game {
     this.breakables = null;
     this.airdrops?.dispose();
     this.airdrops = null;
+    this.deathBoxes?.dispose();
+    this.deathBoxes = null;
+    this.redZone?.dispose();
+    this.redZone = null;
+    this.slashes?.dispose();
+    this.boxItems = null;
+    this.hud?.setDeathBox?.(null);
     this.traversal?.dispose();
     this.traversal = null;
     this.domes?.dispose();
@@ -889,6 +910,10 @@ export class Game {
     if (common.la) for (const it of common.la) this.addLoot(it);
     if (common.lr) for (const id of common.lr) this.removeLoot(id);
     if (common.ad) this.airdrops.sync(common.ad);
+    if (common.ba) this.deathBoxes?.upsert(common.ba);
+    if (common.br) this.deathBoxes?.remove(common.br);
+    this.redZone?.sync(common.rz, this.world);
+    if (common.rz) this.onRedZone(common.rz);
     if (common.bk) for (const id of common.bk) this.breakWood(id);
     // Schildkuppeln, benutzte Funktürme, von der Aufklärung gezeigte Gegner (1.47.0)
     this.domeList = (common.dm || []).map((d) => ({ id: d[0], x: d[1], y: d[2], z: d[3], r: d[4] }));
@@ -897,6 +922,7 @@ export class Game {
     this.scanned = new Set(me?.sc || []);
     if (common.fx) for (const f of common.fx) this.handleFx(f);
     if (me) this.reconcile(me);
+    if (me || !this.replaying) this.setBoxItems(me?.bx || null);
   }
 
   // Fahrzeugliste aus dem Snapshot: Zustand, Fahrer, Sichtbarkeit; Hindernisse für die eigene Vorhersage
@@ -1044,6 +1070,99 @@ export class Game {
     if (!v?.broke?.length) return;
     for (const id of v.broke) this.breakWood(id);
     v.broke.length = 0;
+  }
+
+  // ---------- Death Boxes, Rote Zone (1.51.0) ----------
+
+  // Beuteliste der Kiste in Reichweite (vom Server, nur für die eigene Figur). Auswahl bleibt beim selben
+  // Gegenstand, wenn sich die Liste ändert.
+  setBoxItems(bx) {
+    const prev = this.boxItems;
+    const selId = prev?.[2][this.boxSel]?.i;
+    const usable = bx && this.myAlive && !this.ended && this.local && !this.local.gliding && !this.local.drive && !this.local.passenger && !this.local.downed;
+    this.boxItems = usable ? bx : null;
+    if (!this.boxItems) {
+      this.boxSel = 0;
+      this.hud.setDeathBox(null);
+      return;
+    }
+    if (!prev || prev[0] !== bx[0]) this.boxSel = 0;
+    else {
+      const i = bx[2].findIndex((it) => it.i === selId);
+      this.boxSel = i >= 0 ? i : Math.min(this.boxSel, bx[2].length - 1);
+    }
+    this.hud.setDeathBox(this.boxView());
+  }
+
+  // Daten für die Beuteliste im HUD
+  boxView() {
+    const bx = this.boxItems;
+    if (!bx) return null;
+    const me = this.me;
+    const items = bx[2].map((it) => this.boxItemView(it, me));
+    return {
+      name: bx[1], sel: this.boxSel, items,
+      hint: `[${this.input.binds.label('use')}] take · [Wheel] choose`,
+    };
+  }
+
+  boxItemView(it, me) {
+    if (it.t === 'weapon') {
+      const W = weaponStats(it.w, it.r, it.m || 0);
+      const extras = it.m ? attachNames(it.m) : '';
+      const own = me?.sl.find((s) => s && WEAPON_IDS[s[0]] === it.w);
+      const note = own ? (it.r > (own[2] || 0) ? 'upgrade' : 'ammo') : '';
+      return { label: `${W.name}${extras ? ` + ${extras}` : ''}`, sub: `${RARITY_NAMES[W.rarity]} · ${it.a} ammo`, color: RARITY_COLORS[W.rarity], icon: it.w, note };
+    }
+    if (it.t === 'vest' || it.t === 'helmet' || it.t === 'backpack') {
+      const name = it.t === 'vest' ? 'Vest' : it.t === 'helmet' ? 'Helmet' : 'Backpack';
+      const cur = it.t === 'vest' ? me?.eq?.[0] : it.t === 'helmet' ? me?.eq?.[1] : me?.eq?.[2];
+      return { label: `${name} ${TIER_NAMES[it.r]}`, sub: it.t === 'vest' ? `${it.a} shield` : '', color: TIER_COLORS[it.r] || '#fff', note: cur && cur >= it.r ? 'swap' : '' };
+    }
+    if (it.t === 'attach') {
+      const A = ATTACHMENTS[ATTACH_IDS[it.r]];
+      return { label: A?.name || 'Attachment', sub: '', color: A?.color || '#fff', note: '' };
+    }
+    if (HEALS[it.t]) return { label: `${HEALS[it.t].name} ×${it.a}`, sub: 'bag full', color: '#7dff9a', note: '' };
+    if (it.t === 'frag' || it.t === 'smoke') return { label: `${it.t === 'frag' ? 'Frag grenade' : 'Smoke grenade'} ×${it.a}`, sub: 'full', color: '#ffd36b', note: '' };
+    return { label: it.t, sub: '', color: '#fff', note: '' };
+  }
+
+  // Leiste oben: Rote Zone angekündigt bzw. Beschuss läuft (mit Restzeit); rot, wenn man drin steht
+  updateRedZoneHud(selfP) {
+    const rz = this.redZone?.zone;
+    const t = this.serverNow();
+    const phase = rz ? redZonePhase(rz, t) : 2;
+    if (phase >= 2 || this.ended) {
+      this.hud.setRedZone(null);
+      return;
+    }
+    const inside = !!(selfP && this.myAlive && Math.hypot(selfP.pos.x - rz.x, selfP.pos.z - rz.z) <= rz.r);
+    const left = Math.max(0, Math.ceil((phase === 0 ? rz.start : rz.end) - t));
+    const text = phase === 0 ? `Red zone · bombardment in ${left} s` : `Red zone · bombardment ends in ${left} s`;
+    this.hud.setRedZone({ text: inside ? `${text} · you are inside!` : text, inside, active: phase === 1 });
+  }
+
+  // Rote Zone angekündigt: Hinweis in der Mitte und Warnton (einmal je Zone)
+  onRedZone(e) {
+    const id = e[0];
+    if (this.redZoneAnnounced === id || this.replaying) return;
+    this.redZoneAnnounced = id;
+    if (!this.myAlive && this.spectateId === null) return;
+    const me = this.players.get(this.myId);
+    const inside = me && Math.hypot(me.pos.x - e[1], me.pos.z - e[2]) <= e[3];
+    this.hud.center('Red zone!', inside ? 'You are inside · get under a roof or run out' : `Bombardment in ${Math.max(1, Math.round(e[5] - this.serverNow()))} s · stay out of the red area`, 3600);
+    this.sfx.redZoneAlarm?.();
+  }
+
+  // Einschlag einer Granate der Roten Zone
+  onShell(f) {
+    const at = this.tmpV.set(f.x, f.y, f.z);
+    this.redZone?.streak(f.x, f.y, f.z);
+    this.effects.explosion(at, 0.7);
+    const vol = this.volumeAt(f.x, f.z, 120);
+    this.sfx.explosion(this.sfx.spot(f.x, f.z, 220, 0.75, f.y));
+    this.trauma = Math.min(1, this.trauma + 0.45 * vol * vol);
   }
 
   // Neue Versorgungskiste: Hinweis, Klang
@@ -1232,7 +1351,15 @@ export class Game {
       if (p && (f.s !== this.myId || this.replaying)) {
         p.model.swing();
         this.sfx.shotAt('blade', p.pos.x, p.pos.z);
+        // Zuschauen in der Ich-Sicht: Hieb im Waffenbild, sonst Anime-Schnitt vor der Figur
+        if (p === this.specFp && !this.myAlive) {
+          if (f.q) this.vmQuick = 1;
+          else this.vmSwing = 1;
+          this.slashes?.own();
+        } else if (p.inView || this.replaying) this.slashes?.at(p.pos, p.yaw ?? 0);
       }
+    } else if (f.k === 'sh') {
+      this.onShell(f);
     } else if (f.k === 'h') {
       const v = this.players.get(f.v);
       if (v && (v.inView || f.v === this.myId || this.replaying)) {
@@ -1892,6 +2019,15 @@ export class Game {
     const canControl = this.myAlive && !this.ended && this.input.captured;
     const k = this.input.sample();
     const keys = canControl ? k : 0;
+    // Beuteliste offen: Mausrad (bzw. nächste/vorige Waffe) wählt den Eintrag statt der Waffe
+    const box = this.boxItems;
+    if (box && box[2].length && this.input.wheel !== 0) {
+      const n = box[2].length;
+      this.boxSel = (((this.boxSel + Math.sign(this.input.wheel)) % n) + n) % n;
+      this.input.wheel = 0;
+      this.hud.setDeathBox(this.boxView());
+      this.sfx.ui?.();
+    }
     let w = this.input.takeSlotRequest(this.activeSlot, this.me ? this.me.sl : null);
     if (w >= 0 && this.me && !this.me.sl[w]) w = -1;
     if (w >= 0 && w !== this.activeSlot) {
@@ -1904,6 +2040,9 @@ export class Game {
     const inp = { s: ++this.seq, k: keys, y: yaw, p: Math.max(-MAX_PITCH, Math.min(MAX_PITCH, this.input.pitch)), w };
     const h = this.healRequest(this.input.takeHealRequest(), canControl);
     if (h) inp.h = h;
+    // E an einer Death Box nimmt den gewählten Eintrag (Wiederbeleben, Funkturm, Seilrutsche und
+    // Versorgungskiste haben Vorrang, wie auf dem Server)
+    if ((keys & KEY.USE) && box && box[2][this.boxSel]) inp.b = box[2][this.boxSel].i;
     // Ansichtszeit: Zu diesem Serverzeitpunkt sieht der Spieler die Gegner gerade (Lag-Ausgleich beim Treffen)
     if (this.timeOffset !== null) inp.v = Math.max(0, Math.round((this.serverNow() - this.clock.delay) * 1000) / 1000);
     this.net.sendInput(inp);
@@ -1913,8 +2052,28 @@ export class Game {
       const useOther = (keys & KEY.USE) && !this.local.gliding && !this.local.downed && (this.nearestDownedMate() || this.usableBeacon());
       this.prediction.predict(inp.s, useOther ? keys & ~KEY.USE : keys, yaw);
       if (keys & KEY.RELOAD) this.startLocalReload();
+      this.predictQuickMelee(keys);
       this.predictFire(keys);
     }
+  }
+
+  // Katana-Hieb auf F (ohne Fahrzeug daneben) bzw. auf der eigenen Nahkampftaste: sofort zeigen
+  predictQuickMelee(keys) {
+    const step = TICK_DT * this.timeScale;
+    this.localMeleeCd = Math.max(0, (this.localMeleeCd || 0) - step);
+    const L = this.local;
+    const asked = (keys & KEY.MELEE) || ((keys & KEY.VEHICLE) && !this.vehicleNearAny());
+    if (!asked || this.localMeleeCd > 0 || !this.me || L.gliding || L.drive || L.passenger || L.downed || L.climbing || L.zip) return;
+    if (this.me.rv?.[2] === 1 || this.me.hl || this.heldGrenade() || this.riding) return;
+    this.localMeleeCd = QUICK_MELEE.cooldown;
+    this.localCd = Math.max(this.localCd, QUICK_MELEE.busy);
+    this.stopLocalReload();
+    const held = this.me.sl[this.activeSlot];
+    if (held && WEAPON_IDS[held[0]] === 'blade') this.vmSwing = 1;
+    else this.vmQuick = 1;
+    this.players.get(this.myId)?.model.swing();
+    this.slashes?.own();
+    this.sfx.shot('blade');
   }
 
   predictFire(keys) {
@@ -2065,6 +2224,9 @@ export class Game {
     this.updateWorldFx(sdt);
     this.breakables?.update(sdt);
     this.airdrops?.update(sdt, this.serverNow(), this.time);
+    this.deathBoxes?.update(this.time);
+    this.redZone?.update(sdt, this.serverNow(), this.time);
+    this.slashes?.update(dt);
     this.updateTraversal(sdt);
     this.updateVehicleBreaks();
     this.updateHud(dt);
@@ -3016,7 +3178,10 @@ export class Game {
     const healing = !spec && this.myAlive && !this.ended && this.me?.hl && this.viewDist < 1.0 && !this.mapOpen ? this.me.hl : null;
     if (healing) this.healShown = [healing[0], healing[1] + (this.healAge || 0), healing[2]];
     this.heldHeal.update(dt, healing ? this.healShown : null, (spec || this.players.get(this.myId))?.model.def || null);
-    const down = Math.max(THREE.MathUtils.smootherstep(this.heldGren.weaponDown, 0, 1), THREE.MathUtils.smootherstep(this.climbHands.k, 0, 0.6), THREE.MathUtils.smootherstep(this.heldHeal.t, 0, 0.7));
+    // Katana-Hieb auf F: die gehaltene Waffe geht kurz nach unten, das Katana schlägt quer durchs Bild
+    this.vmQuick = Math.max(0, (this.vmQuick || 0) - dt / QUICK_MELEE.swing);
+    const quickDown = this.updateQuickKatana(spec, id);
+    const down = Math.max(quickDown, THREE.MathUtils.smootherstep(this.heldGren.weaponDown, 0, 1), THREE.MathUtils.smootherstep(this.climbHands.k, 0, 0.6), THREE.MathUtils.smootherstep(this.heldHeal.t, 0, 0.7));
     const show = !!(id && this.viewDist < 1.0 && !this.mapOpen && this.heldMap.t <= 0 && down < 0.98 && (spec || (this.scopeT > 0 && aimable) || this.fpT > 0.5));
     this.vmKick = Math.max(0, this.vmKick - dt * 9);
     this.vmSwing = Math.max(0, this.vmSwing - dt / 0.34);
@@ -3098,6 +3263,43 @@ export class Game {
     const reload = reloadPose(vm.gun, R?.plan, R ? R.el : -1, vm.fore || this.tmpV.set(0, 0, 0), this.vmReloadSt);
     poseViewModel(vm, { e, bob: [bobX, bobY], sway: [sw.x, sw.y], run: this.vmSprint * (1 - (this.vmReloadK || 0)), kick: this.vmKick, bolt, reload });
     this.lowerViewModel(vm, down);
+  }
+
+  // Katana für den Hieb auf F (eigenes Waffenbild neben der gehaltenen Waffe). Liefert, wie weit die gehaltene
+  // Waffe nach unten muss (0…1).
+  updateQuickKatana(spec, heldId) {
+    const q = this.vmQuick || 0;
+    const fp = this.viewDist < 1.0 && !this.mapOpen && this.heldMap.t <= 0 && (spec || (this.myAlive && !this.ended));
+    if (q <= 0 || !fp || heldId === 'blade') {
+      if (this.quickVm) this.quickVm.group.visible = false;
+      return 0;
+    }
+    const me = spec || this.players.get(this.myId);
+    const def = me?.model.def || null;
+    const wskin = me?.model.weaponSkin || null;
+    const key = `${def?.id}:${def?.skin || ''}:${wskin || ''}:${weaponModelEpoch()}`;
+    if (this.quickVm?.key !== key) {
+      if (this.quickVm) {
+        this.camera.remove(this.quickVm.group);
+        disposeObject(this.quickVm.group);
+      }
+      this.quickVm = { key, id: 'blade', ...createViewModel('blade', 0, def, wskin, 0) };
+      this.camera.add(this.quickVm.group);
+    }
+    const vm = this.quickVm;
+    const u = 1 - q; // 0 → 1 über die Dauer des Hiebs
+    const enter = THREE.MathUtils.smoothstep(u, 0, 0.16);
+    const leave = 1 - THREE.MathUtils.smoothstep(u, 0.78, 1);
+    const k = enter * leave;
+    // Hieb: kurz ausholen (rechts oben), dann schnell schräg nach links unten durchziehen
+    const cut = THREE.MathUtils.smootherstep(u, 0.14, 0.5);
+    const wind = Math.sin(Math.min(1, u / 0.16) * Math.PI * 0.5) * (1 - cut);
+    vm.group.visible = true;
+    vm.group.scale.setScalar(1);
+    vm.group.position.set(0.3 - cut * 0.5 + wind * 0.06, -0.2 + wind * 0.08 - cut * 0.12 - (1 - k) * 0.45, -0.52 - cut * 0.06);
+    vm.group.rotation.set(0.55 + wind * 0.35 - cut * 1.05, 0.3 + cut * 0.85, -0.65 + cut * 1.25);
+    // Gehaltene Waffe: schnell herunter, nach dem Hieb wieder hoch
+    return THREE.MathUtils.smoothstep(u, 0, 0.12) * (1 - THREE.MathUtils.smoothstep(u, 0.7, 1));
   }
 
   // Waffenbild der beobachteten Figur, solange man ihr in der Ich-Sicht zuschaut (sonst null)
@@ -3318,6 +3520,9 @@ export class Game {
       // Versorgungskiste öffnen (gleiche Taste wie Aufnehmen)
       prompt = `[${this.input.binds.label('use')}] Open supply drop`;
       hud.setPromptColor('#ff8a7a');
+    } else if (this.boxItems) {
+      // Death Box: die Beuteliste zeigt Tasten und Inhalt
+      prompt = null;
     } else if (this.myAlive && this.local && !this.local.gliding && !drive && !downed && me) {
       let best = null;
       let bestD = (PICKUP_RANGE + 0.2) ** 2;
@@ -3399,6 +3604,10 @@ export class Game {
       if (p && p.alive && p.seen) markers.push({ x: p.pos.x, z: p.pos.z, color: p.downed ? '#c4392f' : this.mateColors.get(id), r: 4.5, ring: true });
     }
     if (this.airdrops) markers.push(...this.airdrops.markers());
+    // Rote Zone (zuerst zeichnen: großer Kreis unter den anderen Zeichen)
+    const rzm = this.redZone?.marker(this.serverNow());
+    if (rzm) markers.unshift(rzm);
+    this.updateRedZoneHud(selfP);
     // Funktürme (Duo/Squad), Seilrutschen und Sprungpads
     if (this.teamSize > 1) for (const b of this.world.beacons || []) markers.push({ x: b.x, z: b.z, color: this.beaconsUsed.has(b.id) ? '#7a7f88' : '#3fd27a', r: 3.5, ring: true });
     for (const z of this.world.ziplines || []) markers.push({ x: z.bx, z: z.bz, color: '#e0b440', r: 2 });
@@ -3435,6 +3644,16 @@ export class Game {
 
   // Nächstes Fahrzeug mit freiem Platz in Einstiegsweite der eigenen Figur (wie auf dem Server:
   // besetzte nur, wenn alle Insassen aus dem eigenen Team sind)
+  // Irgendein Fahrzeug (auch voll) in Einstiegsreichweite: dann schlägt F nicht zu (wie Room.vehicleNear)
+  vehicleNearAny() {
+    const L = this.local;
+    for (const v of this.vehicles.values()) {
+      if (v.dead || Math.abs(v.pos.y - L.y) > 1.8) continue;
+      if (vehicleDistance({ type: v.type, x: v.pos.x, z: v.pos.z, h: v.h }, L.x, L.z) <= ENTER_RANGE) return true;
+    }
+    return false;
+  }
+
   nearestVehicle() {
     const L = this.local;
     let best = null;

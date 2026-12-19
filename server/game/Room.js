@@ -46,6 +46,7 @@ import { TDM, sanitizeEvent, eventWeapon, eventStartWeapon, EVENT_BOX_ROCKETS } 
 import { setupTdmArena, placeTdmPlayer, giveTdmLoadout, tdmEliminated, tickTdm, tdmInfo } from './events.js';
 import { AntiCheat } from './anticheat.js';
 import { RECORDED_EVENTS } from '../replays.js';
+import { QUICK_MELEE, DEATHBOX, RED_ZONE, sortBoxItems, boxTier, shellFactor, redZoneRand, redZonePhase, shellRate, pointInCircle } from '../../shared/combat.js';
 
 const FIRE_CHUNK = 3;
 import {
@@ -191,6 +192,15 @@ export class Room {
     this.nextGrenadeId = 1;
     this.lootAdded = [];
     this.lootRemoved = [];
+    // Death Boxes (1.51.0): Kisten ausgeschiedener Figuren mit ihrer ganzen Beute
+    this.boxes = new Map();
+    this.nextBoxId = 1;
+    this.boxesAdded = []; // seit dem letzten Snapshot neue oder geänderte Kisten (serialisiert)
+    this.boxesRemoved = []; // seit dem letzten Snapshot leere (entfernte) Kisten
+    // Rote Zone (1.51.0): { id, x, z, r, t0, start, end, acc } oder null
+    this.redZone = null;
+    this.nextRedZoneAt = Infinity;
+    this.redZoneCount = 0;
     this.diedThisTick = [];
     this.losCache = new Map();
     this.lobbyDirty = true;
@@ -644,6 +654,14 @@ export class Room {
     this.airdropsLeft = training || tdm ? 0 : airdropCount(this.map); // Trainingsplatz und TDM: keine Versorgungskisten
     this.nextAirdropAt = this.map.fast ? AIRDROP.firstFast : AIRDROP.first;
     this.airdropRand = mulberry32(this.seed ^ 0xa1d409);
+    this.boxes = new Map();
+    this.boxesAdded = [];
+    this.boxesRemoved = [];
+    // Rote Zone: nicht auf dem Trainingsplatz und nicht im Team Deathmatch
+    this.redZone = null;
+    this.redZoneCount = 0;
+    this.redZoneRand = redZoneRand(this.seed);
+    this.nextRedZoneAt = training || tdm ? Infinity : RED_ZONE.first * (this.map.fast ? 0.6 : 1) + this.redZoneRand() * 20;
     this.state = 'playing';
 
     // Ranked: Einsatz sofort zahlen (shared/ranked.js); wer jetzt geht, hat ihn verloren
@@ -942,6 +960,8 @@ export class Room {
       }
     }
     this.updateAirdrops();
+    this.updateRedZone(dt);
+    if (this.state !== 'playing') return;
     if (this.world.fires?.length) this.tickFires(dt);
     if (this.shinkansen) this.tickShinkansen();
     if (this.state !== 'playing') return;
@@ -1025,6 +1045,9 @@ export class Room {
       this.cancelRecall(p);
     }
     if ((edge & KEY.VEHICLE) && this.tryEnterVehicle(p)) return;
+    // F ohne Fahrzeug in Reichweite (oder eigene Nahkampftaste): Katana-Hieb ohne Waffenwechsel
+    // (direkt neben einem Fahrzeug, das voll ist, schlägt F nicht zu)
+    const meleeAsked = (edge & KEY.MELEE) !== 0 || ((edge & KEY.VEHICLE) !== 0 && !this.vehicleNear(p));
     const airJumps = p.airJumps;
     // E bei einer niedergeschlagenen Person aus dem Team oder am Funkturm greift keine Seilrutsche
     const useOther = (edge & KEY.USE) && !useTaken && !p.gliding && (this.reviveTargetFor(p) || this.recallCandidate(p));
@@ -1051,7 +1074,10 @@ export class Room {
       p.cooldown = Math.max(p.cooldown, CLIMB_REGRIP);
       return;
     }
-    if ((edge & KEY.USE) && !p.gliding && !p.zip && !useTaken && !this.tryStartRevive(p) && !this.tryStartRecall(p) && !this.tryOpenAirdrop(p)) this.tryPickupWeapon(p);
+    if ((edge & KEY.USE) && !p.gliding && !p.zip && !useTaken && !this.tryStartRevive(p) && !this.tryStartRecall(p) && !this.tryOpenAirdrop(p)
+      && !(inp.b && this.takeFromBox(p, inp.b))) this.tryPickupWeapon(p);
+    p.meleeCd = Math.max(0, (p.meleeCd || 0) - dt);
+    if (meleeAsked && !p.gliding && !p.zip && !p.reviving && !p.grenHold && !p.heal && p.meleeCd <= 0) this.quickMelee(p);
     this.handleThrow(p, inp.k, dt);
     this.updateReload(p, dt);
     if ((edge & KEY.RELOAD) && !p.reviving) this.startReload(p);
@@ -1614,6 +1640,14 @@ export class Room {
 
   // Einsteigen in das nächste Fahrzeug mit freiem Platz: ans Steuer, wenn es frei ist, sonst auf den
   // nächstgelegenen freien Platz
+  // Steht ein (nicht zerstörtes) Fahrzeug in Einstiegsreichweite?
+  vehicleNear(p) {
+    for (const v of this.vehicleList) {
+      if (!v.dead && Math.abs(v.y - p.y) <= 1.8 && vehicleDistance(v, p.x, p.z) <= ENTER_RANGE) return true;
+    }
+    return false;
+  }
+
   tryEnterVehicle(p) {
     if (!p.alive || p.downed || p.gliding || p.riding || p.climbing || p.vehicle || this.finale) return false;
     let best = null;
@@ -1925,6 +1959,7 @@ export class Room {
     const W = weaponStats(slot.w, slot.r, slot.att);
     if (W.type === 'melee') {
       p.cooldown = W.cooldown;
+      p.meleeCd = Math.max(p.meleeCd || 0, W.cooldown);
       this.melee(p, W);
       return;
     }
@@ -2153,6 +2188,84 @@ export class Room {
     });
   }
 
+  // ---------- Rote Zone (Bombardement) ----------
+
+  // Ankündigen, Beschuss, nächste planen. Gebiet: in der aktuellen Zone, meist dort, wo gerade jemand ist.
+  updateRedZone(dt) {
+    if (this.finale) return;
+    const rz = this.redZone;
+    if (rz) {
+      const phase = redZonePhase(rz, this.time);
+      if (phase === 1) {
+        rz.acc += shellRate(rz.r) * dt;
+        while (rz.acc >= 1 && this.state === 'playing') {
+          rz.acc -= 1;
+          this.dropShell(rz);
+        }
+      } else if (phase === 2) {
+        this.redZone = null;
+        const [a, b] = RED_ZONE.pause;
+        this.nextRedZoneAt = this.time + a + this.redZoneRand() * (b - a);
+      }
+      return;
+    }
+    if (this.time < this.nextRedZoneAt) return;
+    this.startRedZone();
+  }
+
+  startRedZone() {
+    const zone = this.zone;
+    if (!zone || zone.stage === 'move' || zone.stage === 'final' || zone.r < RED_ZONE.minZoneRadius) {
+      this.nextRedZoneAt = Infinity; // Zone schon klein: keine Rote Zone mehr
+      return null;
+    }
+    const rand = this.redZoneRand;
+    const [r0, r1] = RED_ZONE.radius;
+    const r = Math.min(r0 + rand() * (r1 - r0), zone.r * 0.4);
+    // Mittelpunkt: meist bei einer zufälligen lebenden Figur am Boden (sonst zufällig), immer ganz in der Zone
+    const ground = [...this.players.values()].filter((p) => p.alive && !p.gliding && !p.riding);
+    let c = null;
+    for (let i = 0; i < 12 && !c; i++) {
+      let q;
+      if (ground.length && rand() < 0.7) {
+        const p = ground[Math.floor(rand() * ground.length)];
+        q = pointInCircle(rand, p.x, p.z, r * 0.7);
+      } else q = pointInCircle(rand, zone.cx, zone.cz, Math.max(0, zone.r - r));
+      if (Math.hypot(q.x - zone.cx, q.z - zone.cz) + r <= zone.r) c = q;
+    }
+    if (!c) c = { x: zone.cx, z: zone.cz };
+    const lim = this.world.half - 4;
+    c.x = Math.max(-lim, Math.min(lim, c.x));
+    c.z = Math.max(-lim, Math.min(lim, c.z));
+    this.redZoneCount++;
+    this.redZone = {
+      id: this.redZoneCount, x: c.x, z: c.z, r, t0: this.time,
+      start: this.time + RED_ZONE.warn, end: this.time + RED_ZONE.warn + RED_ZONE.duration, acc: 0,
+    };
+    this.log.info?.(`[Raum ${this.id}] Rote Zone ${this.redZoneCount} bei ${Math.round(c.x)}/${Math.round(c.z)} (r ${Math.round(r)})`);
+    return this.redZone;
+  }
+
+  // Ein Einschlag an zufälliger Stelle: auf dem obersten Dach bzw. dem Boden, Flächenschaden wie eine Rakete
+  dropShell(rz) {
+    const q = pointInCircle(this.redZoneRand, rz.x, rz.z, rz.r);
+    const lim = this.world.half - 1;
+    const x = Math.max(-lim, Math.min(lim, q.x));
+    const z = Math.max(-lim, Math.min(lim, q.z));
+    const y = Math.max(this.world.heightAt(x, z), groundHeight(this.world, x, z, 400)) + 0.2;
+    this.fx.push({ k: 'sh', x: r2(x), y: r2(y), z: r2(z) });
+    this.splash(null, -1, x, y, z, {
+      radius: RED_ZONE.blast, damage: RED_ZONE.damage, self: 1, vehicle: RED_ZONE.vehicle, factor: shellFactor,
+    }, 'redzone');
+  }
+
+  serializeRedZone() {
+    const rz = this.redZone;
+    if (!rz) return null;
+    // [ID, x, z, Radius, Ankündigung, Beginn des Beschusses, Ende]
+    return [rz.id, r2(rz.x), r2(rz.z), r2(rz.r), r2(rz.t0), r2(rz.start), r2(rz.end)];
+  }
+
   // ---------- Zerstörbare Holzdeckung ----------
 
   damageBreakable(id, amount) {
@@ -2319,8 +2432,19 @@ export class Room {
     }
   }
 
-  melee(p, W) {
-    this.fx.push({ k: 'm', s: p.id });
+  // Taste F: Katana-Hieb mit jeder Waffe in der Hand (die Waffe geht kurz nach unten, Nachladen bricht ab)
+  quickMelee(p) {
+    p.veilUntil = 0;
+    p.protectUntil = 0;
+    if (p.reload) this.stopReload(p);
+    p.meleeCd = QUICK_MELEE.cooldown;
+    p.cooldown = Math.max(p.cooldown, QUICK_MELEE.busy);
+    p.bloom = 0;
+    this.melee(p, weaponStats('blade', 0), true);
+  }
+
+  melee(p, W, quick = false) {
+    this.fx.push(quick ? { k: 'm', s: p.id, q: 1 } : { k: 'm', s: p.id });
     const fx = -Math.sin(p.yaw);
     const fz = -Math.cos(p.yaw);
     const minDot = Math.cos(W.arc);
@@ -2511,33 +2635,34 @@ export class Room {
     v.outCause = cause;
     this.diedThisTick.push(v);
 
-    // Waffen fallen lassen (Team Deathmatch: nichts, alle steigen mit fester Ausrüstung wieder ein)
-    let i = 0;
-    if (this.event !== 'tdm') for (const slot of v.slots) {
-      if (!slot || slot.w === 'blade') continue;
-      const a = (i++ / 2) * Math.PI + this.rand();
-      this.addLoot({ t: 'weapon', w: slot.w, r: slot.r, m: slot.att | 0, a: Math.max(slot.ammo, Math.ceil(BASE_WEAPONS[slot.w].ammoPickup / 3)), x: v.x + Math.cos(a) * 1.2, z: v.z + Math.sin(a) * 1.2 });
-    }
-    // Ausrüstung: Weste (mit Rest-Schild), Helm und alle Heil-Items; wer keine hatte, lässt manchmal Verbände fallen
+    // Death Box: alles, was die Figur dabeihatte, kommt in eine Kiste an ihrer Stelle
+    // (Team Deathmatch: nichts, alle steigen mit fester Ausrüstung wieder ein)
     const drops = this.event !== 'tdm';
-    if (v.bp && drops) this.addLoot({ t: 'backpack', r: v.bp, x: v.x + 0.9, z: v.z - 0.9 });
-    if (v.vest && drops) this.addLoot({ t: 'vest', r: v.vest, a: Math.max(0, v.armor), x: v.x - 0.9, z: v.z - 0.5 });
-    if (v.helmet && drops) this.addLoot({ t: 'helmet', r: v.helmet, x: v.x - 0.5, z: v.z + 0.9 });
-    let heals = 0;
-    for (let k = 0; k < HEAL_KINDS.length; k++) {
-      if (v.heals[k] <= 0 || !drops) continue;
-      const a = Math.PI * (0.25 + k * 0.5);
-      this.addLoot({ t: HEAL_KINDS[k], a: v.heals[k], x: v.x + Math.cos(a) * 0.7, z: v.z + Math.sin(a) * 0.7 });
-      heals++;
+    const items = [];
+    if (drops) {
+      for (const slot of v.slots) {
+        if (!slot || slot.w === 'blade') continue;
+        items.push({ t: 'weapon', w: slot.w, r: slot.r, m: slot.att | 0, a: Math.max(slot.ammo, Math.ceil(BASE_WEAPONS[slot.w].ammoPickup / 3)) });
+      }
+      // Ausrüstung: Weste (mit Rest-Schild), Helm, Rucksack, alle Heil-Items und Granaten; wer keine Heilung hatte,
+      // hinterlässt manchmal zwei Verbände
+      if (v.vest) items.push({ t: 'vest', r: v.vest, a: Math.max(0, v.armor) });
+      if (v.helmet) items.push({ t: 'helmet', r: v.helmet });
+      if (v.bp) items.push({ t: 'backpack', r: v.bp });
+      let heals = 0;
+      for (let k = 0; k < HEAL_KINDS.length; k++) {
+        if (v.heals[k] <= 0) continue;
+        items.push({ t: HEAL_KINDS[k], a: v.heals[k] });
+        heals++;
+      }
+      if (!heals && this.rand() < 0.5) items.push({ t: 'bandage', a: 2 });
+      for (let k = 0; k < GRENADE_KINDS.length; k++) if (v.gren[k] > 0) items.push({ t: GRENADE_KINDS[k], a: v.gren[k] });
+      if (items.length) this.addBox(v, items);
     }
-    if (!heals && drops && this.rand() < 0.5) this.addLoot({ t: 'bandage', a: 2, x: v.x, z: v.z });
     v.vest = v.helmet = v.bp = 0;
     v.armor = 0;
     v.heals = [0, 0, 0];
     v.heal = null;
-    for (let k = 0; k < GRENADE_KINDS.length; k++) {
-      if (v.gren[k] > 0 && drops) this.addLoot({ t: GRENADE_KINDS[k], a: v.gren[k], x: v.x + (k ? -0.9 : 0.9), z: v.z + 0.6 });
-    }
     v.gren = [0, 0];
     v.grenHold = 0;
     v.slots = emptySlots(v.stats);
@@ -2556,99 +2681,336 @@ export class Room {
 
   autoPickups() {
     const R2 = PICKUP_RANGE * PICKUP_RANGE;
+    const B2 = DEATHBOX.range * DEATHBOX.range;
     for (const p of this.players.values()) {
       if (!p.alive || p.gliding || p.vehicle || p.downed) continue;
       for (const it of this.loot.values()) {
         const dx = it.x - p.x;
         const dz = it.z - p.z;
         if (dx * dx + dz * dz > R2 || !reachableLoot(this.world,p,it)) continue;
-        if (it.t === 'weapon') {
-          const same = p.slots.find((s) => s && s.w === it.w);
-          if (same) {
-            // Gleiche Waffe: Munition übernehmen (so viel der Rucksack fasst; der Rest bleibt liegen), bessere
-            // Seltenheit ersetzt die schlechtere. Aufsätze der Beute füllen freie Plätze, der Rest fällt daneben.
-            const room = capAmmo(same.w, same.ammo + it.a, p.bp, same.att) - same.ammo;
-            if (room <= 0 && it.r <= same.r) continue;
-            same.ammo += Math.max(0, room);
-            it.a -= Math.max(0, room);
-            if (it.r > same.r || it.a <= 0) {
-              if (it.r > same.r) same.r = it.r;
-              this.mergeAttachments(same, it.m, it);
-              this.removeLoot(it.id);
-            }
-          } else {
-            const empty = p.slots.indexOf(null, 1);
-            if (empty > 0) {
-              p.slots[empty] = this.slotFromLoot(p, it);
-              if (p.active === 0) p.active = empty;
-              this.removeLoot(it.id);
-            }
-          }
-        } else if (it.t === 'ammo') {
-          let any = false;
-          for (const s of p.slots) {
-            // Panzerfaust: keine Raketen aus Munitionskisten (außer in Rocket Mayhem)
-            const n = s ? (s.w === 'rocket' && this.event === 'rockets' ? EVENT_BOX_ROCKETS : ammoFromBox(s.w)) : 0;
-            // Nur Waffen, deren Reserve noch nicht voll ist (sonst bleibt die Kiste liegen)
-            if (n > 0 && capAmmo(s.w, s.ammo + n, p.bp, s.att) > s.ammo) {
-              s.ammo = capAmmo(s.w, s.ammo + n, p.bp, s.att);
-              any = true;
-            }
-          }
-          if (any) this.removeLoot(it.id);
-        } else if (it.t === 'vest') {
-          // Bessere Weste anziehen (sie bringt ihren Schild mit); gleiche Stufe mit mehr Schild wird getauscht
-          if (!vestBetter(p.vest, p.armor, it.r, it.a)) continue;
-          const old = p.vest;
-          const oldShield = p.armor;
-          p.vest = it.r;
-          p.armor = Math.min(vestShield(p.vest), it.a);
-          this.removeLoot(it.id);
-          if (old) this.dropGear(p, 'vest', old, oldShield);
-          this.fx.push({ k: 'eq', s: p.id, t: 0, r: p.vest });
-        } else if (it.t === 'helmet') {
-          if (it.r <= p.helmet) continue;
-          const old = p.helmet;
-          p.helmet = it.r;
-          this.removeLoot(it.id);
-          if (old) this.dropGear(p, 'helmet', old, 0);
-          this.fx.push({ k: 'eq', s: p.id, t: 1, r: p.helmet });
-        } else if (HEALS[it.t]) {
-          // Heil-Items in den Rucksack, so viele Platz haben; der Rest bleibt liegen
-          const k = HEAL_KINDS.indexOf(it.t);
-          const take = Math.min(healMax(k, p.bp) - p.heals[k], it.a);
-          if (take > 0) {
-            p.heals[k] += take;
-            it.a -= take;
-            if (it.a <= 0) this.removeLoot(it.id);
-          }
-        } else if (it.t === 'backpack') {
-          // Besserer Rucksack: anziehen, der alte fällt hinter die Figur (Inhalt bleibt, er passt in den neuen)
-          if (it.r <= p.bp) continue;
-          const old = p.bp;
-          p.bp = it.r;
-          this.removeLoot(it.id);
-          if (old) this.dropGear(p, 'backpack', old, 0);
-          this.fx.push({ k: 'eq', s: p.id, t: 2, r: p.bp });
-        } else if (it.t === 'attach') {
-          // Aufsatz an eine passende Waffe mit freiem Platz (gehaltene zuerst); sonst bleibt er liegen
-          const s = this.attachTarget(p, ATTACH_IDS[it.r]);
-          if (!s) continue;
-          s.att = withAttach(s.att | 0, ATTACH_IDS[it.r]);
-          this.removeLoot(it.id);
-          this.fx.push({ k: 'at', s: p.id, n: it.r, w: weaponIndex(s.w) });
-        } else if (it.t === 'frag' || it.t === 'smoke') {
-          // Granaten: so viele mitnehmen, wie Platz ist; der Rest bleibt liegen
-          const k = it.t === 'frag' ? 0 : 1;
-          const take = Math.min(GRENADE_MAX[k] - p.gren[k], it.a);
-          if (take > 0) {
-            p.gren[k] += take;
-            it.a -= take;
-            if (it.a <= 0) this.removeLoot(it.id);
-          }
+        this.autoTake(p, it, null);
+      }
+      // Death Boxes: wie Beute am Boden wird Munition, Heilung, Granaten, bessere Ausrüstung und passende
+      // Aufsätze von selbst genommen; Waffen nimmt man mit E aus der Beuteliste (KI: die besten von selbst)
+      if (!this.boxes.size) continue;
+      for (const b of [...this.boxes.values()]) {
+        if (!this.boxes.has(b.id)) continue;
+        const dx = b.x - p.x;
+        const dz = b.z - p.z;
+        if (dx * dx + dz * dz > B2 || Math.abs(b.y - p.y) > DEATHBOX.height) continue;
+        for (const it of [...b.items]) {
+          if (!this.boxes.has(b.id)) break;
+          this.autoTake(p, it, b);
         }
+        if (p.isBot && this.boxes.has(b.id)) this.botLootBox(p, b);
       }
     }
+  }
+
+  // Ein Gegenstand am Boden (box = null) oder in einer Death Box: nehmen, was ohne Tastendruck geht
+  autoTake(p, it, box) {
+    const before = it.a;
+    this.autoTakeItem(p, it, box);
+    if (box && it.a !== before && this.boxes.has(box.id)) this.boxChanged(box);
+  }
+
+  autoTakeItem(p, it, box) {
+    if (it.t === 'weapon') {
+      const same = p.slots.find((s) => s && s.w === it.w);
+      if (same) {
+        // Gleiche Waffe: Munition übernehmen (so viel der Rucksack fasst; der Rest bleibt liegen), bessere
+        // Seltenheit ersetzt die schlechtere. Aufsätze der Beute füllen freie Plätze, der Rest fällt daneben.
+        const room = capAmmo(same.w, same.ammo + it.a, p.bp, same.att) - same.ammo;
+        if (room <= 0 && it.r <= same.r) return;
+        same.ammo += Math.max(0, room);
+        it.a -= Math.max(0, room);
+        if (it.r > same.r || it.a <= 0) {
+          if (it.r > same.r) same.r = it.r;
+          this.mergeAttachments(same, it.m, it, box);
+          this.lootGone(it, box);
+        }
+      } else {
+        const empty = p.slots.indexOf(null, 1);
+        if (empty > 0) {
+          p.slots[empty] = this.slotFromLoot(p, it);
+          if (p.active === 0) p.active = empty;
+          this.lootGone(it, box);
+        }
+      }
+    } else if (it.t === 'ammo') {
+      let any = false;
+      for (const s of p.slots) {
+        // Panzerfaust: keine Raketen aus Munitionskisten (außer in Rocket Mayhem)
+        const n = s ? (s.w === 'rocket' && this.event === 'rockets' ? EVENT_BOX_ROCKETS : ammoFromBox(s.w)) : 0;
+        // Nur Waffen, deren Reserve noch nicht voll ist (sonst bleibt die Kiste liegen)
+        if (n > 0 && capAmmo(s.w, s.ammo + n, p.bp, s.att) > s.ammo) {
+          s.ammo = capAmmo(s.w, s.ammo + n, p.bp, s.att);
+          any = true;
+        }
+      }
+      if (any) this.lootGone(it, box);
+    } else if (it.t === 'vest') {
+      // Bessere Weste anziehen (sie bringt ihren Schild mit); gleiche Stufe mit mehr Schild wird getauscht
+      if (!vestBetter(p.vest, p.armor, it.r, it.a)) return;
+      const old = p.vest;
+      const oldShield = p.armor;
+      p.vest = it.r;
+      p.armor = Math.min(vestShield(p.vest), it.a);
+      this.lootGone(it, box);
+      if (old) this.gearBack(p, box, 'vest', old, oldShield);
+      this.fx.push({ k: 'eq', s: p.id, t: 0, r: p.vest });
+    } else if (it.t === 'helmet') {
+      if (it.r <= p.helmet) return;
+      const old = p.helmet;
+      p.helmet = it.r;
+      this.lootGone(it, box);
+      if (old) this.gearBack(p, box, 'helmet', old, 0);
+      this.fx.push({ k: 'eq', s: p.id, t: 1, r: p.helmet });
+    } else if (HEALS[it.t]) {
+      // Heil-Items in den Rucksack, so viele Platz haben; der Rest bleibt liegen
+      const k = HEAL_KINDS.indexOf(it.t);
+      const take = Math.min(healMax(k, p.bp) - p.heals[k], it.a);
+      if (take > 0) {
+        p.heals[k] += take;
+        it.a -= take;
+        if (it.a <= 0) this.lootGone(it, box);
+      }
+    } else if (it.t === 'backpack') {
+      // Besserer Rucksack: anziehen, der alte fällt hinter die Figur (Inhalt bleibt, er passt in den neuen)
+      if (it.r <= p.bp) return;
+      const old = p.bp;
+      p.bp = it.r;
+      this.lootGone(it, box);
+      if (old) this.gearBack(p, box, 'backpack', old, 0);
+      this.fx.push({ k: 'eq', s: p.id, t: 2, r: p.bp });
+    } else if (it.t === 'attach') {
+      // Aufsatz an eine passende Waffe mit freiem Platz (gehaltene zuerst); sonst bleibt er liegen
+      const s = this.attachTarget(p, ATTACH_IDS[it.r]);
+      if (!s) return;
+      s.att = withAttach(s.att | 0, ATTACH_IDS[it.r]);
+      this.lootGone(it, box);
+      this.fx.push({ k: 'at', s: p.id, n: it.r, w: weaponIndex(s.w) });
+    } else if (it.t === 'frag' || it.t === 'smoke') {
+      // Granaten: so viele mitnehmen, wie Platz ist; der Rest bleibt liegen
+      const k = it.t === 'frag' ? 0 : 1;
+      const take = Math.min(GRENADE_MAX[k] - p.gren[k], it.a);
+      if (take > 0) {
+        p.gren[k] += take;
+        it.a -= take;
+        if (it.a <= 0) this.lootGone(it, box);
+      }
+    }
+  }
+
+  // ---------- Death Boxes ----------
+
+  // Kiste einer ausgeschiedenen Figur v mit den Gegenständen items (Formen wie bei addLoot, ohne Ort)
+  addBox(v, items) {
+    const y = v.onGround || v.downed ? v.y : groundHeight(this.world, v.x, v.z, v.y + 0.5);
+    const b = { id: this.nextBoxId++, x: v.x, y, z: v.z, name: v.name, owner: v.id, t0: this.time, items: [], dirty: true };
+    this.boxes.set(b.id, b);
+    for (const item of items) this.boxAdd(b, item);
+    if (!b.items.length) {
+      this.boxes.delete(b.id);
+      return null;
+    }
+    return b;
+  }
+
+  // Gegenstand in die Kiste legen (gleiche Form und eigene ID wie Beute am Boden; ID-Raum der Beute)
+  boxAdd(b, item) {
+    if (b.items.length >= DEATHBOX.maxItems) return null;
+    const it = { id: this.nextLootId++, t: item.t, w: null, r: 0, a: 0, m: 0, x: b.x, y: b.y, z: b.z };
+    if (it.t === 'weapon') {
+      it.w = item.w;
+      it.r = clampRarity(item.w, item.r);
+      it.a = typeof item.a === 'number' ? item.a : BASE_WEAPONS[item.w].ammoPickup;
+      it.m = cleanAttach(item.w, item.m | 0);
+    } else if (it.t === 'backpack' || it.t === 'helmet') {
+      it.r = Math.max(1, Math.min(GEAR_TIERS, item.r | 0));
+    } else if (it.t === 'vest') {
+      it.r = Math.max(1, Math.min(GEAR_TIERS, item.r | 0));
+      it.a = typeof item.a === 'number' ? Math.max(0, Math.min(vestShield(it.r), Math.ceil(item.a))) : vestShield(it.r);
+    } else if (it.t === 'attach') {
+      it.r = Math.max(1, Math.min(ATTACH_IDS.length - 1, item.r | 0));
+    } else {
+      it.a = Math.max(1, item.a | 0);
+    }
+    b.items.push(it);
+    sortBoxItems(b.items);
+    this.boxChanged(b);
+    return it;
+  }
+
+  boxChanged(b) {
+    if (b.dirty) return;
+    b.dirty = true;
+  }
+
+  // Gegenstand ist weg: vom Boden oder aus der Kiste. Leere Kisten verschwinden.
+  lootGone(it, box) {
+    if (!box) {
+      this.removeLoot(it.id);
+      return;
+    }
+    const i = box.items.indexOf(it);
+    if (i >= 0) box.items.splice(i, 1);
+    if (!box.items.length) {
+      this.boxes.delete(box.id);
+      this.boxesRemoved.push(box.id);
+      return;
+    }
+    this.boxChanged(box);
+  }
+
+  // Abgelegte Weste, Helm oder Rucksack: in die Kiste, aus der der neue kam, sonst hinter die Figur
+  gearBack(p, box, t, r, shield) {
+    if (box && this.boxes.has(box.id)) this.boxAdd(box, { t, r, a: shield });
+    else if (box) this.addLoot({ t, r, a: shield, x: box.x + 0.6, z: box.z + 0.6 });
+    else this.dropGear(p, t, r, shield);
+  }
+
+  // Nächste Kiste in Reichweite (für Beuteliste und E)
+  boxNear(p) {
+    if (!this.boxes.size || !p.alive || p.gliding || p.vehicle || p.downed || p.riding) return null;
+    let best = null;
+    let bestD = DEATHBOX.range * DEATHBOX.range;
+    for (const b of this.boxes.values()) {
+      const dx = b.x - p.x;
+      const dz = b.z - p.z;
+      const d = dx * dx + dz * dz;
+      if (d <= bestD && Math.abs(b.y - p.y) <= DEATHBOX.height) {
+        bestD = d;
+        best = b;
+      }
+    }
+    return best;
+  }
+
+  // Taste E mit einem gewählten Eintrag der Beuteliste (Eingabe b = ID des Gegenstands). true = erledigt
+  takeFromBox(p, itemId) {
+    let box = null;
+    let it = null;
+    for (const b of this.boxes.values()) {
+      const found = b.items.find((x) => x.id === itemId);
+      if (found) {
+        box = b;
+        it = found;
+        break;
+      }
+    }
+    if (!box) return false;
+    const dx = box.x - p.x;
+    const dz = box.z - p.z;
+    if (dx * dx + dz * dz > (DEATHBOX.range + 0.4) ** 2 || Math.abs(box.y - p.y) > DEATHBOX.height) return false;
+    this.takeBoxItem(p, box, it);
+    return true;
+  }
+
+  // Gegenstand bewusst nehmen: Waffe in einen freien Platz oder gegen die gehaltene tauschen (die alte kommt in
+  // die Kiste), Ausrüstung anziehen (die alte kommt in die Kiste), Aufsatz an die gehaltene Waffe, sonst so viel
+  // wie Platz ist
+  takeBoxItem(p, box, it) {
+    if (it.t === 'weapon') {
+      const same = p.slots.findIndex((s) => s && s.w === it.w);
+      if (same >= 0) {
+        const s = p.slots[same];
+        const room = capAmmo(s.w, s.ammo + it.a, p.bp, s.att) - s.ammo;
+        if (it.r > s.r) {
+          // Bessere Seltenheit derselben Waffe: tauschen, die schlechtere kommt in die Kiste
+          const old = { t: 'weapon', w: s.w, r: s.r, m: s.att | 0, a: s.ammo };
+          p.slots[same] = this.slotFromLoot(p, it);
+          p.active = same;
+          this.lootGone(it, box);
+          this.boxAddOrDrop(p, box, old);
+        } else if (room > 0) {
+          s.ammo += room;
+          it.a -= room;
+          if (it.a <= 0) this.lootGone(it, box);
+          else this.boxChanged(box);
+          p.active = same;
+        }
+        return;
+      }
+      const free = p.slots.indexOf(null, 1);
+      const target = free > 0 ? free : p.active >= 1 ? p.active : 1;
+      const old = p.slots[target];
+      p.slots[target] = this.slotFromLoot(p, it);
+      p.active = target;
+      p.bloom = 0;
+      if (p.reload) this.stopReload(p);
+      this.lootGone(it, box);
+      if (old) this.boxAddOrDrop(p, box, { t: 'weapon', w: old.w, r: old.r, m: old.att | 0, a: old.ammo });
+      return;
+    }
+    if (it.t === 'vest' || it.t === 'helmet' || it.t === 'backpack') {
+      const cur = it.t === 'vest' ? p.vest : it.t === 'helmet' ? p.helmet : p.bp;
+      const shield = p.armor;
+      if (it.t === 'vest') {
+        p.vest = it.r;
+        p.armor = Math.min(vestShield(p.vest), it.a);
+      } else if (it.t === 'helmet') p.helmet = it.r;
+      else p.bp = it.r;
+      this.lootGone(it, box);
+      if (cur) this.boxAddOrDrop(p, box, { t: it.t, r: cur, a: it.t === 'vest' ? shield : 0 });
+      this.fx.push({ k: 'eq', s: p.id, t: it.t === 'vest' ? 0 : it.t === 'helmet' ? 1 : 2, r: it.r });
+      return;
+    }
+    if (it.t === 'attach') {
+      const s = p.slots[p.active];
+      const id = ATTACH_IDS[it.r];
+      const target = s && attachFits(id, s.w) ? s : this.attachTarget(p, id) || p.slots.find((x) => x && attachFits(id, x.w));
+      if (!target) return;
+      const old = attachAt(target.att | 0, ATTACHMENTS[id].slot);
+      if (old === id) return;
+      target.att = withAttach(target.att | 0, id);
+      magOf(target);
+      this.lootGone(it, box);
+      if (old) this.boxAddOrDrop(p, box, { t: 'attach', r: attachKind(old) });
+      this.fx.push({ k: 'at', s: p.id, n: it.r, w: weaponIndex(target.w) });
+      return;
+    }
+    this.autoTake(p, it, box);
+  }
+
+  boxAddOrDrop(p, box, item) {
+    if (this.boxes.has(box.id) && this.boxAdd(box, item)) return;
+    // Kiste war leer (und ist verschwunden): neue Kiste an derselben Stelle
+    const nb = { id: this.nextBoxId++, x: box.x, y: box.y, z: box.z, name: box.name, owner: box.owner, t0: this.time, items: [], dirty: true };
+    this.boxes.set(nb.id, nb);
+    this.boxAdd(nb, item);
+  }
+
+  // KI an einer Kiste: bessere Waffen als die schlechteste eigene von selbst tauschen
+  botLootBox(p, b) {
+    const guns = p.slots.filter((s) => s && BASE_WEAPONS[s.w].type === 'gun');
+    if (guns.length < p.slots.length - 1) return; // freie Plätze füllt autoTake schon
+    const worth = (w, r) => BASE_WEAPONS[w].tier + (r || 0) * 0.8;
+    let worst = -1;
+    let worstV = Infinity;
+    for (let i = 1; i < p.slots.length; i++) {
+      const s = p.slots[i];
+      if (!s) continue;
+      const v = worth(s.w, s.r) + (s.ammo > 0 ? 0 : -3);
+      if (v < worstV) {
+        worstV = v;
+        worst = i;
+      }
+    }
+    if (worst < 0) return;
+    let pickIt = null;
+    let pickV = worstV + 0.5;
+    for (const it of b.items) {
+      if (it.t !== 'weapon' || it.a <= 0 || p.slots.some((s) => s && s.w === it.w)) continue;
+      const v = worth(it.w, it.r);
+      if (v > pickV) {
+        pickV = v;
+        pickIt = it;
+      }
+    }
+    if (!pickIt) return;
+    p.active = worst;
+    this.takeBoxItem(p, b, pickIt);
   }
 
   // Waffenplatz aus einer Waffe am Boden (Munition nach Rucksack begrenzt, Aufsätze kommen mit)
@@ -2659,9 +3021,10 @@ export class Room {
 
   // Aufsätze m (Bitfeld) an die Waffe slot: freie Plätze füllen, belegte Plätze bleiben; was nicht passt oder
   // keinen Platz hat, fällt als eigene Beute neben at
-  mergeAttachments(slot, m, at) {
+  mergeAttachments(slot, m, at, box = null) {
     for (const id of attachList(m | 0)) {
       if (attachFits(id, slot.w) && !attachAt(slot.att | 0, ATTACHMENTS[id].slot)) slot.att = withAttach(slot.att | 0, id);
+      else if (box) this.boxAdd(box, { t: 'attach', r: attachKind(id) });
       else this.addLoot({ t: 'attach', r: attachKind(id), x: at.x + (this.rand() - 0.5), z: at.z + (this.rand() - 0.5) });
     }
   }
@@ -2966,6 +3329,12 @@ export class Room {
     };
     if (airdrops.length) common.ad = airdrops;
     if (this.brokenNow.length) common.bk = this.brokenNow;
+    if (extra.ba?.length) common.ba = extra.ba;
+    if (extra.br?.length) common.br = extra.br;
+    if (extra.rz) common.rz = extra.rz;
+    delete extra.ba;
+    delete extra.br;
+    delete extra.rz;
     Object.assign(common, extra);
     for (const [k, v] of Object.entries(this.snapshotExtras?.() || {})) common[k] = v;
     try {
@@ -3012,12 +3381,24 @@ export class Room {
     // Kuppel: [ID, x, y, z, Radius, Restzeit]
     const domes = this.domes.map((d) => [d.id, r2(d.x), r2(d.y), r2(d.z), d.r, r2(d.until - this.time)]);
     const tdmState = this.tdm ? tdmInfo(this) : null;
+    // Death Boxes: neue oder geänderte [ID, x, y, z, Seltenheit, Anzahl, Name], entfernte IDs; Rote Zone
+    const boxesAdded = [];
+    for (const b of this.boxes.values()) {
+      if (!b.dirty) continue;
+      b.dirty = false;
+      boxesAdded.push([b.id, r2(b.x), r2(b.y), r2(b.z), boxTier(b.items), b.items.length, b.name]);
+    }
+    const boxesRemoved = this.boxesRemoved;
+    const redZone = this.serializeRedZone();
     if (this.recorder) {
       // Replay: Kuppeln, benutzte Funktürme und Team-Deathmatch-Stand gehören zur Gott-Sicht dazu
       const extra = {};
       if (domes.length) extra.dm = domes;
       if (this.beaconsUsed.size) extra.bu = [...this.beaconsUsed];
       if (tdmState) extra.ev = tdmState;
+      if (boxesAdded.length) extra.ba = boxesAdded;
+      if (boxesRemoved.length) extra.br = boxesRemoved;
+      if (redZone) extra.rz = redZone;
       this.recordFrame(entries, roster, zone, alive, aliveTeams, vehicleEntries, airdrops, extra);
     }
     this.losCache = new Map();
@@ -3043,7 +3424,7 @@ export class Room {
       const fx = this.fx.filter((f) => {
         if (f.k === 'h') return f.v === viewer.id || f.a === viewer.id || visible.has(f.v);
         if (f.k === 'vd') return f.a === viewer.id || withinRange(viewer, f, VIS_FAR);
-        if (f.k === 'vc' || f.k === 'vx' || f.k === 'rx' || f.k === 'gt' || f.k === 'gx' || f.k === 'gs' || f.k === 'wh') return withinRange(viewer, f, VIS_FAR);
+        if (f.k === 'vc' || f.k === 'vx' || f.k === 'rx' || f.k === 'gt' || f.k === 'gx' || f.k === 'gs' || f.k === 'wh' || f.k === 'sh') return withinRange(viewer, f, VIS_FAR);
         if (f.k === 'rl') return f.s === viewer.id || visible.has(f.s) || withinRange(viewer, f, VIS_FAR);
         return f.s === viewer.id || visible.has(f.s);
       });
@@ -3055,6 +3436,9 @@ export class Room {
       // Schildkuppeln in Sichtweite und benutzte Funktürme
       if (domes.length) common.dm = domes.filter((d) => withinRange(viewer, { x: d[1], z: d[3] }, VIS_FAR));
       if (this.beaconsUsed.size) common.bu = [...this.beaconsUsed];
+      if (boxesAdded.length) common.ba = boxesAdded;
+      if (boxesRemoved.length) common.br = boxesRemoved;
+      if (redZone) common.rz = redZone;
       const me = {
         s: viewer.lastSeq,
         x: r3(viewer.x), y: r3(viewer.y), z: r3(viewer.z), vx: r3(viewer.vx), vz: r3(viewer.vz), vy: r3(viewer.vy),
@@ -3097,13 +3481,32 @@ export class Room {
       // Aufklärung: Gegner, die das eigene Team gerade sieht (Markierung durch Wände)
       const sc = this.scans.length ? this.scannedIds(viewer.team) : null;
       if (sc?.length) me.sc = sc;
+      // Death Box in Reichweite: [Kisten-ID, Name, Beuteliste (Einträge wie Beute am Boden, ohne Ort)]
+      const box = this.boxNear(viewer);
+      if (box) me.bx = [box.id, box.name, box.items.map(serializeBoxItem)];
       this.transport.toSocket(viewer.socketId, 'state', common, me);
     }
     this.fx = [];
     this.lootAdded = [];
     this.lootRemoved = [];
     this.brokenNow = [];
+    this.boxesRemoved = [];
   }
+}
+
+function serializeBoxItem(it) {
+  const o = { i: it.id, t: it.t };
+  if (it.t === 'weapon') {
+    o.w = it.w;
+    o.r = it.r;
+    o.a = it.a;
+    if (it.m) o.m = it.m;
+  } else if (it.t === 'backpack' || it.t === 'attach' || it.t === 'helmet') o.r = it.r;
+  else if (it.t === 'vest') {
+    o.r = it.r;
+    o.a = it.a;
+  } else o.a = it.a;
+  return o;
 }
 
 // Versorgungskiste im Snapshot: [ID, x, y (Boden), z, Startzeit, Zustand 0 fällt/1 gelandet/2 offen, Öffnungszeit]
@@ -3150,7 +3553,7 @@ function serializeDrive(v) {
   return [v.id, VEHICLE_KINDS.indexOf(v.type), r3(v.x), r3(v.y), r3(v.z), r3(v.h), r3(v.speed), r3(v.vy), v.onGround ? 1 : 0];
 }
 
-// Feld 0: Energieklinge, danach so viele Waffenplätze, wie die Figur tragen kann
+// Feld 0: Katana, danach so viele Waffenplätze, wie die Figur tragen kann
 // Alle passenden Aufsätze (Versorgungskiste): bestes Visier (das letzte passende in ATTACH_IDS), Schalldämpfer, Magazin
 function bestAttachments(w) {
   let m = 0;

@@ -417,6 +417,45 @@ export class Hud {
     }
   }
 
+  // Death Box: { name, sel, items: [{ label, sub, color, note }], hint } oder null
+  setDeathBox(v) {
+    const el = $('deathbox');
+    if (!el) return;
+    if (!v || !v.items.length) {
+      if (this.cache.deathbox !== null) {
+        el.classList.add('hidden');
+        this.cache.deathbox = null;
+      }
+      return;
+    }
+    // Höchstens 8 Einträge um die Auswahl herum
+    const MAX = 8;
+    const start = Math.max(0, Math.min(v.sel - 3, v.items.length - MAX));
+    const shown = v.items.slice(start, start + MAX);
+    const rows = shown.map((it, i) => `<li class="${start + i === v.sel ? 'sel' : ''}" style="--c:${escapeHtml(it.color)}"><div><b>${escapeHtml(it.label)}</b>${it.sub ? `<span>${escapeHtml(it.sub)}</span>` : ''}</div>${it.note ? `<em>${escapeHtml(it.note)}</em>` : '<em></em>'}</li>`).join('');
+    const more = v.items.length > MAX ? `<div class="more">${start + 1}–${start + shown.length} of ${v.items.length}</div>` : '';
+    const html = `<h4>Death box <small>· ${escapeHtml(v.name)}</small></h4><ol>${rows}</ol>${more}<div class="hint">${escapeHtml(v.hint).replace(/\[([^\]]+)\]/g, '<kbd>$1</kbd>')}</div>`;
+    if (this.cache.deathbox !== html) {
+      el.innerHTML = html;
+      el.classList.remove('hidden');
+      this.cache.deathbox = html;
+    }
+  }
+
+  // Rote Zone: { text, inside, active } oder null
+  setRedZone(v) {
+    const el = $('redzone-info');
+    if (!el) return;
+    const key = v ? `${v.text}|${v.inside}|${v.active}` : '';
+    if (this.cache.redzone === key) return;
+    this.cache.redzone = key;
+    el.classList.toggle('hidden', !v);
+    if (!v) return;
+    el.textContent = `⚠ ${v.text}`;
+    el.classList.toggle('inside', !!v.inside);
+    el.classList.toggle('active', !!v.active);
+  }
+
   setPromptColor(color) {
     if (this.cache.promptColor === color) return;
     this.cache.promptColor = color;

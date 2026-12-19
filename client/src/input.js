@@ -14,6 +14,7 @@ export class Input {
     this.sensitivity = Number(localStorage.getItem('kumo.sens')) || 1;
     this.useLatch = false;
     this.vehicleLatch = false; // Ein-/Aussteigen: ein Tastendruck = ein Eingabepaket mit KEY.VEHICLE
+    this.meleeLatch = false; // Katana-Hieb (eigene Taste): ebenso ein Eingabepaket mit KEY.MELEE
     this.seatLatch = false; // Platz im Fahrzeug wechseln: ein Tastendruck = ein Eingabepaket mit KEY.SEAT
     this.reloadLatch = false; // Nachladen: ebenso ein Eingabepaket mit KEY.RELOAD
     this.lastLookAt = 0; // Zeitpunkt der letzten Kamerabewegung (Fahrzeugkamera folgt sonst von selbst)
@@ -92,6 +93,7 @@ export class Input {
     this.typing = false;
     this.useLatch = false;
     this.vehicleLatch = false;
+    this.meleeLatch = false;
     this.seatLatch = false;
     this.reloadLatch = false;
     this.fireLatch = false;
@@ -297,6 +299,7 @@ export class Input {
       if (action === 'scores' && !repeat) this.emit('tab', true);
       if (action === 'use' && !repeat) this.useLatch = true;
       if (action === 'vehicle' && !repeat) this.vehicleLatch = true;
+      if (action === 'melee' && !repeat) this.meleeLatch = true;
       if (action === 'seat' && !repeat) this.seatLatch = true;
       if (action === 'reload' && !repeat) this.reloadLatch = true;
       if (action === 'fire' && !repeat) this.fireLatch = true;
@@ -331,6 +334,7 @@ export class Input {
     if (!this.captured) {
       this.useLatch = false;
       this.vehicleLatch = false;
+      this.meleeLatch = false;
       this.seatLatch = false;
       this.reloadLatch = false;
       this.fireLatch = false;
@@ -364,6 +368,10 @@ export class Input {
     if (this.vehicleLatch) {
       bits |= KEY.VEHICLE;
       this.vehicleLatch = false;
+    }
+    if (this.meleeLatch) {
+      bits |= KEY.MELEE;
+      this.meleeLatch = false;
     }
     if (this.seatLatch) {
       bits |= KEY.SEAT;

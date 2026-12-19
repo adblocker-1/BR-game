@@ -351,13 +351,15 @@ test('Server: Heil-Items benutzen, abbrechen, nur wenn sinnvoll', () => {
   assert.equal(entry[13], 3, 'heilt gerade (Schildtrank)');
 });
 
-test('Server: Ausgeschiedene lassen Weste, Helm und Heil-Items fallen', () => {
+test('Server: Ausgeschiedene hinterlassen Weste, Helm und Heil-Items in ihrer Death Box', () => {
   const { room, human } = startRoom();
   const victim = [...room.players.values()].find((p) => p !== human);
   Object.assign(victim, { vest: 2, armor: 30, helmet: 1, heals: [2, 1, 0] });
   room.loot.clear();
   room.eliminate(victim, human, 'rifle');
-  const items = [...room.loot.values()];
+  assert.equal(room.loot.size, 0, 'nichts liegt verstreut');
+  const box = [...room.boxes.values()].find((b) => b.owner === victim.id);
+  const items = box.items;
   const vest = items.find((it) => it.t === 'vest');
   assert.equal(vest.r, 2);
   assert.equal(vest.a, 30);

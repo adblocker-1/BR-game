@@ -10,6 +10,7 @@ import { FRAG, THROW, smokeBlocks, throwVelocity } from '../../shared/grenades.j
 import { SHINKANSEN, inShinkansenLane } from '../../shared/shinkansen.js';
 import { ABILITIES } from '../../shared/abilities.js';
 import { BEACON } from '../../shared/traversal.js';
+import { DEATHBOX, RED_ZONE } from '../../shared/combat.js';
 
 // Wert einer Waffe für Bots: Grundstärke plus Seltenheit
 const worth = (w, r) => BASE_WEAPONS[w].tier + (r || 0) * 0.8;
@@ -50,6 +51,10 @@ const SMOKE_HP = 0.35; // Rauch unter diesem Anteil der Lebenspunkte (Schild zä
 const THROW_PAUSE = 6; // Sekunden zwischen zwei Würfen derselben KI
 const GRENADE_FLEE = FRAG.radius + 1.5; // so weit von liegenden Sprenggranaten weglaufen
 const GRENADE_REACTION = 0.45; // Sekunden, bis eine KI eine Granate bemerkt
+// Death Boxes: so weit läuft eine KI zu einer Kiste (nach dem Kampf), Katana-Hieb auf F bis zu dieser Nähe
+const BOX_SEARCH = 45;
+const QUICK_MELEE_RANGE = 2.4;
+const QUICK_MELEE_CHANCE = 0.6; // je Gelegenheit (sonst wird weiter geschossen)
 
 function angleDiff(a, b) {
   let d = (b - a) % (Math.PI * 2);
@@ -93,6 +98,8 @@ export class BotBrain {
     this.calm = 0; // Sekunden ohne Gegner in Sicht (zum Heilen)
     this.goalDrop = null; // Versorgungskiste, zu der die KI läuft
     this.dropInterest = new Map(); // Kisten-ID -> will hin (einmal gewürfelt)
+    this.boxesDone = new Set(); // Death Boxes, an denen die KI schon war
+    this.goalBox = null;
   }
 
   onDamaged(attacker) {
@@ -129,6 +136,7 @@ export class BotBrain {
     else if (!intent.combat && this.goal) this.walkToGoal(intent);
     this.airborne(intent);
     this.avoidZone(intent);
+    this.avoidRedZone(intent);
     this.avoidFire(intent);
     this.avoidGrenades(intent);
     this.avoidTrain(intent);
@@ -571,6 +579,15 @@ export class BotBrain {
       intent.z = (hz / hd) * radial + (hx / hd) * this.strafeDir * 0.8;
     }
 
+    // Ganz nah dran mit einer Schusswaffe: manchmal mit dem Katana zuschlagen (Taste F)
+    if (weapon.type !== 'melee' && hd < QUICK_MELEE_RANGE && !(p.meleeCd > 0) && Math.abs(dYaw) < 0.5 && this.seenFor >= this.reaction) {
+      if (this.meleeRoll === undefined) this.meleeRoll = this.rand() < QUICK_MELEE_CHANCE;
+      if (this.meleeRoll) {
+        intent.keys |= KEY.MELEE;
+        this.meleeRoll = undefined;
+        return;
+      }
+    } else if (hd >= QUICK_MELEE_RANGE + 1) this.meleeRoll = undefined;
     const inRange = dist <= (weapon.type === 'melee' ? weapon.range + 0.6 : weapon.range * 0.92);
     const aligned = Math.abs(dYaw) < (weapon.id === 'sniper' ? 0.05 : weapon.rocket ? 0.07 : 0.16);
     if (weapon.rocket && dist < ROCKET_MIN_DIST) return; // zu nah: chooseWeapon wechselt zur nächsten Waffe
@@ -841,7 +858,22 @@ export class BotBrain {
       this.goalDrop = null;
       this.goal = null;
     }
+    if (this.goalBox) {
+      const b = this.goalBox;
+      const near = Math.hypot(b.x - this.p.x, b.z - this.p.z) < DEATHBOX.range * 0.8;
+      if (!this.room.boxes.has(b.id) || near) {
+        if (near) this.boxesDone.add(b.id);
+        this.goalBox = null;
+        this.goal = null;
+      }
+    }
+    if (this.goal && this.goalInRedZone()) {
+      this.goal = null;
+      this.goalItem = null;
+      this.goalBox = null;
+    }
     if (this.goal) return;
+    if (this.planBox()) return;
     if (this.planAirdrop()) return;
     if (this.planLoot()) return;
     this.planExplore();
@@ -955,6 +987,62 @@ export class BotBrain {
     this.goal = { x: item.x, z: item.z };
     this.goalItem = item;
     return true;
+  }
+
+  // Death Box in der Nähe (in der Zone, nicht in der Roten Zone), an der die KI noch nicht war: hinlaufen.
+  // An der Kiste nimmt der Raum das Nützliche von selbst (Room.autoPickups/botLootBox).
+  planBox() {
+    const p = this.p;
+    const boxes = this.room.boxes;
+    if (!boxes?.size) return false;
+    const zone = this.room.zone;
+    let best = null;
+    let bestD = BOX_SEARCH;
+    for (const b of boxes.values()) {
+      if (this.boxesDone.has(b.id)) continue;
+      if (zone && zone.isOutside(b.x, b.z)) continue;
+      if (this.inRedZone(b.x, b.z, 4)) continue;
+      const d = Math.hypot(b.x - p.x, b.z - p.z);
+      if (d < bestD) {
+        bestD = d;
+        best = b;
+      }
+    }
+    if (!best) return false;
+    this.goal = { x: best.x, z: best.z };
+    this.goalItem = null;
+    this.goalBox = best;
+    return true;
+  }
+
+  // Liegt (x, z) in der angekündigten oder laufenden Roten Zone (plus Rand m)?
+  inRedZone(x, z, m = 0) {
+    const rz = this.room.redZone;
+    if (!rz || this.room.time >= rz.end) return false;
+    return Math.hypot(x - rz.x, z - rz.z) < rz.r + m;
+  }
+
+  goalInRedZone() {
+    return !!this.goal && this.inRedZone(this.goal.x, this.goal.z, 3);
+  }
+
+  // Rote Zone: hinauslaufen (vom Mittelpunkt weg), im Kampf etwas weniger entschlossen
+  avoidRedZone(intent) {
+    const p = this.p;
+    const rz = this.room.redZone;
+    if (!rz || p.gliding || this.room.time >= rz.end) return;
+    const dx = p.x - rz.x;
+    const dz = p.z - rz.z;
+    const d = Math.hypot(dx, dz);
+    if (d > rz.r + RED_ZONE.blast) return;
+    // Erst nach der Reaktionszeit (die Ankündigung muss man auch erst bemerken)
+    if (this.room.time - rz.t0 < this.reaction * 2) return;
+    const ox = d > 0.01 ? dx / d : 1;
+    const oz = d > 0.01 ? dz / d : 0;
+    const w = intent.combat ? 0.6 : 1;
+    intent.x = intent.x * (1 - w) + ox * w;
+    intent.z = intent.z * (1 - w) + oz * w;
+    intent.sprint = true;
   }
 
   // Gelandete Versorgungskiste in der Nähe (und in der Zone): hinlaufen und öffnen
