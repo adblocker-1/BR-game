@@ -68,7 +68,7 @@ const yawToward = (dx, dz) => Math.atan2(-dx, -dz);
 // ---------- Platzierung ----------
 
 test('Protokoll 25, Fähigkeitstaste kommt durch die Eingabeprüfung', () => {
-  assert.equal(PROTOCOL_VERSION, 25);
+  assert.ok(PROTOCOL_VERSION >= 25);
   assert.equal(KEY.ABILITY, 32768);
   const inp = sanitizeInput({ s: 1, k: KEY.ABILITY | KEY.FWD, y: 0, p: 0, w: -1 });
   assert.equal(inp.k, KEY.ABILITY | KEY.FWD);

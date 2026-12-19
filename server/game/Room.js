@@ -2445,9 +2445,9 @@ export class Room {
       const a = (i++ / 2) * Math.PI + this.rand();
       this.addLoot({ t: 'weapon', w: slot.w, r: slot.r, m: slot.att | 0, a: Math.max(slot.ammo, Math.ceil(BASE_WEAPONS[slot.w].ammoPickup / 3)), x: v.x + Math.cos(a) * 1.2, z: v.z + Math.sin(a) * 1.2 });
     }
-    if (v.bp) this.addLoot({ t: 'backpack', r: v.bp, x: v.x + 0.9, z: v.z - 0.9 });
     // Ausrüstung: Weste (mit Rest-Schild), Helm und alle Heil-Items; wer keine hatte, lässt manchmal Verbände fallen
     const drops = this.event !== 'tdm';
+    if (v.bp && drops) this.addLoot({ t: 'backpack', r: v.bp, x: v.x + 0.9, z: v.z - 0.9 });
     if (v.vest && drops) this.addLoot({ t: 'vest', r: v.vest, a: Math.max(0, v.armor), x: v.x - 0.9, z: v.z - 0.5 });
     if (v.helmet && drops) this.addLoot({ t: 'helmet', r: v.helmet, x: v.x - 0.5, z: v.z + 0.9 });
     let heals = 0;

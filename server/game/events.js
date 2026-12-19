@@ -107,13 +107,15 @@ export function placeTdmPlayer(room, p) {
   p.lastInputAt = 0;
 }
 
-// Feste Ausrüstung: zwei Waffen (zufällige Zusammenstellung), Weste, ein Verband, eine Sprenggranate
+// Feste Ausrüstung: zwei Waffen (zufällige Zusammenstellung), Rucksack 3, Weste, ein Verband, eine Sprenggranate
 export function giveTdmLoadout(room, p) {
   const set = TDM.loadouts[Math.floor(room.tdm.rand() * TDM.loadouts.length)];
   p.slots = [{ w: 'blade', r: 0, ammo: 0 }, ...Array(p.stats.slots).fill(null)];
+  // Rucksack Stufe 3 (ab 1.46.0), damit die Reserve von drei Munitionspaketen Platz hat
+  p.bp = 3;
   set.forEach((w, i) => {
     if (i + 1 >= p.slots.length) return;
-    p.slots[i + 1] = { w, r: TDM.rarity, ammo: capAmmo(w, BASE_WEAPONS[w].ammoPickup * 3) };
+    p.slots[i + 1] = { w, r: TDM.rarity, ammo: capAmmo(w, BASE_WEAPONS[w].ammoPickup * 3, p.bp) };
   });
   p.active = 1;
   p.vest = 1;
